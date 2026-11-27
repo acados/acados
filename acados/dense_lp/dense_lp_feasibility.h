@@ -1,3 +1,11 @@
+/*
+ * Copyright (c) The acados authors.
+ *
+ * This file is part of acados.
+ *
+ * Licensed under the 2-Clause BSD License.
+ */
+
 #ifndef ACADOS_DENSE_LP_FEASIBILITY_DENSE_LP_FEASIBILITY_H_
 #define ACADOS_DENSE_LP_FEASIBILITY_DENSE_LP_FEASIBILITY_H_
 

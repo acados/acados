@@ -2461,7 +2461,6 @@ class AcadosOcpQpOptions:
         fields = list(cls._fields)
         if 'PARTIAL_CONDENSING' in qp_solver:
             fields += cls._pcond_fields
-        # if 'FULL_CONDENSING' in qp_solver: # TODO: use this
         if 'FULL_CONDENSING_HPIPM' in qp_solver:
             fields += cls._fcond_fields
         return fields

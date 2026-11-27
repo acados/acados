@@ -1735,13 +1735,13 @@ static void d_simplex_recover_soft_slacks(
     int slack_bound_offset = 2 * nb + 2 * ng;
     for (int slack = 0; slack < ns; slack++)
     {
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, slack_bound_offset + slack)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, slack_bound_offset + slack) != 0.0)
         {
             double lower_bound = BLASFEO_DVECEL(qp->d, slack_bound_offset + slack);
             if (lower_bound > BLASFEO_DVECEL(qp_sol->v, nv + slack))
                 BLASFEO_DVECEL(qp_sol->v, nv + slack) = lower_bound;
         }
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, slack_bound_offset + ns + slack)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, slack_bound_offset + ns + slack) != 0.0)
         {
             double lower_bound = BLASFEO_DVECEL(qp->d, slack_bound_offset + ns + slack);
             if (lower_bound > BLASFEO_DVECEL(qp_sol->v, nv + ns + slack))
@@ -1756,14 +1756,14 @@ static void d_simplex_recover_soft_slacks(
             continue;
 
         double x = ws->w[qp->idxb[k]];
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, k)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, k) != 0.0)
         {
             double violation = fmax(0.0, BLASFEO_DVECEL(qp->d, k) - x);
             double *slack_lower = &BLASFEO_DVECEL(qp_sol->v, nv + slack);
             if (violation > *slack_lower)
                 *slack_lower = violation;
         }
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, nb + ng + k)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, nb + ng + k) != 0.0)
         {
             double upper = -BLASFEO_DVECEL(qp->d, nb + ng + k);
             double violation = fmax(0.0, x - upper);
@@ -1783,14 +1783,14 @@ static void d_simplex_recover_soft_slacks(
         for (int i = 0; i < nv; i++)
             value += BLASFEO_DMATEL(qp->Ct, i, j) * ws->w[i];
 
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, nb + j)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, nb + j) != 0.0)
         {
             double violation = fmax(0.0, BLASFEO_DVECEL(qp->d, nb + j) - value);
             double *slack_lower = &BLASFEO_DVECEL(qp_sol->v, nv + slack);
             if (violation > *slack_lower)
                 *slack_lower = violation;
         }
-        if (fabs(BLASFEO_DVECEL(qp->d_mask, 2 * nb + ng + j)) > 0.5)
+        if (BLASFEO_DVECEL(qp->d_mask, 2 * nb + ng + j) != 0.0)
         {
             double upper = -BLASFEO_DVECEL(qp->d, 2 * nb + ng + j);
             double violation = fmax(0.0, value - upper);
