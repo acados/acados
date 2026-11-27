@@ -379,12 +379,6 @@ int dense_qp_hpipm(void *config, void *qp_in_, void *qp_out_, void *opts_, void 
     // d_dense_qp_codegen("failing_dense_data.c", "a", qp_in->dim, qp_in);
     // d_dense_qp_ipm_arg_codegen("failing_dense_data.c", "a", qp_in->dim, opts->hpipm_opts);
 
-    // simplex statistics are only set if the feasibility stage runs
-    info->simplex_time = 0.0;
-    info->simplex_setup_time = 0.0;
-    info->simplex_iter = 0;
-    info->simplex_status = 0;
-
     if (opts->with_simplex_feas_detect)
     {
         if (!opts->simplex_opts || !mem->simplex_memory)
@@ -398,12 +392,6 @@ int dense_qp_hpipm(void *config, void *qp_in_, void *qp_out_, void *opts_, void 
                                                mem->simplex_memory, NULL);
 
         dense_qp_compute_t(qp_in, qp_out);
-
-        // expose simplex statistics through the common info struct
-        info->simplex_time = mem->simplex_memory->time_lp_solver_call;
-        info->simplex_setup_time = mem->simplex_memory->time_lp_setup;
-        info->simplex_iter = mem->simplex_memory->iter;
-        info->simplex_status = mem->simplex_memory->status;
 
         if (feas_status != ACADOS_SUCCESS)
         {
