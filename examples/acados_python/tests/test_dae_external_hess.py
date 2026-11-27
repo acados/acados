@@ -9,9 +9,11 @@ from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
 
 import casadi as ca
 import numpy as np
+import pytest
 
 
-def test_external_cost_hessian_with_algebraic_variables(custom_hess: str = None):
+@pytest.mark.parametrize("custom_hess", [None, "ux", "uxz"])
+def test_external_cost_hessian_with_algebraic_variables(custom_hess):
     """
     custom_hess: None, 'ux' or 'uxz': use model.cost_expr_ext_cost_custom_hess wrt (u, x) or (u, x, z)
     """
@@ -149,6 +151,4 @@ def test_external_cost_custom_hessian_wrong_shape():
 
 
 if __name__ == "__main__":
-    for custom_hess in [None, 'ux', 'uxz']:
-        test_external_cost_hessian_with_algebraic_variables(custom_hess)
-    test_external_cost_custom_hessian_wrong_shape()
+    raise SystemExit(pytest.main([__file__]))
