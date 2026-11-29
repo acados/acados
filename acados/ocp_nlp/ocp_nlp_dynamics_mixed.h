@@ -137,8 +137,10 @@ acados_size_t ocp_nlp_dynamics_mixed_workspace_calculate_size(void *config, void
 typedef struct
 {
     void *sim_model;
-    // double *state_transition; // TODO
     double T;  // simulation time
+    external_function_generic *disc_dyn_fun;
+    external_function_generic *disc_dyn_fun_jac;
+    external_function_generic *disc_dyn_fun_jac_hess;
 } ocp_nlp_dynamics_mixed_model;
 
 //

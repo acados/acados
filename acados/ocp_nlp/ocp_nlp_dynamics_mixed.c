@@ -207,7 +207,6 @@ void ocp_nlp_dynamics_mixed_opts_initialize_default(void *config_, void *dims_, 
     config->sim_solver->opts_initialize_default(config->sim_solver, dims->sim, opts->sim_solver);
 
     // overwrite defaults
-
     bool sens_forw = true;
     bool sens_adj = false;
     bool sens_hess = false;
@@ -320,7 +319,6 @@ acados_size_t ocp_nlp_dynamics_mixed_memory_calculate_size(void *config_, void *
 
     // extract dims
     int nx = dims->nx;
-    // int nz = dims->nz;
     int nu = dims->nu;
     int nx1 = dims->nx1;
 
@@ -333,7 +331,7 @@ acados_size_t ocp_nlp_dynamics_mixed_memory_calculate_size(void *config_, void *
 
     size += config->sim_solver->memory_calculate_size(config->sim_solver, dims->sim, opts->sim_solver);
 
-    size += 1*64;  // blasfeo_mem align
+    size += 64;  // blasfeo_mem align
 
     make_int_multiple_of(8, &size);
 
@@ -352,7 +350,6 @@ void *ocp_nlp_dynamics_mixed_memory_assign(void *config_, void *dims_, void *opt
 
     // extract dims
     int nx = dims->nx;
-    // int nz = dims->nz;
     int nu = dims->nu;
     int nx1 = dims->nx1;
 
@@ -474,10 +471,10 @@ void ocp_nlp_dynamics_mixed_memory_get(void *config_, void *dims_, void *mem_, c
     {
         sim->memory_get(sim, dims->sim, mem->sim_solver, field, value);
     }
-    else if (!strcmp(field, "S_p"))
-    {
-        sim->memory_get(sim, dims->sim, mem->sim_solver, "S_p", value);
-    }
+    // else if (!strcmp(field, "S_p"))
+    // {
+    //     sim->memory_get(sim, dims->sim, mem->sim_solver, "S_p", value);
+    // }
     else
     {
         printf("\nerror: ocp_nlp_dynamics_mixed_memory_get: field %s not available\n", field);
@@ -525,7 +522,6 @@ static void ocp_nlp_dynamics_mixed_cast_workspace(void *config_, void *dims_, vo
     ocp_nlp_dynamics_mixed_memory *mem = mem_;
     ocp_nlp_dynamics_config *config = config_;
     ocp_nlp_dynamics_mixed_dims *dims = dims_;
-    // ocp_nlp_dynamics_mixed_opts *opts = opts_;
     ocp_nlp_dynamics_mixed_workspace *work = work_;
 
     char *c_ptr = (char *) work_;
@@ -614,6 +610,18 @@ void ocp_nlp_dynamics_mixed_model_set(void *config_, void *dims_, void *model_, 
         double *T = (double *) value;
         model->T = *T;
     }
+    else if (!strcmp(field, "disc_dyn_fun"))
+    {
+        model->disc_dyn_fun = (external_function_generic *) value;
+    }
+    else if (!strcmp(field, "disc_dyn_fun_jac"))
+    {
+        model->disc_dyn_fun_jac = (external_function_generic *) value;
+    }
+    else if (!strcmp(field, "disc_dyn_fun_jac_hess"))
+    {
+        model->disc_dyn_fun_jac_hess = (external_function_generic *) value;
+    }
     else
     {
         int status = sim_config->model_set(model->sim_model, field, value);
@@ -642,6 +650,7 @@ void ocp_nlp_dynamics_mixed_initialize(void *config_, void *dims_, void *model_,
 
 void ocp_nlp_dynamics_mixed_update_qp_matrices(void *config_, void *dims_, void *model_, void *opts_, void *mem_, void *work_)
 {
+    // TODO Katrin adapt
     ocp_nlp_dynamics_mixed_cast_workspace(config_, dims_, opts_, work_, mem_);
 
     ocp_nlp_dynamics_config *config = config_;
