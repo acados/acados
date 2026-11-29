@@ -82,6 +82,10 @@ class AcadosOcpDims:
         self.__nz = 0
         self.__np = 0
         self.__nx_next = None
+
+        self.nx_cont = None
+        self.nx_discr = None
+
         # cost
         self.__ny = 0
         self.__ny_0 = 0

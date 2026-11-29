@@ -64,7 +64,7 @@ typedef struct {{ name }}_solver_capsule
 {% if solver_options.hessian_approx == "EXACT" %}
     external_function_external_param_casadi *expl_ode_hess_{{ jj }};
 {%- endif %}
-{% elif mocp_opts.integrator_type[jj] == "IRK" %}
+{% elif mocp_opts.integrator_type[jj] is starting_with("IRK") %}
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *impl_dae_fun_{{ jj }};
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *impl_dae_fun_jac_x_xdot_z_{{ jj }};
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *impl_dae_jac_x_xdot_u_z_{{ jj }};

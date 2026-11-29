@@ -1777,6 +1777,8 @@ class AcadosOcp:
                 generate_c_code_explicit_ode_with_cost_state(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK':
                 generate_c_code_implicit_ode(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
+                generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
             elif self.solver_options.integrator_type == 'LIFTED_IRK':
                 if model.t != []:
                     raise NotImplementedError("LIFTED_IRK with time-varying dynamics not implemented yet.")

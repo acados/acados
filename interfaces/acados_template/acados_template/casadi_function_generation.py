@@ -313,12 +313,12 @@ def generate_c_code_explicit_ode(context: GenerateContext, model: AcadosModel, m
     _add_explicit_ode_function_definitions(context, model.name, model.x, model.u, model.p, model.f_expl_expr, model_dir)
 
 
-def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str):
+def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str, nx_cont: Optional[int] = None):
 
     # load model
-    x = model.x
+    x = model.x if nx_cont is None else model.x[:nx_cont]
     xdot = model.xdot
-    u = model.u
+    u = model.u if nx_cont is None else ca.vertcat(u, model.x[nx_cont:])
     z = model.z
     p = model.p
     t = model.t
@@ -394,7 +394,6 @@ def generate_c_code_gnsf(context: GenerateContext, model: AcadosModel, model_dir
     # x1dot = symbol("gnsf_x1dot", gnsf.dims.nx1, 1)
     # z1 = symbol("gnsf_z1", gnsf.dims.nz1, 1)
     dummy = symbol("gnsf_dummy", 1, 1)
-    empty_var = symbol("gnsf_empty_var", 0, 1)
 
     jac_phi_y = ca.jacobian(gnsf.phi, gnsf.y)
     jac_phi_uhat = ca.jacobian(gnsf.phi, gnsf.uhat)

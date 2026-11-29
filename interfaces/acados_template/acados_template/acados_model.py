@@ -1016,7 +1016,7 @@ class AcadosModel():
             raise ValueError(f"Jacobian of f_impl[nx:] with respect to xdot should be zero, got\n{jac_xdot}")
 
 
-    def make_consistent(self, dims: Union[AcadosOcpDims, AcadosSimDims]) -> None:
+    def make_consistent(self, dims: Union[AcadosOcpDims, AcadosSimDims], mixed_dynamics: bool = False) -> None:
 
         if self.name is None:
             raise ValueError("Please set AcadosModel.name, got None.")
@@ -1032,8 +1032,15 @@ class AcadosModel():
         if is_empty(self.xdot):
             self.xdot = casadi_symbol('xdot', dims.nx, 1)
         else:
-            if casadi_length(self.xdot) != dims.nx:
+            if casadi_length(self.xdot) != dims.nx and not mixed_dynamics:
                 raise ValueError(f"model.xdot must have length nx = {dims.nx}, got {casadi_length(self.xdot)}")
+
+        if mixed_dynamics:
+            dims.nx_cont = casadi_length(self.xdot)
+            dims.nx_discr = casadi_length(self.disc_dyn_expr)
+
+            if dims.nx_cont + dims.nx_discr != dims.nx:
+                raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
 
         # nu
         if is_empty(self.u):
@@ -1101,16 +1108,18 @@ class AcadosModel():
                 raise ValueError(f"model.{field} may only depend on model.p_global")
 
         # check f_impl, f_expl
+
+        nx = dims.nx_cont if mixed_dynamics else dims.nx
         if not is_empty(self.f_impl_expr):
-            if casadi_length(self.f_impl_expr) != (dims.nx + dims.nz):
-                raise ValueError(f"model.f_impl_expr must have length nx + nz = {dims.nx} + {dims.nz}, got {casadi_length(self.f_impl_expr)}")
+            if casadi_length(self.f_impl_expr) != (nx + dims.nz):
+                raise ValueError(f"model.f_impl_expr must have length nx + nz = {nx} + {dims.nz}, got {casadi_length(self.f_impl_expr)}")
         if not is_empty(self.f_expl_expr):
-            if casadi_length(self.f_expl_expr) != dims.nx:
-                raise ValueError(f"model.f_expl_expr must have length nx = {dims.nx}, got {casadi_length(self.f_expl_expr)}")
+            if casadi_length(self.f_expl_expr) != nx:
+                raise ValueError(f"model.f_expl_expr must have length nx = {nx}, got {casadi_length(self.f_expl_expr)}")
 
         if not is_empty(self.f_expl_expr_with_cost):
-            if casadi_length(self.f_expl_expr_with_cost) != dims.nx + 1:
-                raise ValueError(f"model.f_expl_expr_with_cost must have length nx+1 = {dims.nx+1}, got {casadi_length(self.f_expl_expr_with_cost)}")
+            if casadi_length(self.f_expl_expr_with_cost) != nx + 1:
+                raise ValueError(f"model.f_expl_expr_with_cost must have length nx+1 = {nx+1}, got {casadi_length(self.f_expl_expr_with_cost)}")
         return
 
 

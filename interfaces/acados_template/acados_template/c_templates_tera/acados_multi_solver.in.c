@@ -199,6 +199,8 @@ void {{ name }}_acados_create_set_plan(ocp_nlp_plan_t* nlp_solver_plan, const in
       {%- elif mocp_opts.integrator_type[jj] == "ERK_WITH_COST" %}
         nlp_solver_plan->nlp_dynamics[i] = CONTINUOUS_MODEL_WITH_COST;
         nlp_solver_plan->sim_solver_plan[i].sim_solver = ERK;
+      {%- elif mocp_opts.integrator_type[jj] == "IRK_WITH_DISCRETE" %}
+        nlp_solver_plan->sim_solver_plan[i].sim_solver = MIXED_MODEL;
       {%- else %}
         nlp_solver_plan->nlp_dynamics[i] = CONTINUOUS_MODEL;
         nlp_solver_plan->sim_solver_plan[i].sim_solver = {{ mocp_opts.integrator_type[jj] }};
@@ -591,7 +593,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     }
     {%- endif %}
 
-{% elif mocp_opts.integrator_type[jj] == "IRK" %}
+{% elif mocp_opts.integrator_type[jj] is starting_with("IRK") %}
     // implicit dae
     capsule->impl_dae_fun_{{ jj }} = (external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model[jj].dyn_ext_fun_type }})*n_path);
     for (int i = 0; i < n_path; i++) {
@@ -2198,7 +2200,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         {%- if solver_options.hessian_approx == "EXACT" %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "expl_ode_hess", &capsule->expl_ode_hess_{{ jj }}[i_fun]);
         {%- endif %}
-    {%- elif mocp_opts.integrator_type[jj] == "IRK" %}
+    {%- elif mocp_opts.integrator_type[jj] is starting_with("IRK") %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_z", &capsule->impl_dae_fun_jac_x_xdot_z_{{ jj }}[i_fun]);
@@ -3178,7 +3180,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- for jj in range(end=n_phases) %}{# phases loop !#}
     /* Path phase {jj} */
     // dynamics
-{%- if mocp_opts.integrator_type[jj] == "IRK" %}
+{%- if mocp_opts.integrator_type[jj] is starting_with("IRK") %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - start_idx[jj] }}; i_fun++)
     {
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->impl_dae_fun_{{ jj }}[i_fun]);
