@@ -318,7 +318,7 @@ def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, m
     # load model
     x = model.x if nx_cont is None else model.x[:nx_cont]
     xdot = model.xdot
-    u = model.u if nx_cont is None else ca.vertcat(u, model.x[nx_cont:])
+    u = model.u if nx_cont is None else ca.vertcat(model.u, model.x[nx_cont:])
     z = model.z
     p = model.p
     t = model.t

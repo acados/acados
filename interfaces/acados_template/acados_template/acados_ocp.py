@@ -1163,7 +1163,7 @@ class AcadosOcp:
         model = self.model
         opts = self.solver_options
 
-        model.make_consistent(dims)
+        model.make_consistent(dims, mixed_dynamics=self.solver_options.integrator_type == "IRK_WITH_DISCRETE")
 
         model._ensure_semi_explicit_if_needed(opts.integrator_type, opts.collocation_type, dims.nx)
 
@@ -1778,7 +1778,10 @@ class AcadosOcp:
             elif self.solver_options.integrator_type == 'IRK':
                 generate_c_code_implicit_ode(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
-                generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                if self.dims.nx_cont > 0:
+                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                if self.dims.nx - self.dims.nx_cont > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'LIFTED_IRK':
                 if model.t != []:
                     raise NotImplementedError("LIFTED_IRK with time-varying dynamics not implemented yet.")
@@ -2328,7 +2331,7 @@ class AcadosOcp:
         :param parametric_x0: if True, replace the value of the initial state constraint with a parameter that is appended to the model parameters.
         """
 
-        self.model.make_consistent(self.dims) # sets the correct MX/SX defaults
+        self.model.make_consistent(self.dims, mixed_dynamics=self.solver_options.integrator_type == "IRK_WITH_DISCRETE") # sets the correct MX/SX defaults
         model = self.model
         cost = self.cost
         constraints = self.constraints

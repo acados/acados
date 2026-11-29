@@ -22,6 +22,7 @@
 #include "acados/ocp_nlp/ocp_nlp_cost_nls.h"
 #include "acados/ocp_nlp/ocp_nlp_cost_conl.h"
 #include "acados/ocp_nlp/ocp_nlp_dynamics_cont.h"
+#include "acados/ocp_nlp/ocp_nlp_dynamics_mixed.h"
 #include "acados/ocp_nlp/ocp_nlp_dynamics_cont_with_cost.h"
 #include "acados/ocp_nlp/ocp_nlp_dynamics_disc.h"
 #include "acados/ocp_nlp/ocp_nlp_constraints_bgh.h"
@@ -330,6 +331,32 @@ ocp_nlp_config *ocp_nlp_config_create(ocp_nlp_plan_t plan)
                     case LIFTED_IRK:
                         sim_lifted_irk_config_initialize_default(config->dynamics[i]->sim_solver);
                         break;
+                    default:
+                        printf("\nerror: ocp_nlp_config_create: unsupported plan->sim_solver\n");
+                        exit(1);
+                }
+
+                break;
+            case MIXED_MODEL:
+                ocp_nlp_dynamics_mixed_config_initialize_default(config->dynamics[i], i);
+                sim_solver_t solver_name_mixed = plan.sim_solver_plan[i].sim_solver;
+
+                printf("solver_name_mixed %d \n", solver_name_mixed);
+
+                switch (solver_name_mixed)
+                {
+                    // case ERK:
+                    //     sim_erk_config_initialize_default(config->dynamics[i]->sim_solver);
+                    //     break;
+                    case IRK:
+                        sim_irk_config_initialize_default(config->dynamics[i]->sim_solver);
+                        break;
+                    // case GNSF:
+                    //     sim_gnsf_config_initialize_default(config->dynamics[i]->sim_solver);
+                    //     break;
+                    // case LIFTED_IRK:
+                    //     sim_lifted_irk_config_initialize_default(config->dynamics[i]->sim_solver);
+                    //     break;
                     default:
                         printf("\nerror: ocp_nlp_config_create: unsupported plan->sim_solver\n");
                         exit(1);
