@@ -341,8 +341,6 @@ ocp_nlp_config *ocp_nlp_config_create(ocp_nlp_plan_t plan)
                 ocp_nlp_dynamics_mixed_config_initialize_default(config->dynamics[i], i);
                 sim_solver_t solver_name_mixed = plan.sim_solver_plan[i].sim_solver;
 
-                printf("solver_name_mixed %d \n", solver_name_mixed);
-
                 switch (solver_name_mixed)
                 {
                     // case ERK:

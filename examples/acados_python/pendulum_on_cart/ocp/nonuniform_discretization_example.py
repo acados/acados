@@ -5,10 +5,10 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import sys, json, os
+import sys, json
 sys.path.insert(0, '../common')
 
-from acados_template import AcadosOcp, AcadosOcpSolver, acados_dae_model_json_dump, AcadosOcpSimulinkOptions
+from acados_template import AcadosOcp, AcadosOcpSolver, AcadosOcpSimulinkOptions
 from pendulum_model import export_pendulum_ode_model
 import numpy as np
 import scipy.linalg
@@ -118,7 +118,7 @@ def main(discretization='shooting_nodes'):
     # Set additional options for Simulink interface:
     simulink_opts = AcadosOcpSimulinkOptions()
     ocp.simulink_opts = simulink_opts
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json', verbose=False)
+    ocp_solver = AcadosOcpSolver(ocp, verbose=False)
 
     simX = np.zeros((N+1, nx))
     simU = np.zeros((N, nu))
