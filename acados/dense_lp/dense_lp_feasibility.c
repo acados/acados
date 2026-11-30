@@ -486,59 +486,59 @@ static enum d_simplex_certificate_result d_simplex_certificate_fail(
 /*
  * rc[off:off+n] = alpha * Aphi[:, off:off+n]^T lambda.
  *
- * Precondition: lambda is packed in ws->lu_work (blasfeo_pack_dvec by the caller).
+ * Precondition: lambda is packed in mem->lu_work (blasfeo_pack_dvec by the caller).
  * If the nonzero pattern of lambda is known and sparse (lambda = B^{-T} c_B
  * is nonzero only on the reduced rows and the rows of violated basic slacks),
  * only those rows of Aphi are visited; otherwise a dense GEMV on the packed
  * lambda is used.
  */
-static void d_simplex_lambda_times_A(struct d_simplex_memory *ws, double alpha,
+static void d_simplex_lambda_times_A(struct d_simplex_memory *mem, double alpha,
                                      int off, int n)
 {
-    int m = ws->m;
-    int nnz = ws->lambda_nnz;
+    int m = mem->m;
+    int nnz = mem->lambda_nnz;
     if (n <= 0)
         return;
     if (nnz >= 0 && SIMPLEX_SPARSE_RATIO * nnz < m)
     {
-        double *out = ws->rc.pa + off;
+        double *out = mem->rc.pa + off;
         for (int j = 0; j < n; ++j)
             out[j] = 0.0;
         if (nnz == 0)
             return;
         // TODO (andrea): benchmark hand-rolled loop vs row extraction, switch if it is faster
         const ptrdiff_t stride = n > 1 ?
-            &BLASFEO_DMATEL(&ws->Aphi, 0, 1) - &BLASFEO_DMATEL(&ws->Aphi, 0, 0) : 0;
+            &BLASFEO_DMATEL(&mem->Aphi, 0, 1) - &BLASFEO_DMATEL(&mem->Aphi, 0, 0) : 0;
         for (int q = 0; q < nnz; ++q)
         {
-            int i = ws->lambda_nz[q];
-            double a = alpha * ws->lambda[i];
-            const double *row = &BLASFEO_DMATEL(&ws->Aphi, i, off);
+            int i = mem->lambda_nz[q];
+            double a = alpha * mem->lambda[i];
+            const double *row = &BLASFEO_DMATEL(&mem->Aphi, i, off);
             for (int j = 0; j < n; ++j)
                 out[j] += a * row[j * stride];
         }
         return;
     }
-    blasfeo_dgemv_t(m, n, alpha, &ws->Aphi, 0, off, &ws->lu_work, 0,
-                    0.0, &ws->c, 0, &ws->rc, off);
+    blasfeo_dgemv_t(m, n, alpha, &mem->Aphi, 0, off, &mem->lu_work, 0,
+                    0.0, &mem->c, 0, &mem->rc, off);
 }
 
-/* Structural entries of q = Aphi^T lambda are in ws->rc, auxiliary ones are
+/* Structural entries of q = Aphi^T lambda are in mem->rc, auxiliary ones are
  * -lambda[row]. */
-static inline double d_simplex_column_dot_lambda(const struct d_simplex_memory *ws, int j)
+static inline double d_simplex_column_dot_lambda(const struct d_simplex_memory *mem, int j)
 {
-    int row = ws->singleton_row[j];
-    return row >= 0 ? ws->singleton_value[j] * ws->lambda[row] : BLASFEO_DVECEL(&ws->rc, j);
+    int row = mem->singleton_row[j];
+    return row >= 0 ? mem->singleton_value[j] * mem->lambda[row] : BLASFEO_DVECEL(&mem->rc, j);
 }
 
-static void d_simplex_compute_dual_product(struct d_simplex_memory *ws)
+static void d_simplex_compute_dual_product(struct d_simplex_memory *mem)
 {
-    blasfeo_pack_dvec(ws->m, ws->lambda, 1, &ws->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
-    d_simplex_lambda_times_A(ws, 1.0, 0, ws->nv);
+    blasfeo_pack_dvec(mem->m, mem->lambda, 1, &mem->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
+    d_simplex_lambda_times_A(mem, 1.0, 0, mem->nv);
 }
 
 /*
- * Rounding-aware Farkas test of ws->lambda:
+ * Rounding-aware Farkas test of mem->lambda:
  *
  *     margin = lambda^T rhs - sum_j sup_{l_j <= x_j <= u_j} q_j x_j > 0,
  *     q = Aphi^T lambda.
@@ -549,14 +549,14 @@ static void d_simplex_compute_dual_product(struct d_simplex_memory *ws)
  * propagate into margin / scale and are rejected by the final test.
  */
 static enum d_simplex_certificate_result d_simplex_check_infeasibility_certificate(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     double *margin_out,
     double *scale_out,
     struct d_simplex_certificate_diagnostic *diagnostic)
 {
     const double certificate_tolerance = SIMPLEX_CERTIFICATE_TOL;
-    const int m = ws->m, nv = ws->nv, N = ws->N;
-    const double *lambda = ws->lambda;
+    const int m = mem->m, nv = mem->nv, N = mem->N;
+    const double *lambda = mem->lambda;
     double lambda_rhs = 0.0;
     double lambda_norm1 = 0.0;
     double support = 0.0;
@@ -574,9 +574,9 @@ static enum d_simplex_certificate_result d_simplex_check_infeasibility_certifica
 
     for (int i = 0; i < m; ++i)
     {
-        double term = lambda[i] * BLASFEO_DVECEL(&ws->rhs, i);
+        double term = lambda[i] * BLASFEO_DVECEL(&mem->rhs, i);
         lambda_rhs += term;
-        lambda_norm1 += fabs(lambda[i]) * ws->row_norm[i];
+        lambda_norm1 += fabs(lambda[i]) * mem->row_norm[i];
         scale += fabs(term);
     }
 
@@ -587,27 +587,27 @@ static enum d_simplex_certificate_result d_simplex_check_infeasibility_certifica
 
     /* q of the structural columns, and q_scale_j = sum_i |Aphi_ij lambda_i|
      * accumulated row-wise over the nonzero lambda_i only. */
-    d_simplex_compute_dual_product(ws);
-    double *q_scale = ws->cert_q_scale;
+    d_simplex_compute_dual_product(mem);
+    double *q_scale = mem->cert_q_scale;
     for (int j = 0; j < nv; ++j)
         q_scale[j] = 0.0;
     const ptrdiff_t stride = nv > 1 ?
-        &BLASFEO_DMATEL(&ws->Aphi, 0, 1) - &BLASFEO_DMATEL(&ws->Aphi, 0, 0) : 0;
+        &BLASFEO_DMATEL(&mem->Aphi, 0, 1) - &BLASFEO_DMATEL(&mem->Aphi, 0, 0) : 0;
     for (int i = 0; i < m; ++i)
     {
         double abs_lambda = fabs(lambda[i]);
         if (abs_lambda == 0.0)
             continue;
-        const double *row = &BLASFEO_DMATEL(&ws->Aphi, i, 0);
+        const double *row = &BLASFEO_DMATEL(&mem->Aphi, i, 0);
         for (int j = 0; j < nv; ++j)
             q_scale[j] += fabs(row[j * stride]) * abs_lambda;
     }
 
     for (int j = 0; j < N; ++j)
     {
-        double q = d_simplex_column_dot_lambda(ws, j);
+        double q = d_simplex_column_dot_lambda(mem, j);
         /* an auxiliary column has a single term */
-        double q_abs_scale = ws->singleton_row[j] >= 0 ? fabs(q) : q_scale[j];
+        double q_abs_scale = mem->singleton_row[j] >= 0 ? fabs(q) : q_scale[j];
         double q_tolerance = certificate_tolerance * q_abs_scale;
 
         if (q_abs_scale == 0.0)
@@ -626,18 +626,18 @@ static enum d_simplex_certificate_result d_simplex_check_infeasibility_certifica
         if (fabs(q) <= q_tolerance || fabs(q) <= q_absolute_floor)
             continue; /* numerically zero */
 
-        int has_lower = ws->has_lower[j];
-        int has_upper = ws->has_upper[j];
+        int has_lower = mem->has_lower[j];
+        int has_upper = mem->has_upper[j];
         if (has_lower && has_upper)
         {
-            double contribution = fmax(q * ws->lower[j], q * ws->upper[j]);
-            double uncertainty = q_tolerance * fmax(fabs(ws->lower[j]), fabs(ws->upper[j]));
+            double contribution = fmax(q * mem->lower[j], q * mem->upper[j]);
+            double uncertainty = q_tolerance * fmax(fabs(mem->lower[j]), fabs(mem->upper[j]));
             support += contribution + uncertainty;
             scale += fabs(contribution) + uncertainty;
         }
         else if (has_lower ? q < 0.0 : (has_upper && q > 0.0))
         {
-            double bound = has_lower ? ws->lower[j] : ws->upper[j];
+            double bound = has_lower ? mem->lower[j] : mem->upper[j];
             double support_term = q * bound;
             double uncertainty = q_tolerance * fabs(bound);
             support += support_term + uncertainty;
@@ -684,78 +684,78 @@ static enum d_simplex_certificate_result d_simplex_check_infeasibility_certifica
 /* ||B^T lambda - c_B||_inf and its scale max_k |q_k| + |c_B,k| (q from
  * d_simplex_compute_dual_product). */
 static void d_simplex_compute_dual_residual(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     double *residual_out,
     double *scale_out)
 {
     double residual_inf = 0.0;
     double scale_inf = 0.0;
 
-    d_simplex_compute_dual_product(ws);
-    for (int k = 0; k < ws->m; ++k)
+    d_simplex_compute_dual_product(mem);
+    for (int k = 0; k < mem->m; ++k)
     {
-        int basis_var = ws->basis_idx[k];
-        double q_var = d_simplex_column_dot_lambda(ws, basis_var);
-        residual_inf = fmax(residual_inf, fabs(q_var - ws->cB[k]));
-        scale_inf = fmax(scale_inf, fabs(q_var) + fabs(ws->cB[k]));
+        int basis_var = mem->basis_idx[k];
+        double q_var = d_simplex_column_dot_lambda(mem, basis_var);
+        residual_inf = fmax(residual_inf, fabs(q_var - mem->cB[k]));
+        scale_inf = fmax(scale_inf, fabs(q_var) + fabs(mem->cB[k]));
     }
     *residual_out = residual_inf;
     *scale_out = scale_inf;
 }
 
 static enum d_simplex_certificate_result d_simplex_run_certificate_check(
-    struct d_simplex_memory *ws)
+    struct d_simplex_memory *mem)
 {
     double margin = 0.0;
     double scale = 0.0;
     enum d_simplex_certificate_result result =
         d_simplex_check_infeasibility_certificate(
-            ws, &margin, &scale, &ws->certificate_diagnostic);
-    ++(ws->certificate_check_count);
-    ws->certificate_margin = margin;
-    ws->certificate_scale = scale;
+            mem, &margin, &scale, &mem->certificate_diagnostic);
+    ++(mem->certificate_check_count);
+    mem->certificate_margin = margin;
+    mem->certificate_scale = scale;
 
     if (result == D_SIMPLEX_CERTIFICATE_VALID)
     {
         /* negated test: also rejects a NaN residual */
-        double residual_tolerance = SIMPLEX_CERTIFICATE_TOL * ws->certificate_dual_residual_scale;
-        if (!(ws->certificate_dual_residual <= residual_tolerance))
+        double residual_tolerance = SIMPLEX_CERTIFICATE_TOL * mem->certificate_dual_residual_scale;
+        if (!(mem->certificate_dual_residual <= residual_tolerance))
         {
             d_simplex_certificate_fail(
-                &ws->certificate_diagnostic,
+                &mem->certificate_diagnostic,
                 D_SIMPLEX_CERTIFICATE_FAILURE_DUAL_RESIDUAL,
-                -1, 0, ws->certificate_dual_residual,
-                ws->certificate_dual_residual_scale,
+                -1, 0, mem->certificate_dual_residual,
+                mem->certificate_dual_residual_scale,
                 residual_tolerance,
                 D_SIMPLEX_CERTIFICATE_NUMERICALLY_UNCERTAIN);
             result = D_SIMPLEX_CERTIFICATE_NUMERICALLY_UNCERTAIN;
         }
     }
 
-    ws->certificate_result = result;
-    ws->certificate_valid = result == D_SIMPLEX_CERTIFICATE_VALID;
+    mem->certificate_result = result;
+    mem->certificate_valid = result == D_SIMPLEX_CERTIFICATE_VALID;
     return result;
 }
 
 /*
- * Cheap screen of ws->lambda as a Farkas certificate (margin as in
+ * Cheap screen of mem->lambda as a Farkas certificate (margin as in
  * d_simplex_check_infeasibility_certificate, without rounding bookkeeping).
  * q_j = q_sign * rc_j for the structural columns (pricing stores
  * rc = -Aphi^T lambda, so q_sign = -1) and -lambda_row for the auxiliaries.
  * A positive answer only means that the full check is worth running. The
  * numerical-zero scale is sum_i |lambda_i| ||row_i|| >= |q_j|.
  */
-static int d_simplex_farkas_screen(const struct d_simplex_memory *ws, double q_sign)
+static int d_simplex_farkas_screen(const struct d_simplex_memory *mem, double q_sign)
 {
     double margin = 0.0;
     double scale = 0.0;
     double lambda_norm1 = 0.0;
     double q_bound = 0.0; /* sum_i |lambda_i| ||row_i|| >= |q_j| */
-    for (int i = 0; i < ws->m; ++i)
+    for (int i = 0; i < mem->m; ++i)
     {
-        double term = ws->lambda[i] * BLASFEO_DVECEL(&ws->rhs, i);
-        lambda_norm1 += fabs(ws->lambda[i]);
-        q_bound += fabs(ws->lambda[i]) * ws->row_norm[i];
+        double term = mem->lambda[i] * BLASFEO_DVECEL(&mem->rhs, i);
+        lambda_norm1 += fabs(mem->lambda[i]);
+        q_bound += fabs(mem->lambda[i]) * mem->row_norm[i];
         margin += term;
         scale += fabs(term);
     }
@@ -763,25 +763,25 @@ static int d_simplex_farkas_screen(const struct d_simplex_memory *ws, double q_s
         return 0;
 
     double q_zero = SIMPLEX_CERTIFICATE_TOL * q_bound;
-    for (int j = 0; j < ws->N; ++j)
+    for (int j = 0; j < mem->N; ++j)
     {
-        int row = ws->singleton_row[j];
-        double q = row >= 0 ? ws->singleton_value[j] * ws->lambda[row] :
-            q_sign * BLASFEO_DVECEL(&ws->rc, j);
+        int row = mem->singleton_row[j];
+        double q = row >= 0 ? mem->singleton_value[j] * mem->lambda[row] :
+            q_sign * BLASFEO_DVECEL(&mem->rc, j);
         if (fabs(q) <= q_zero)
             continue;
         double bound;
         if (q > 0.0)
         {
-            if (!ws->has_upper[j])
+            if (!mem->has_upper[j])
                 return 0; /* unbounded support */
-            bound = ws->upper[j];
+            bound = mem->upper[j];
         }
         else
         {
-            if (!ws->has_lower[j])
+            if (!mem->has_lower[j])
                 return 0;
-            bound = ws->lower[j];
+            bound = mem->lower[j];
         }
         double support = q * bound;
         margin -= support;
@@ -791,24 +791,24 @@ static int d_simplex_farkas_screen(const struct d_simplex_memory *ws, double q_s
 }
 
 /*
- * Full (rounding-aware) certificate check of the current ws->lambda against
- * ws->cB, run after a positive screen. Returns 1 if the certificate is valid.
+ * Full (rounding-aware) certificate check of the current mem->lambda against
+ * mem->cB, run after a positive screen. Returns 1 if the certificate is valid.
  * A failed check postpones the next full check by SIMPLEX_FARKAS_BACKOFF
- * iterations. Overwrites ws->rc.
+ * iterations. Overwrites mem->rc.
  */
-static int d_simplex_try_farkas_certificate(struct d_simplex_memory *ws,
+static int d_simplex_try_farkas_certificate(struct d_simplex_memory *mem,
                                             int iter, int detection_kind)
 {
-    if (iter < ws->farkas_next_full_check_iter)
+    if (iter < mem->farkas_next_full_check_iter)
         return 0;
-    d_simplex_compute_dual_residual(ws, &ws->certificate_dual_residual,
-                                    &ws->certificate_dual_residual_scale);
-    if (d_simplex_run_certificate_check(ws) == D_SIMPLEX_CERTIFICATE_VALID)
+    d_simplex_compute_dual_residual(mem, &mem->certificate_dual_residual,
+                                    &mem->certificate_dual_residual_scale);
+    if (d_simplex_run_certificate_check(mem) == D_SIMPLEX_CERTIFICATE_VALID)
     {
-        ws->farkas_detection = detection_kind;
+        mem->farkas_detection = detection_kind;
         return 1;
     }
-    ws->farkas_next_full_check_iter = iter + SIMPLEX_FARKAS_BACKOFF;
+    mem->farkas_next_full_check_iter = iter + SIMPLEX_FARKAS_BACKOFF;
     return 0;
 }
 
@@ -1104,7 +1104,7 @@ static acados_size_t d_simplex_memory_calculate_size(void *dims_)
 
 static void *d_simplex_memory_assign(void *dims_,
                                      void *raw_memory,
-                                     struct d_simplex_memory **ws_out)
+                                     struct d_simplex_memory **mem_out)
 {
     dense_qp_dims *dims = dims_;
 
@@ -1114,162 +1114,162 @@ static void *d_simplex_memory_assign(void *dims_,
     char *c_ptr = (char *) raw_memory;
     align_char_to(8, &c_ptr);
 
-    struct d_simplex_memory *ws = (struct d_simplex_memory *) c_ptr;
+    struct d_simplex_memory *mem = (struct d_simplex_memory *) c_ptr;
     c_ptr += sizeof(struct d_simplex_memory);
 
     align_char_to(8, &c_ptr);
-    ws->thresholds = (struct d_simplex_threshold *) c_ptr;
+    mem->thresholds = (struct d_simplex_threshold *) c_ptr;
     /* 2 bound events per row (primal ratio test) or one per nonbasic
      * variable, N - m = nv (dual ratio test) */
     c_ptr += (2 * m_max + dims->nv) * sizeof(struct d_simplex_threshold);
 
     /* store capacities and original dims */
-    ws->nv = dims->nv;
-    ws->ne = dims->ne;
-    ws->ng = dims->ng;
-    ws->nb = dims->nb;
-    ws->nv_max = dims->nv;
-    ws->ne_max = dims->ne;
-    ws->ng_max = dims->ng;
-    ws->nb_max = dims->nb;
-    ws->ns_max = dims->ns;
+    mem->nv = dims->nv;
+    mem->ne = dims->ne;
+    mem->ng = dims->ng;
+    mem->nb = dims->nb;
+    mem->nv_max = dims->nv;
+    mem->ne_max = dims->ne;
+    mem->ng_max = dims->ng;
+    mem->nb_max = dims->nb;
+    mem->ns_max = dims->ns;
 
-    ws->m_max = m_max;
-    ws->nslack_max = nslack_max;
-    ws->N_max = N_max;
+    mem->m_max = m_max;
+    mem->nslack_max = nslack_max;
+    mem->N_max = N_max;
 
-    ws->m = 0;
-    ws->nslack = 0;
-    ws->N = 0;
+    mem->m = 0;
+    mem->nslack = 0;
+    mem->N = 0;
 
-    ws->initialized = 1;
+    mem->initialized = 1;
 
     /* double work arrays */
-    ws->effective_rhs_data = (double *) c_ptr;
+    mem->effective_rhs_data = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->x_B = (double *) c_ptr;
+    mem->x_B = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->lambda = (double *) c_ptr;
+    mem->lambda = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->d_dir = (double *) c_ptr;
+    mem->d_dir = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->cB = (double *) c_ptr;
+    mem->cB = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->w = (double *) c_ptr;
-    c_ptr += ws->nv * sizeof(double);
-    ws->lower = (double *) c_ptr;
+    mem->w = (double *) c_ptr;
+    c_ptr += mem->nv * sizeof(double);
+    mem->lower = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->upper = (double *) c_ptr;
+    mem->upper = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->nonbasic_value = (double *) c_ptr;
+    mem->nonbasic_value = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->singleton_value = (double *) c_ptr;
+    mem->singleton_value = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->feas_tol = (double *) c_ptr;
+    mem->feas_tol = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->dual_cost = (double *) c_ptr;
+    mem->dual_cost = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->dual_d = (double *) c_ptr;
+    mem->dual_d = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->col_norm_sq = (double *) c_ptr;
+    mem->col_norm_sq = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->cert_q_scale = (double *) c_ptr;
+    mem->cert_q_scale = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->row_norm = (double *) c_ptr;
+    mem->row_norm = (double *) c_ptr;
     c_ptr += m_max * sizeof(double);
-    ws->lo_eff = (double *) c_ptr;
+    mem->lo_eff = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->devex_w = (double *) c_ptr;
+    mem->devex_w = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->up_eff = (double *) c_ptr;
+    mem->up_eff = (double *) c_ptr;
     c_ptr += N_max * sizeof(double);
-    ws->has_lower = (unsigned char *) c_ptr;
+    mem->has_lower = (unsigned char *) c_ptr;
     c_ptr += N_max * sizeof(unsigned char);
-    ws->has_upper = (unsigned char *) c_ptr;
+    mem->has_upper = (unsigned char *) c_ptr;
     c_ptr += N_max * sizeof(unsigned char);
-    ws->status = (unsigned char *) c_ptr;
+    mem->status = (unsigned char *) c_ptr;
     c_ptr += N_max * sizeof(unsigned char);
 
     /* Align before the integer bookkeeping arrays. */
     align_char_to(8, &c_ptr);
 
-    ws->basis_idx = (int *) c_ptr;
+    mem->basis_idx = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->lambda_nz = (int *) c_ptr;
+    mem->lambda_nz = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->sing_nz = (int *) c_ptr;
+    mem->sing_nz = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->lambda_nnz = -1;
-    ws->nonbasis_idx = (int *) c_ptr;
+    mem->lambda_nnz = -1;
+    mem->nonbasis_idx = (int *) c_ptr;
     c_ptr += N_max * sizeof(int);
-    ws->ipiv = (int *) c_ptr;
+    mem->ipiv = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->row_perm = (int *) c_ptr;
+    mem->row_perm = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->singleton_row = (int *) c_ptr;
+    mem->singleton_row = (int *) c_ptr;
     c_ptr += N_max * sizeof(int);
-    ws->singleton_basis_pos = (int *) c_ptr;
+    mem->singleton_basis_pos = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->singleton_rows = (int *) c_ptr;
+    mem->singleton_rows = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->reduced_basis_pos = (int *) c_ptr;
+    mem->reduced_basis_pos = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->reduced_rows = (int *) c_ptr;
+    mem->reduced_rows = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->row_to_singleton = (int *) c_ptr;
+    mem->row_to_singleton = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->basis_pos_to_reduced = (int *) c_ptr;
+    mem->basis_pos_to_reduced = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
-    ws->reduced_var = (int *) c_ptr;
-    c_ptr += ws->nv * sizeof(int);
-    ws->var_to_reduced = (int *) c_ptr;
+    mem->reduced_var = (int *) c_ptr;
+    c_ptr += mem->nv * sizeof(int);
+    mem->var_to_reduced = (int *) c_ptr;
     c_ptr += N_max * sizeof(int);
-    ws->row_to_reduced = (int *) c_ptr;
+    mem->row_to_reduced = (int *) c_ptr;
     c_ptr += m_max * sizeof(int);
 
     /* align to 64 bytes before BLASFEO raw memory blocks */
     align_char_to(64, &c_ptr);
 
     /* BLASFEO matrices/vectors */
-    blasfeo_create_dmat(m_max, dims->nv, &ws->Aphi, c_ptr);
+    blasfeo_create_dmat(m_max, dims->nv, &mem->Aphi, c_ptr);
     c_ptr += blasfeo_memsize_dmat(m_max, dims->nv);
 
-    blasfeo_create_dmat(m_max, m_max, &ws->B_mat, c_ptr);
+    blasfeo_create_dmat(m_max, m_max, &mem->B_mat, c_ptr);
     c_ptr += blasfeo_memsize_dmat(m_max, m_max);
 
-    blasfeo_create_dmat(m_max, m_max, &ws->LU_mat, c_ptr);
+    blasfeo_create_dmat(m_max, m_max, &mem->LU_mat, c_ptr);
     c_ptr += blasfeo_memsize_dmat(m_max, m_max);
 
-    blasfeo_create_dmat(m_max, dims->nv, &ws->G_mat, c_ptr);
+    blasfeo_create_dmat(m_max, dims->nv, &mem->G_mat, c_ptr);
     c_ptr += blasfeo_memsize_dmat(m_max, dims->nv);
 
-    blasfeo_create_dmat(dims->nv, dims->nv, &ws->L_red, c_ptr);
+    blasfeo_create_dmat(dims->nv, dims->nv, &mem->L_red, c_ptr);
     c_ptr += blasfeo_memsize_dmat(dims->nv, dims->nv);
 
-    blasfeo_create_dmat(dims->nv, dims->nv, &ws->U_red, c_ptr);
+    blasfeo_create_dmat(dims->nv, dims->nv, &mem->U_red, c_ptr);
     c_ptr += blasfeo_memsize_dmat(dims->nv, dims->nv);
 
-    blasfeo_create_dvec(m_max, &ws->rhs, c_ptr);
+    blasfeo_create_dvec(m_max, &mem->rhs, c_ptr);
     c_ptr += blasfeo_memsize_dvec(m_max);
 
-    blasfeo_create_dvec(N_max, &ws->c, c_ptr);
+    blasfeo_create_dvec(N_max, &mem->c, c_ptr);
     c_ptr += blasfeo_memsize_dvec(N_max);
 
-    blasfeo_create_dvec(N_max, &ws->rc, c_ptr);
+    blasfeo_create_dvec(N_max, &mem->rc, c_ptr);
     c_ptr += blasfeo_memsize_dvec(N_max);
 
-    blasfeo_create_dvec(m_max, &ws->tmp_m_1, c_ptr);
+    blasfeo_create_dvec(m_max, &mem->tmp_m_1, c_ptr);
     c_ptr += blasfeo_memsize_dvec(m_max);
 
-    blasfeo_create_dvec(m_max, &ws->tmp_m_2, c_ptr);
+    blasfeo_create_dvec(m_max, &mem->tmp_m_2, c_ptr);
     c_ptr += blasfeo_memsize_dvec(m_max);
 
-    blasfeo_create_dvec(m_max, &ws->lu_work, c_ptr);
+    blasfeo_create_dvec(m_max, &mem->lu_work, c_ptr);
     c_ptr += blasfeo_memsize_dvec(m_max);
 
     align_char_to(8, &c_ptr);
 
-    *ws_out = ws;
+    *mem_out = mem;
     return c_ptr;
 }
 
@@ -1302,9 +1302,7 @@ void *dense_lp_feasibility_memory_assign(void *dims_, void *opts_, void *raw_mem
     align_char_to(8, &c_ptr);
 
     /* assign the simplex data into the remaining memory */
-    struct d_simplex_memory *ws = NULL;
-    c_ptr = d_simplex_memory_assign(dims, c_ptr, &ws);
-    mem->simplex = ws;
+    c_ptr = d_simplex_memory_assign(dims, c_ptr, &mem->simplex);
 
     mem->time_lp_solver_call = 0.0;
     mem->time_lp_setup = 0.0;
@@ -1361,31 +1359,31 @@ acados_size_t dense_lp_feasibility_workspace_calculate_size(void *dims_, void *o
 }
 
 
-/* Copy the row in ws->rc (length nv) into Aphi row `row`, scaled to unit
+/* Copy the row in mem->rc (length nv) into Aphi row `row`, scaled to unit
  * norm if SIMPLEX_ROW_NORMALIZATION, accumulate the structural column norms
  * and set up the auxiliary variable of the row. Returns the row scale. */
-static double d_simplex_setup_insert_row(struct d_simplex_memory *ws, int nv, int row)
+static double d_simplex_setup_insert_row(struct d_simplex_memory *mem, int nv, int row)
 {
-    double *x = ws->rc.pa;
+    double *x = mem->rc.pa;
     double norm_squared = 0.0;
     for (int j = 0; j < nv; ++j)
         norm_squared += x[j] * x[j];
     double row_scale = SIMPLEX_ROW_NORMALIZATION && norm_squared > 0.0 ?
         1.0 / sqrt(norm_squared) : 1.0;
-    blasfeo_drowin(nv, row_scale, &ws->rc, 0, &ws->Aphi, row, 0);
+    blasfeo_drowin(nv, row_scale, &mem->rc, 0, &mem->Aphi, row, 0);
     double s2 = row_scale * row_scale;
     for (int j = 0; j < nv; ++j)
-        ws->col_norm_sq[j] += s2 * x[j] * x[j];
+        mem->col_norm_sq[j] += s2 * x[j] * x[j];
 
     int aux = nv + row;
-    ws->row_norm[row] = row_scale * sqrt(norm_squared);
-    ws->feas_tol[aux] = ws->row_norm[row] > 0.0 ?
-        ws->opts->tol_infeas * ws->row_norm[row] : ws->opts->tol_infeas;
-    ws->singleton_row[aux] = row;
-    ws->singleton_value[aux] = -1.0;
-    ws->nonbasic_value[aux] = 0.0;
-    ws->status[aux] = D_SIMPLEX_BASIC;
-    ws->basis_idx[row] = aux;
+    mem->row_norm[row] = row_scale * sqrt(norm_squared);
+    mem->feas_tol[aux] = mem->row_norm[row] > 0.0 ?
+        mem->opts->tol_infeas * mem->row_norm[row] : mem->opts->tol_infeas;
+    mem->singleton_row[aux] = row;
+    mem->singleton_value[aux] = -1.0;
+    mem->nonbasic_value[aux] = 0.0;
+    mem->status[aux] = D_SIMPLEX_BASIC;
+    mem->basis_idx[row] = aux;
     return row_scale;
 }
 
@@ -1394,7 +1392,7 @@ static double d_simplex_setup_insert_row(struct d_simplex_memory *ws, int nv, in
  * columns of the Phase-I LP) from the box constraints of the QP. Returns
  * ACADOS_INFEASIBLE if a box is empty.
  */
-static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws)
+static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *mem)
 {
     const int nv = qp->dim->nv;
     const int nb = qp->dim->nb;
@@ -1409,14 +1407,14 @@ static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_s
     /* structural variables */
     for (int j = 0; j < nv; ++j)
     {
-        ws->has_lower[j] = 0;
-        ws->has_upper[j] = 0;
-        ws->lower[j] = 0.0;
-        ws->upper[j] = 0.0;
-        ws->singleton_row[j] = -1;
-        ws->singleton_value[j] = 0.0;
-        ws->feas_tol[j] = ws->opts->tol_infeas;
-        ws->col_norm_sq[j] = 0.0;
+        mem->has_lower[j] = 0;
+        mem->has_upper[j] = 0;
+        mem->lower[j] = 0.0;
+        mem->upper[j] = 0.0;
+        mem->singleton_row[j] = -1;
+        mem->singleton_value[j] = 0.0;
+        mem->feas_tol[j] = mem->opts->tol_infeas;
+        mem->col_norm_sq[j] = 0.0;
     }
     for (int k = 0; k < nb; ++k)
     {
@@ -1425,46 +1423,46 @@ static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_s
         const int idx = qp->idxb[k];
         if (lbw_m[k] != 0.0)
         {
-            ws->has_lower[idx] = 1;
-            ws->lower[idx] = lbw[k];
+            mem->has_lower[idx] = 1;
+            mem->lower[idx] = lbw[k];
         }
         if (ubw_m[k] != 0.0)
         {
-            ws->has_upper[idx] = 1;
-            ws->upper[idx] = -ubw[k];
+            mem->has_upper[idx] = 1;
+            mem->upper[idx] = -ubw[k];
         }
-        if (ws->has_lower[idx] && ws->has_upper[idx] && ws->lower[idx] > ws->upper[idx])
+        if (mem->has_lower[idx] && mem->has_upper[idx] && mem->lower[idx] > mem->upper[idx])
             return ACADOS_INFEASIBLE;
     }
     for (int j = 0; j < nv; ++j)
     {
-        ws->nonbasis_idx[j] = j;
-        if (ws->has_lower[j] && ws->has_upper[j] && ws->lower[j] == ws->upper[j])
+        mem->nonbasis_idx[j] = j;
+        if (mem->has_lower[j] && mem->has_upper[j] && mem->lower[j] == mem->upper[j])
         {
-            ws->nonbasic_value[j] = ws->lower[j];
-            ws->status[j] = D_SIMPLEX_FIXED_NONBASIC;
+            mem->nonbasic_value[j] = mem->lower[j];
+            mem->status[j] = D_SIMPLEX_FIXED_NONBASIC;
         }
-        else if (!ws->has_lower[j] && !ws->has_upper[j])
+        else if (!mem->has_lower[j] && !mem->has_upper[j])
         {
-            ws->nonbasic_value[j] = 0.0;
-            ws->status[j] = D_SIMPLEX_FREE_NONBASIC;
+            mem->nonbasic_value[j] = 0.0;
+            mem->status[j] = D_SIMPLEX_FREE_NONBASIC;
         }
         else if (SIMPLEX_SUPERBASIC_START &&
-                 (!ws->has_lower[j] || ws->lower[j] < 0.0) &&
-                 (!ws->has_upper[j] || ws->upper[j] > 0.0))
+                 (!mem->has_lower[j] || mem->lower[j] < 0.0) &&
+                 (!mem->has_upper[j] || mem->upper[j] > 0.0))
         {
-            ws->nonbasic_value[j] = 0.0;
-            ws->status[j] = D_SIMPLEX_SUPERBASIC;
+            mem->nonbasic_value[j] = 0.0;
+            mem->status[j] = D_SIMPLEX_SUPERBASIC;
         }
-        else if (ws->has_lower[j] && (!SIMPLEX_SUPERBASIC_START || ws->lower[j] >= 0.0))
+        else if (mem->has_lower[j] && (!SIMPLEX_SUPERBASIC_START || mem->lower[j] >= 0.0))
         {
-            ws->nonbasic_value[j] = ws->lower[j];
-            ws->status[j] = D_SIMPLEX_AT_LOWER;
+            mem->nonbasic_value[j] = mem->lower[j];
+            mem->status[j] = D_SIMPLEX_AT_LOWER;
         }
         else
         {
-            ws->nonbasic_value[j] = ws->upper[j];
-            ws->status[j] = D_SIMPLEX_AT_UPPER;
+            mem->nonbasic_value[j] = mem->upper[j];
+            mem->status[j] = D_SIMPLEX_AT_UPPER;
         }
     }
     return ACADOS_SUCCESS;
@@ -1473,10 +1471,10 @@ static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_s
 /*
  * Rows and auxiliary variables of the Phase-I LP: equalities A x - s = b with
  * s fixed at 0, then one row c_j^T x - s_j = 0 per hard generic constraint
- * with at least one active side. ws->rc is scratch. Returns the number of rows
+ * with at least one active side. mem->rc is scratch. Returns the number of rows
  * in *row_out, or ACADOS_INFEASIBLE if a generic constraint range is empty.
  */
-static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws,
+static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *mem,
                                            int *row_out)
 {
     const int nv = qp->dim->nv;
@@ -1492,14 +1490,14 @@ static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simpl
     int row = 0;
     for (int eq = 0; eq < ne; ++eq, ++row)
     {
-        blasfeo_drowex(nv, 1.0, qp->A, eq, 0, &ws->rc, 0);
-        double row_scale = d_simplex_setup_insert_row(ws, nv, row);
+        blasfeo_drowex(nv, 1.0, qp->A, eq, 0, &mem->rc, 0);
+        double row_scale = d_simplex_setup_insert_row(mem, nv, row);
         int aux = nv + row;
-        BLASFEO_DVECEL(&ws->rhs, row) = row_scale * BLASFEO_DVECEL(qp->b, eq);
-        ws->has_lower[aux] = 1;
-        ws->has_upper[aux] = 1;
-        ws->lower[aux] = 0.0;
-        ws->upper[aux] = 0.0;
+        BLASFEO_DVECEL(&mem->rhs, row) = row_scale * BLASFEO_DVECEL(qp->b, eq);
+        mem->has_lower[aux] = 1;
+        mem->has_upper[aux] = 1;
+        mem->lower[aux] = 0.0;
+        mem->upper[aux] = 0.0;
     }
     for (int j = 0; j < ng; ++j)
     {
@@ -1509,14 +1507,14 @@ static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simpl
             continue;
         if (has_lb && has_ub && lbg[j] > -ubg[j])
             return ACADOS_INFEASIBLE;
-        blasfeo_dcolex(nv, qp->Ct, 0, j, &ws->rc, 0);
-        double row_scale = d_simplex_setup_insert_row(ws, nv, row);
+        blasfeo_dcolex(nv, qp->Ct, 0, j, &mem->rc, 0);
+        double row_scale = d_simplex_setup_insert_row(mem, nv, row);
         int aux = nv + row;
-        BLASFEO_DVECEL(&ws->rhs, row) = 0.0;
-        ws->has_lower[aux] = has_lb;
-        ws->has_upper[aux] = has_ub;
-        ws->lower[aux] = has_lb ? row_scale * lbg[j] : 0.0;
-        ws->upper[aux] = has_ub ? -row_scale * ubg[j] : 0.0;
+        BLASFEO_DVECEL(&mem->rhs, row) = 0.0;
+        mem->has_lower[aux] = has_lb;
+        mem->has_upper[aux] = has_ub;
+        mem->lower[aux] = has_lb ? row_scale * lbg[j] : 0.0;
+        mem->upper[aux] = has_ub ? -row_scale * ubg[j] : 0.0;
         ++row;
     }
 
@@ -1531,80 +1529,80 @@ static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simpl
  * s fixed at 0, then one row c_j^T x - s_j = 0 with lg_j <= s_j <= ug_j per
  * hard generic constraint with at least one active side.
  */
-static int d_simplex_update_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws)
+static int d_simplex_update_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *mem)
 {
     const int nv = qp->dim->nv;
     const int ne = qp->dim->ne;
     const int ng = qp->dim->ng;
     const int nb = qp->dim->nb;
 
-    int status = d_simplex_update_structural_from_qp(qp, ws);
+    int status = d_simplex_update_structural_from_qp(qp, mem);
     if (status != ACADOS_SUCCESS)
         return status;
 
     int row = 0;
-    status = d_simplex_update_linear_from_qp(qp, ws, &row);
+    status = d_simplex_update_linear_from_qp(qp, mem, &row);
     if (status != ACADOS_SUCCESS)
         return status;
 
     const int N = nv + row;
     for (int j = nv; j < N; ++j)
-        ws->nonbasis_idx[j] = -1;
+        mem->nonbasis_idx[j] = -1;
     for (int j = 0; j < N; ++j)
     {
-        ws->lo_eff[j] = ws->has_lower[j] ? ws->lower[j] : -INFINITY;
-        ws->up_eff[j] = ws->has_upper[j] ? ws->upper[j] : INFINITY;
+        mem->lo_eff[j] = mem->has_lower[j] ? mem->lower[j] : -INFINITY;
+        mem->up_eff[j] = mem->has_upper[j] ? mem->upper[j] : INFINITY;
     }
 
-    ws->nv = nv;
-    ws->ne = ne;
-    ws->ng = ng;
-    ws->nb = nb;
-    ws->m = row;
-    ws->nslack = row;
-    ws->nineq_slack = row - ne;
-    ws->neq_residual = ne;
-    ws->N = N;
-    ws->iter = 0;
-    ws->reduced_active = 0;
-    ws->reduced_rep_valid = 0;
-    ws->reduced_lu_valid = 0;
-    blasfeo_dvecse(N, 0.0, &ws->c, 0);
+    mem->nv = nv;
+    mem->ne = ne;
+    mem->ng = ng;
+    mem->nb = nb;
+    mem->m = row;
+    mem->nslack = row;
+    mem->nineq_slack = row - ne;
+    mem->neq_residual = ne;
+    mem->N = N;
+    mem->iter = 0;
+    mem->reduced_active = 0;
+    mem->reduced_rep_valid = 0;
+    mem->reduced_lu_valid = 0;
+    blasfeo_dvecse(N, 0.0, &mem->c, 0);
     return ACADOS_SUCCESS;
 }
 
 /*
- * Acceptance test of the primal point ws->w: box bounds within tol and each
+ * Acceptance test of the primal point mem->w: box bounds within tol and each
  * row value Aphi_i w - rhs_i within the bounds of its auxiliary variable,
  * up to tol * ||row_i||, tol = max(tol, tol_infeas). Each test is written as
  * an acceptance condition, so that a NaN (all comparisons false) is rejected.
  */
-static int d_simplex_validate_original_solution(struct d_simplex_memory *ws)
+static int d_simplex_validate_original_solution(struct d_simplex_memory *mem)
 {
-    const int nv = ws->nv, m = ws->m;
-    const double tol = fmax(ws->opts->tol, ws->opts->tol_infeas);
+    const int nv = mem->nv, m = mem->m;
+    const double tol = fmax(mem->opts->tol, mem->opts->tol_infeas);
 
     for (int j = 0; j < nv; ++j)
     {
-        double x = ws->w[j];
-        if ((!ws->has_lower[j] || x >= ws->lower[j] - tol) &&
-            (!ws->has_upper[j] || x <= ws->upper[j] + tol))
+        double x = mem->w[j];
+        if ((!mem->has_lower[j] || x >= mem->lower[j] - tol) &&
+            (!mem->has_upper[j] || x <= mem->upper[j] + tol))
             continue;
         return 0;
     }
     if (m == 0)
         return 1;
 
-    blasfeo_pack_dvec(nv, ws->w, 1, &ws->rc, 0);
-    blasfeo_dgemv_n(m, nv, 1.0, &ws->Aphi, 0, 0, &ws->rc, 0,
-                    -1.0, &ws->rhs, 0, &ws->tmp_m_1, 0);
+    blasfeo_pack_dvec(nv, mem->w, 1, &mem->rc, 0);
+    blasfeo_dgemv_n(m, nv, 1.0, &mem->Aphi, 0, 0, &mem->rc, 0,
+                    -1.0, &mem->rhs, 0, &mem->tmp_m_1, 0);
     for (int i = 0; i < m; ++i)
     {
         int aux = nv + i;
-        double value = BLASFEO_DVECEL(&ws->tmp_m_1, i);
-        double row_tol = tol * (ws->row_norm[i] > 0.0 ? ws->row_norm[i] : 1.0);
-        if ((!ws->has_lower[aux] || value >= ws->lower[aux] - row_tol) &&
-            (!ws->has_upper[aux] || value <= ws->upper[aux] + row_tol))
+        double value = BLASFEO_DVECEL(&mem->tmp_m_1, i);
+        double row_tol = tol * (mem->row_norm[i] > 0.0 ? mem->row_norm[i] : 1.0);
+        if ((!mem->has_lower[aux] || value >= mem->lower[aux] - row_tol) &&
+            (!mem->has_upper[aux] || value <= mem->upper[aux] + row_tol))
             continue;
         return 0;
     }
@@ -1614,7 +1612,7 @@ static int d_simplex_validate_original_solution(struct d_simplex_memory *ws)
 static void d_simplex_recover_soft_slacks(
     const struct d_dense_qp *qp,
     struct d_dense_qp_sol *qp_sol,
-    const struct d_simplex_memory *ws)
+    const struct d_simplex_memory *mem)
 {
     int nv = qp->dim->nv;
     int nb = qp->dim->nb;
@@ -1648,7 +1646,7 @@ static void d_simplex_recover_soft_slacks(
         if (slack < 0)
             continue;
 
-        double x = ws->w[qp->idxb[k]];
+        double x = mem->w[qp->idxb[k]];
         if (BLASFEO_DVECEL(qp->d_mask, k) != 0.0)
         {
             double violation = fmax(0.0, BLASFEO_DVECEL(qp->d, k) - x);
@@ -1674,7 +1672,7 @@ static void d_simplex_recover_soft_slacks(
 
         double value = 0.0;
         for (int i = 0; i < nv; i++)
-            value += BLASFEO_DMATEL(qp->Ct, i, j) * ws->w[i];
+            value += BLASFEO_DMATEL(qp->Ct, i, j) * mem->w[i];
 
         if (BLASFEO_DVECEL(qp->d_mask, nb + j) != 0.0)
         {
@@ -1699,49 +1697,49 @@ static void d_simplex_recover_soft_slacks(
  * its singleton row. Returns an error on an inconsistent map or a NaN.
  */
 static int d_simplex_refresh_reduced_basis_positions(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     double tol_pivot)
 {
-    int m = ws->m;
+    int m = mem->m;
     for (int pos = 0; pos < m; ++pos)
-        ws->basis_pos_to_reduced[pos] = -1;
-    for (int j = 0; j < ws->nreduced; ++j)
-        ws->reduced_basis_pos[j] = -1;
-    for (int p = 0; p < ws->nsingleton; ++p)
-        ws->singleton_basis_pos[p] = -1;
+        mem->basis_pos_to_reduced[pos] = -1;
+    for (int j = 0; j < mem->nreduced; ++j)
+        mem->reduced_basis_pos[j] = -1;
+    for (int p = 0; p < mem->nsingleton; ++p)
+        mem->singleton_basis_pos[p] = -1;
 
     for (int pos = 0; pos < m; ++pos)
     {
-        int var = ws->basis_idx[pos];
-        int singleton_row = ws->singleton_row[var];
+        int var = mem->basis_idx[pos];
+        int singleton_row = mem->singleton_row[var];
         if (singleton_row >= 0)
         {
-            if (ws->row_to_singleton[singleton_row] < 0)
+            if (mem->row_to_singleton[singleton_row] < 0)
                 return ACADOS_QP_FAILURE;
-            int singleton_pos = ws->row_to_singleton[singleton_row];
-            if (singleton_pos >= ws->nsingleton || ws->singleton_basis_pos[singleton_pos] >= 0)
+            int singleton_pos = mem->row_to_singleton[singleton_row];
+            if (singleton_pos >= mem->nsingleton || mem->singleton_basis_pos[singleton_pos] >= 0)
                 return ACADOS_QP_FAILURE;
-            ws->singleton_basis_pos[singleton_pos] = pos;
+            mem->singleton_basis_pos[singleton_pos] = pos;
         }
         else
         {
-            int reduced_pos = ws->var_to_reduced[var];
-            if (reduced_pos < 0 || reduced_pos >= ws->nreduced ||
-                ws->reduced_basis_pos[reduced_pos] >= 0)
+            int reduced_pos = mem->var_to_reduced[var];
+            if (reduced_pos < 0 || reduced_pos >= mem->nreduced ||
+                mem->reduced_basis_pos[reduced_pos] >= 0)
                 return ACADOS_QP_FAILURE;
-            ws->reduced_basis_pos[reduced_pos] = pos;
-            ws->basis_pos_to_reduced[pos] = reduced_pos;
+            mem->reduced_basis_pos[reduced_pos] = pos;
+            mem->basis_pos_to_reduced[pos] = reduced_pos;
         }
     }
 
-    for (int p = 0; p < ws->nsingleton; ++p)
+    for (int p = 0; p < mem->nsingleton; ++p)
     {
-        if (ws->singleton_basis_pos[p] < 0)
+        if (mem->singleton_basis_pos[p] < 0)
             return ACADOS_QP_FAILURE;
     }
-    for (int j = 0; j < ws->nreduced; ++j)
+    for (int j = 0; j < mem->nreduced; ++j)
     {
-        if (ws->reduced_basis_pos[j] < 0)
+        if (mem->reduced_basis_pos[j] < 0)
             return ACADOS_QP_FAILURE;
     }
 
@@ -1751,37 +1749,37 @@ static int d_simplex_refresh_reduced_basis_positions(
 /* Entry (row, var) of the Phase-I constraint matrix [A_struct, aux]. Only
  * the structural block is stored in Aphi; auxiliary column var >= nv is the
  * singleton singleton_value[var] * e_{singleton_row[var]}. */
-static inline double d_simplex_A(const struct d_simplex_memory *ws, int row, int var)
+static inline double d_simplex_A(const struct d_simplex_memory *mem, int row, int var)
 {
-    if (var < ws->nv)
-        return BLASFEO_DMATEL(&ws->Aphi, row, var);
-    return row == ws->singleton_row[var] ? ws->singleton_value[var] : 0.0;
+    if (var < mem->nv)
+        return BLASFEO_DMATEL(&mem->Aphi, row, var);
+    return row == mem->singleton_row[var] ? mem->singleton_value[var] : 0.0;
 }
 
 /* Column var of the Phase-I constraint matrix into the first m entries of x. */
-static void d_simplex_column_extract(struct d_simplex_memory *ws, int var,
+static void d_simplex_column_extract(struct d_simplex_memory *mem, int var,
                                      struct blasfeo_dvec *x)
 {
-    if (var < ws->nv)
+    if (var < mem->nv)
     {
-        blasfeo_dcolex(ws->m, &ws->Aphi, 0, var, x, 0);
+        blasfeo_dcolex(mem->m, &mem->Aphi, 0, var, x, 0);
         return;
     }
-    blasfeo_dvecse(ws->m, 0.0, x, 0);
-    BLASFEO_DVECEL(x, ws->singleton_row[var]) = ws->singleton_value[var];
+    blasfeo_dvecse(mem->m, 0.0, x, 0);
+    BLASFEO_DVECEL(x, mem->singleton_row[var]) = mem->singleton_value[var];
 }
 
 /* Entry (i, j) of the transposed reduced basis T = H^T. */
-static inline double d_simplex_reduced_T(const struct d_simplex_memory *ws, int i, int j)
+static inline double d_simplex_reduced_T(const struct d_simplex_memory *mem, int i, int j)
 {
-    return BLASFEO_DMATEL(&ws->Aphi, ws->reduced_rows[j], ws->reduced_var[i]);
+    return BLASFEO_DMATEL(&mem->Aphi, mem->reduced_rows[j], mem->reduced_var[i]);
 }
 
 #if SIMPLEX_DEBUG_LU_UPDATE
 /* max |(P*T - L*U)_ij| / max(1, max |T_ij|) */
-static double d_simplex_reduced_lu_residual(const struct d_simplex_memory *ws)
+static double d_simplex_reduced_lu_residual(const struct d_simplex_memory *mem)
 {
-    int k = ws->nreduced;
+    int k = mem->nreduced;
     double err = 0.0, scale = 1.0;
     for (int i = 0; i < k; ++i)
     {
@@ -1789,8 +1787,8 @@ static double d_simplex_reduced_lu_residual(const struct d_simplex_memory *ws)
         {
             double lu = 0.0;
             for (int l = 0; l <= (i < j ? i : j); ++l)
-                lu += BLASFEO_DMATEL(&ws->L_red, i, l) * BLASFEO_DMATEL(&ws->U_red, l, j);
-            double t = d_simplex_reduced_T(ws, ws->row_perm[i], j);
+                lu += BLASFEO_DMATEL(&mem->L_red, i, l) * BLASFEO_DMATEL(&mem->U_red, l, j);
+            double t = d_simplex_reduced_T(mem, mem->row_perm[i], j);
             err = fmax(err, fabs(lu - t));
             scale = fmax(scale, fabs(t));
         }
@@ -1805,59 +1803,59 @@ static double d_simplex_reduced_lu_residual(const struct d_simplex_memory *ws)
  * the separate factors L_red (unit lower) and U_red (upper) that the
  * Fletcher-Matthews update operates on.
  */
-static int d_simplex_refactor_reduced_H(struct d_simplex_memory *ws, double tol_pivot)
+static int d_simplex_refactor_reduced_H(struct d_simplex_memory *mem, double tol_pivot)
 {
-    int k = ws->nreduced;
+    int k = mem->nreduced;
     SIMPLEX_TIMER(timer);
 
-    ws->reduced_lu_valid = 0;
-    ws->lu_updates_since_refactor = 0;
-    ws->reduced_refactor_count++;
+    mem->reduced_lu_valid = 0;
+    mem->lu_updates_since_refactor = 0;
+    mem->reduced_refactor_count++;
     if (k > 0)
     {
         SIMPLEX_TIC(timer);
         for (int j = 0; j < k; ++j)
         {
-            int row = ws->reduced_rows[j];
+            int row = mem->reduced_rows[j];
             for (int i = 0; i < k; ++i)
             {
-                BLASFEO_DMATEL(&ws->B_mat, i, j) =
-                    BLASFEO_DMATEL(&ws->Aphi, row, ws->reduced_var[i]);
+                BLASFEO_DMATEL(&mem->B_mat, i, j) =
+                    BLASFEO_DMATEL(&mem->Aphi, row, mem->reduced_var[i]);
             }
         }
-        ws->reduced_H_scalar_reads += k * k;
-        SIMPLEX_ADD_TOC(timer, ws->time_reduced_H_build);
+        mem->reduced_H_scalar_reads += k * k;
+        SIMPLEX_ADD_TOC(timer, mem->time_reduced_H_build);
         SIMPLEX_TIC(timer);
-        blasfeo_dgetrf_rp(k, k, &ws->B_mat, 0, 0, &ws->LU_mat, 0, 0, ws->ipiv);
-        SIMPLEX_ADD_TOC(timer, ws->time_reduced_factorization_only);
+        blasfeo_dgetrf_rp(k, k, &mem->B_mat, 0, 0, &mem->LU_mat, 0, 0, mem->ipiv);
+        SIMPLEX_ADD_TOC(timer, mem->time_reduced_factorization_only);
 
         for (int i = 0; i < k; ++i)
-            ws->row_perm[i] = i;
+            mem->row_perm[i] = i;
         for (int i = 0; i < k; ++i)
         {
-            int pivot = ws->ipiv[i];
+            int pivot = mem->ipiv[i];
             /* negated test: also rejects a NaN pivot */
-            if (!(fabs(BLASFEO_DMATEL(&ws->LU_mat, i, i)) > tol_pivot))
+            if (!(fabs(BLASFEO_DMATEL(&mem->LU_mat, i, i)) > tol_pivot))
                 return ACADOS_NAN_DETECTED;
-            int tmp = ws->row_perm[i];
-            ws->row_perm[i] = ws->row_perm[pivot];
-            ws->row_perm[pivot] = tmp;
+            int tmp = mem->row_perm[i];
+            mem->row_perm[i] = mem->row_perm[pivot];
+            mem->row_perm[pivot] = tmp;
         }
 
         for (int j = 0; j < k; ++j)
         {
             for (int i = 0; i < k; ++i)
             {
-                double value = BLASFEO_DMATEL(&ws->LU_mat, i, j);
-                BLASFEO_DMATEL(&ws->L_red, i, j) = i > j ? value : (i == j ? 1.0 : 0.0);
-                BLASFEO_DMATEL(&ws->U_red, i, j) = i <= j ? value : 0.0;
+                double value = BLASFEO_DMATEL(&mem->LU_mat, i, j);
+                BLASFEO_DMATEL(&mem->L_red, i, j) = i > j ? value : (i == j ? 1.0 : 0.0);
+                BLASFEO_DMATEL(&mem->U_red, i, j) = i <= j ? value : 0.0;
             }
         }
-        ws->L_red.use_dA = 0;
-        ws->U_red.use_dA = 0;
+        mem->L_red.use_dA = 0;
+        mem->U_red.use_dA = 0;
     }
 
-    ws->reduced_lu_valid = 1;
+    mem->reduced_lu_valid = 1;
     return ACADOS_SUCCESS;
 }
 
@@ -2109,32 +2107,32 @@ static void d_simplex_lu_from_transposed(
  * O(k^2), no pivoting: a small Schur complement s triggers a refactorization.
  */
 static int d_simplex_extend_reduced_lu(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int old_k,
     double tol_pivot)
 {
-    if (old_k < 0 || old_k >= ws->nreduced)
+    if (old_k < 0 || old_k >= mem->nreduced)
         return ACADOS_QP_FAILURE;
 
-    struct blasfeo_dmat *L = &ws->L_red;
-    struct blasfeo_dmat *U = &ws->U_red;
+    struct blasfeo_dmat *L = &mem->L_red;
+    struct blasfeo_dmat *U = &mem->U_red;
 
     for (int i = 0; i < old_k; ++i)
-        BLASFEO_DVECEL(&ws->tmp_m_1, i) = d_simplex_reduced_T(ws, i, old_k);
-    blasfeo_dvecex_sp(old_k, 1.0, ws->row_perm, &ws->tmp_m_1, 0, &ws->tmp_m_2, 0);
+        BLASFEO_DVECEL(&mem->tmp_m_1, i) = d_simplex_reduced_T(mem, i, old_k);
+    blasfeo_dvecex_sp(old_k, 1.0, mem->row_perm, &mem->tmp_m_1, 0, &mem->tmp_m_2, 0);
     if (old_k > 0)
-        blasfeo_dtrsv_lnu(old_k, L, 0, 0, &ws->tmp_m_2, 0, &ws->tmp_m_2, 0);
+        blasfeo_dtrsv_lnu(old_k, L, 0, 0, &mem->tmp_m_2, 0, &mem->tmp_m_2, 0);
 
     for (int j = 0; j < old_k; ++j)
-        BLASFEO_DVECEL(&ws->tmp_m_1, j) = d_simplex_reduced_T(ws, old_k, j);
+        BLASFEO_DVECEL(&mem->tmp_m_1, j) = d_simplex_reduced_T(mem, old_k, j);
     if (old_k > 0)
-        blasfeo_dtrsv_utn(old_k, U, 0, 0, &ws->tmp_m_1, 0, &ws->lu_work, 0);
+        blasfeo_dtrsv_utn(old_k, U, 0, 0, &mem->tmp_m_1, 0, &mem->lu_work, 0);
 
-    double schur = d_simplex_reduced_T(ws, old_k, old_k);
+    double schur = d_simplex_reduced_T(mem, old_k, old_k);
     for (int i = 0; i < old_k; ++i)
     {
-        double u_i = BLASFEO_DVECEL(&ws->tmp_m_2, i);
-        double l_i = BLASFEO_DVECEL(&ws->lu_work, i);
+        double u_i = BLASFEO_DVECEL(&mem->tmp_m_2, i);
+        double l_i = BLASFEO_DVECEL(&mem->lu_work, i);
         schur -= l_i * u_i;
         BLASFEO_DMATEL(U, i, old_k) = u_i;
         BLASFEO_DMATEL(U, old_k, i) = 0.0;
@@ -2146,7 +2144,7 @@ static int d_simplex_extend_reduced_lu(
 
     BLASFEO_DMATEL(U, old_k, old_k) = schur;
     BLASFEO_DMATEL(L, old_k, old_k) = 1.0;
-    ws->row_perm[old_k] = old_k;
+    mem->row_perm[old_k] = old_k;
     L->use_dA = 0;
     U->use_dA = 0;
     return ACADOS_SUCCESS;
@@ -2158,9 +2156,9 @@ static int d_simplex_extend_reduced_lu(
  * reduced variables), and factorize the reduced block. Returns an error on a
  * NaN or an inconsistent basis.
  */
-static int d_simplex_build_reduced_factorization(struct d_simplex_memory *ws, double tol_pivot)
+static int d_simplex_build_reduced_factorization(struct d_simplex_memory *mem, double tol_pivot)
 {
-    int m = ws->m;
+    int m = mem->m;
     int ns = 0;
     int k = 0;
     SIMPLEX_TIMER(timer);
@@ -2168,27 +2166,27 @@ static int d_simplex_build_reduced_factorization(struct d_simplex_memory *ws, do
     SIMPLEX_TIC(timer);
     for (int row = 0; row < m; ++row)
     {
-        ws->row_to_singleton[row] = -1;
-        ws->row_to_reduced[row] = -1;
+        mem->row_to_singleton[row] = -1;
+        mem->row_to_reduced[row] = -1;
     }
-    for (int var = 0; var < ws->N_max; ++var)
-        ws->var_to_reduced[var] = -1;
+    for (int var = 0; var < mem->N_max; ++var)
+        mem->var_to_reduced[var] = -1;
 
     for (int pos = 0; pos < m; ++pos)
     {
-        int var = ws->basis_idx[pos];
-        int singleton_row = ws->singleton_row[var];
+        int var = mem->basis_idx[pos];
+        int singleton_row = mem->singleton_row[var];
         if (singleton_row >= 0)
         {
-            ws->singleton_basis_pos[ns] = pos;
-            ws->singleton_rows[ns] = singleton_row;
-            ws->row_to_singleton[singleton_row] = ns++;
+            mem->singleton_basis_pos[ns] = pos;
+            mem->singleton_rows[ns] = singleton_row;
+            mem->row_to_singleton[singleton_row] = ns++;
         }
         else
         {
-            ws->reduced_var[k] = var;
-            ws->var_to_reduced[var] = k;
-            ws->reduced_basis_pos[k] = pos;
+            mem->reduced_var[k] = var;
+            mem->var_to_reduced[var] = k;
+            mem->reduced_basis_pos[k] = pos;
             k++;
         }
     }
@@ -2196,38 +2194,38 @@ static int d_simplex_build_reduced_factorization(struct d_simplex_memory *ws, do
     int nr = 0;
     for (int row = 0; row < m; ++row)
     {
-        if (ws->row_to_singleton[row] < 0)
+        if (mem->row_to_singleton[row] < 0)
         {
-            ws->reduced_rows[nr] = row;
-            ws->row_to_reduced[row] = nr++;
+            mem->reduced_rows[nr] = row;
+            mem->row_to_reduced[row] = nr++;
         }
     }
     if (nr != k || ns + k != m)
         return ACADOS_NAN_DETECTED;
 
-    ws->nsingleton = ns;
-    ws->nreduced = k;
-    SIMPLEX_ADD_TOC(timer, ws->time_reduced_maps);
+    mem->nsingleton = ns;
+    mem->nreduced = k;
+    SIMPLEX_ADD_TOC(timer, mem->time_reduced_maps);
 
-    if (d_simplex_refresh_reduced_basis_positions(ws, tol_pivot) != ACADOS_SUCCESS)
+    if (d_simplex_refresh_reduced_basis_positions(mem, tol_pivot) != ACADOS_SUCCESS)
         return ACADOS_NAN_DETECTED;
 
     SIMPLEX_TIC(timer);
     for (int p = 0; p < ns; ++p)
     {
-        int physical_row = ws->singleton_rows[p];
+        int physical_row = mem->singleton_rows[p];
         for (int j = 0; j < k; ++j)
         {
-            int structural_var = ws->reduced_var[j];
-            BLASFEO_DMATEL(&ws->G_mat, p, j) =
-                BLASFEO_DMATEL(&ws->Aphi, physical_row, structural_var);
-            ws->reduced_G_scalar_reads++;
+            int structural_var = mem->reduced_var[j];
+            BLASFEO_DMATEL(&mem->G_mat, p, j) =
+                BLASFEO_DMATEL(&mem->Aphi, physical_row, structural_var);
+            mem->reduced_G_scalar_reads++;
         }
     }
-    SIMPLEX_ADD_TOC(timer, ws->time_reduced_G_build);
+    SIMPLEX_ADD_TOC(timer, mem->time_reduced_G_build);
 
-    ws->reduced_rep_valid = 1;
-    return d_simplex_refactor_reduced_H(ws, tol_pivot);
+    mem->reduced_rep_valid = 1;
+    return d_simplex_refactor_reduced_H(mem, tol_pivot);
 }
 
 /*
@@ -2238,42 +2236,42 @@ static int d_simplex_build_reduced_factorization(struct d_simplex_memory *ws, do
  * of row p in P); its row interchanges reorder the reduced rows (columns of
  * T). O(k^2).
  */
-static int d_simplex_lu_replace_row(struct d_simplex_memory *ws, int p, int q, double tol_pivot)
+static int d_simplex_lu_replace_row(struct d_simplex_memory *mem, int p, int q, double tol_pivot)
 {
-    const int k = ws->nreduced;
-    int *perm_h = ws->ipiv;      /* scratch */
-    int *new_rows = ws->sing_nz; /* scratch */
+    const int k = mem->nreduced;
+    int *perm_h = mem->ipiv;      /* scratch */
+    int *new_rows = mem->sing_nz; /* scratch */
     int c0 = -1;
     for (int i = 0; i < k; ++i)
-        if (ws->row_perm[i] == p)
+        if (mem->row_perm[i] == p)
             c0 = i;
     if (c0 < 0)
         return ACADOS_QP_FAILURE;
 
-    d_simplex_lu_to_transposed(k, k, &ws->L_red, &ws->U_red, &ws->B_mat, &ws->LU_mat, &ws->tmp_m_1);
+    d_simplex_lu_to_transposed(k, k, &mem->L_red, &mem->U_red, &mem->B_mat, &mem->LU_mat, &mem->tmp_m_1);
     for (int j = 0; j < k; ++j)
     {
         perm_h[j] = j;
-        BLASFEO_DVECEL(&ws->rc, j) = BLASFEO_DMATEL(&ws->Aphi, ws->reduced_rows[j], q);
+        BLASFEO_DVECEL(&mem->rc, j) = BLASFEO_DMATEL(&mem->Aphi, mem->reduced_rows[j], q);
     }
-    if (d_simplex_lu_delete_append_update(k, c0, &ws->B_mat, &ws->LU_mat, perm_h, &ws->rc,
-            &ws->lu_work, &ws->tmp_m_1, &ws->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
+    if (d_simplex_lu_delete_append_update(k, c0, &mem->B_mat, &mem->LU_mat, perm_h, &mem->rc,
+            &mem->lu_work, &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
         return ACADOS_NAN_DETECTED;
-    d_simplex_lu_from_transposed(k, &ws->B_mat, &ws->LU_mat, &ws->L_red, &ws->U_red);
+    d_simplex_lu_from_transposed(k, &mem->B_mat, &mem->LU_mat, &mem->L_red, &mem->U_red);
 
     /* rows of T in the new order: row p moves to the end */
     for (int i = c0; i < k - 1; ++i)
-        ws->row_perm[i] = ws->row_perm[i + 1];
-    ws->row_perm[k - 1] = p;
+        mem->row_perm[i] = mem->row_perm[i + 1];
+    mem->row_perm[k - 1] = p;
     /* columns of T (reduced rows) reordered by the interchanges */
     for (int j = 0; j < k; ++j)
-        new_rows[j] = ws->reduced_rows[perm_h[j]];
+        new_rows[j] = mem->reduced_rows[perm_h[j]];
     for (int j = 0; j < k; ++j)
     {
-        ws->reduced_rows[j] = new_rows[j];
-        ws->row_to_reduced[new_rows[j]] = j;
+        mem->reduced_rows[j] = new_rows[j];
+        mem->row_to_reduced[new_rows[j]] = j;
     }
-    return d_simplex_lu_diag_ok(k, &ws->U_red, tol_pivot) ? ACADOS_SUCCESS : ACADOS_NAN_DETECTED;
+    return d_simplex_lu_diag_ok(k, &mem->U_red, tol_pivot) ? ACADOS_SUCCESS : ACADOS_NAN_DETECTED;
 }
 
 /*
@@ -2287,42 +2285,42 @@ static int d_simplex_lu_replace_row(struct d_simplex_memory *ws, int p, int q, d
  * col_order[0:k-1] (positions of the old reduced_rows with q removed).
  * O(k^2).
  */
-static int d_simplex_lu_delete_row_column(struct d_simplex_memory *ws, int p, int q,
+static int d_simplex_lu_delete_row_column(struct d_simplex_memory *mem, int p, int q,
                                           int *col_order, double tol_pivot)
 {
-    const int k = ws->nreduced;
-    int *perm_h = ws->ipiv; /* scratch */
+    const int k = mem->nreduced;
+    int *perm_h = mem->ipiv; /* scratch */
     if (k <= 1)
         return ACADOS_SUCCESS;
 
     /* 1) delete column q of T: perm T(:, ~q) = L(:, 0:k-2) U(0:k-2, 0:k-2) */
-    d_simplex_lu_delete_column(k, k, q, &ws->U_red);
-    if (d_simplex_fm_restore(k, k - 1, q, &ws->L_red, &ws->U_red, ws->row_perm,
-            &ws->tmp_m_1, &ws->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
+    d_simplex_lu_delete_column(k, k, q, &mem->U_red);
+    if (d_simplex_fm_restore(k, k - 1, q, &mem->L_red, &mem->U_red, mem->row_perm,
+            &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
         return ACADOS_NAN_DETECTED;
-    if (!d_simplex_lu_diag_ok(k - 1, &ws->U_red, tol_pivot))
+    if (!d_simplex_lu_diag_ok(k - 1, &mem->U_red, tol_pivot))
         return ACADOS_NAN_DETECTED;
 
     /* 2) delete row p: column c0 of the transposed factors */
     int c0 = -1;
     for (int i = 0; i < k; ++i)
-        if (ws->row_perm[i] == p)
+        if (mem->row_perm[i] == p)
             c0 = i;
     if (c0 < 0)
         return ACADOS_QP_FAILURE;
-    d_simplex_lu_to_transposed(k - 1, k, &ws->L_red, &ws->U_red, &ws->B_mat, &ws->LU_mat, &ws->tmp_m_1);
-    d_simplex_lu_delete_column(k - 1, k, c0, &ws->LU_mat);
+    d_simplex_lu_to_transposed(k - 1, k, &mem->L_red, &mem->U_red, &mem->B_mat, &mem->LU_mat, &mem->tmp_m_1);
+    d_simplex_lu_delete_column(k - 1, k, c0, &mem->LU_mat);
     for (int j = 0; j < k - 1; ++j)
         perm_h[j] = j;
-    if (d_simplex_fm_restore(k - 1, k - 1, c0, &ws->B_mat, &ws->LU_mat, perm_h,
-            &ws->tmp_m_1, &ws->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
+    if (d_simplex_fm_restore(k - 1, k - 1, c0, &mem->B_mat, &mem->LU_mat, perm_h,
+            &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
         return ACADOS_NAN_DETECTED;
-    if (!d_simplex_lu_diag_ok(k - 1, &ws->LU_mat, tol_pivot))
+    if (!d_simplex_lu_diag_ok(k - 1, &mem->LU_mat, tol_pivot))
         return ACADOS_NAN_DETECTED;
-    d_simplex_lu_from_transposed(k - 1, &ws->B_mat, &ws->LU_mat, &ws->L_red, &ws->U_red);
+    d_simplex_lu_from_transposed(k - 1, &mem->B_mat, &mem->LU_mat, &mem->L_red, &mem->U_red);
 
     for (int i = c0; i < k - 1; ++i)
-        ws->row_perm[i] = ws->row_perm[i + 1];
+        mem->row_perm[i] = mem->row_perm[i + 1];
     /* remaining columns: old positions without q, reordered by perm_h */
     for (int j = 0; j < k - 1; ++j)
     {
@@ -2335,51 +2333,51 @@ static int d_simplex_lu_delete_row_column(struct d_simplex_memory *ws, int p, in
 /* Type 0: singleton enters / singleton leaves (column of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type0(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
     double tol_pivot,
     int *lu_status_out)
 {
-    int k = ws->nreduced;
+    int k = mem->nreduced;
     int lu_status = ACADOS_QP_FAILURE;
 
-    int entering_row = ws->singleton_row[entering_idx];
-    int leaving_row = ws->singleton_row[leaving_idx];
+    int entering_row = mem->singleton_row[entering_idx];
+    int leaving_row = mem->singleton_row[leaving_idx];
     if (entering_row < 0 || leaving_row < 0 ||
-        ws->row_to_reduced[entering_row] < 0 ||
-        ws->row_to_singleton[leaving_row] < 0)
+        mem->row_to_reduced[entering_row] < 0 ||
+        mem->row_to_singleton[leaving_row] < 0)
         return ACADOS_QP_FAILURE;
 
-    int reduced_row_pos = ws->row_to_reduced[entering_row];
-    int singleton_pos = ws->row_to_singleton[leaving_row];
+    int reduced_row_pos = mem->row_to_reduced[entering_row];
+    int singleton_pos = mem->row_to_singleton[leaving_row];
     for (int j = 0; j < k; ++j)
-        BLASFEO_DMATEL(&ws->G_mat, singleton_pos, j) =
-            BLASFEO_DMATEL(&ws->Aphi, entering_row, ws->reduced_var[j]);
+        BLASFEO_DMATEL(&mem->G_mat, singleton_pos, j) =
+            BLASFEO_DMATEL(&mem->Aphi, entering_row, mem->reduced_var[j]);
 
     /* delete-and-append order of the reduced rows (= columns of T) */
     for (int i = reduced_row_pos; i < k - 1; ++i)
     {
-        ws->reduced_rows[i] = ws->reduced_rows[i + 1];
-        ws->row_to_reduced[ws->reduced_rows[i]] = i;
+        mem->reduced_rows[i] = mem->reduced_rows[i + 1];
+        mem->row_to_reduced[mem->reduced_rows[i]] = i;
     }
-    ws->reduced_rows[k - 1] = leaving_row;
-    ws->row_to_reduced[leaving_row] = k - 1;
-    ws->row_to_reduced[entering_row] = -1;
-    ws->row_to_singleton[entering_row] = singleton_pos;
-    ws->singleton_rows[singleton_pos] = entering_row;
-    ws->row_to_singleton[leaving_row] = -1;
+    mem->reduced_rows[k - 1] = leaving_row;
+    mem->row_to_reduced[leaving_row] = k - 1;
+    mem->row_to_reduced[entering_row] = -1;
+    mem->row_to_singleton[entering_row] = singleton_pos;
+    mem->singleton_rows[singleton_pos] = entering_row;
+    mem->row_to_singleton[leaving_row] = -1;
 
     if (lu_was_valid)
     {
         /* new column of T: row of the leaving auxiliary */
         for (int i = 0; i < k; ++i)
-            BLASFEO_DVECEL(&ws->rc, i) =
-                BLASFEO_DMATEL(&ws->Aphi, leaving_row, ws->reduced_var[i]);
+            BLASFEO_DVECEL(&mem->rc, i) =
+                BLASFEO_DMATEL(&mem->Aphi, leaving_row, mem->reduced_var[i]);
         lu_status = d_simplex_lu_delete_append_update(
-            k, reduced_row_pos, &ws->L_red, &ws->U_red, ws->row_perm,
-            &ws->rc, &ws->lu_work, &ws->tmp_m_1, &ws->tmp_m_2, tol_pivot);
+            k, reduced_row_pos, &mem->L_red, &mem->U_red, mem->row_perm,
+            &mem->rc, &mem->lu_work, &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot);
     }
 
     *lu_status_out = lu_status;
@@ -2389,21 +2387,21 @@ static int d_simplex_reduced_update_type0(
 /* Type 1: structural enters / singleton leaves (k grows by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type1(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
     double tol_pivot,
     int *lu_status_out)
 {
-    int k = ws->nreduced;
-    int ns = ws->nsingleton;
+    int k = mem->nreduced;
+    int ns = mem->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
 
-    int leaving_row = ws->singleton_row[leaving_idx];
-    int singleton_pos = leaving_row >= 0 ? ws->row_to_singleton[leaving_row] : -1;
-    if (entering_idx >= ws->nv || leaving_row < 0 || singleton_pos < 0 ||
-        k >= ws->nv || ws->var_to_reduced[entering_idx] >= 0)
+    int leaving_row = mem->singleton_row[leaving_idx];
+    int singleton_pos = leaving_row >= 0 ? mem->row_to_singleton[leaving_row] : -1;
+    if (entering_idx >= mem->nv || leaving_row < 0 || singleton_pos < 0 ||
+        k >= mem->nv || mem->var_to_reduced[entering_idx] >= 0)
         return ACADOS_QP_FAILURE;
 
     int last_singleton = ns - 1;
@@ -2411,30 +2409,30 @@ static int d_simplex_reduced_update_type1(
     {
         for (int j = 0; j < k; ++j)
         {
-            double value = BLASFEO_DMATEL(&ws->G_mat, last_singleton, j);
-            BLASFEO_DMATEL(&ws->G_mat, singleton_pos, j) = value;
+            double value = BLASFEO_DMATEL(&mem->G_mat, last_singleton, j);
+            BLASFEO_DMATEL(&mem->G_mat, singleton_pos, j) = value;
         }
-        int moved_row = ws->singleton_rows[last_singleton];
-        ws->singleton_rows[singleton_pos] = moved_row;
-        ws->row_to_singleton[moved_row] = singleton_pos;
+        int moved_row = mem->singleton_rows[last_singleton];
+        mem->singleton_rows[singleton_pos] = moved_row;
+        mem->row_to_singleton[moved_row] = singleton_pos;
     }
-    ws->row_to_singleton[leaving_row] = -1;
-    ws->row_to_reduced[leaving_row] = k;
-    ws->reduced_rows[k] = leaving_row;
-    ws->reduced_var[k] = entering_idx;
-    ws->var_to_reduced[entering_idx] = k;
-    ws->nreduced = k + 1;
-    ws->nsingleton = ns - 1;
+    mem->row_to_singleton[leaving_row] = -1;
+    mem->row_to_reduced[leaving_row] = k;
+    mem->reduced_rows[k] = leaving_row;
+    mem->reduced_var[k] = entering_idx;
+    mem->var_to_reduced[entering_idx] = k;
+    mem->nreduced = k + 1;
+    mem->nsingleton = ns - 1;
 
-    for (int p = 0; p < ws->nsingleton; ++p)
+    for (int p = 0; p < mem->nsingleton; ++p)
     {
-        int row = ws->singleton_rows[p];
-        BLASFEO_DMATEL(&ws->G_mat, p, k) =
-            BLASFEO_DMATEL(&ws->Aphi, row, entering_idx);
+        int row = mem->singleton_rows[p];
+        BLASFEO_DMATEL(&mem->G_mat, p, k) =
+            BLASFEO_DMATEL(&mem->Aphi, row, entering_idx);
     }
 
     if (lu_was_valid)
-        lu_status = d_simplex_extend_reduced_lu(ws, k, tol_pivot);
+        lu_status = d_simplex_extend_reduced_lu(mem, k, tol_pivot);
 
     *lu_status_out = lu_status;
     return ACADOS_SUCCESS;
@@ -2443,29 +2441,29 @@ static int d_simplex_reduced_update_type1(
 /* Type 2: singleton enters / structural leaves (k shrinks by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type2(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
     double tol_pivot,
     int *lu_status_out)
 {
-    int k = ws->nreduced;
-    int ns = ws->nsingleton;
+    int k = mem->nreduced;
+    int ns = mem->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
 
     /* the auxiliary of reduced row e enters, the structural at reduced
      * position p leaves: T loses row p and column row_to_reduced[e] */
-    int e = ws->singleton_row[entering_idx];
-    int p = ws->var_to_reduced[leaving_idx];
-    if (e < 0 || p < 0 || ws->row_to_reduced[e] < 0)
+    int e = mem->singleton_row[entering_idx];
+    int p = mem->var_to_reduced[leaving_idx];
+    if (e < 0 || p < 0 || mem->row_to_reduced[e] < 0)
         return ACADOS_QP_FAILURE;
-    int q = ws->row_to_reduced[e];
-    int *col_order = ws->lambda_nz; /* scratch (lambda pattern is recomputed) */
-    ws->lambda_nnz = -1;
+    int q = mem->row_to_reduced[e];
+    int *col_order = mem->lambda_nz; /* scratch (lambda pattern is recomputed) */
+    mem->lambda_nnz = -1;
 
     if (lu_was_valid)
-        lu_status = d_simplex_lu_delete_row_column(ws, p, q, col_order, tol_pivot);
+        lu_status = d_simplex_lu_delete_row_column(mem, p, q, col_order, tol_pivot);
     if (lu_status != ACADOS_SUCCESS)
     {
         /* natural order; the factors are rebuilt from the maps */
@@ -2474,40 +2472,40 @@ static int d_simplex_reduced_update_type2(
     }
 
     /* reduced rows: drop e, apply the new column order */
-    int *new_rows = ws->sing_nz; /* scratch */
+    int *new_rows = mem->sing_nz; /* scratch */
     for (int j = 0; j < k - 1; ++j)
-        new_rows[j] = ws->reduced_rows[col_order[j]];
+        new_rows[j] = mem->reduced_rows[col_order[j]];
     for (int j = 0; j < k - 1; ++j)
     {
-        ws->reduced_rows[j] = new_rows[j];
-        ws->row_to_reduced[new_rows[j]] = j;
+        mem->reduced_rows[j] = new_rows[j];
+        mem->row_to_reduced[new_rows[j]] = j;
     }
-    ws->row_to_reduced[e] = -1;
+    mem->row_to_reduced[e] = -1;
 
     /* reduced variables: move the last one into position p */
     int last = k - 1;
-    ws->var_to_reduced[leaving_idx] = -1;
+    mem->var_to_reduced[leaving_idx] = -1;
     if (p != last)
     {
-        int moved = ws->reduced_var[last];
-        ws->reduced_var[p] = moved;
-        ws->var_to_reduced[moved] = p;
+        int moved = mem->reduced_var[last];
+        mem->reduced_var[p] = moved;
+        mem->var_to_reduced[moved] = p;
         for (int r = 0; r < ns; ++r)
-            BLASFEO_DMATEL(&ws->G_mat, r, p) = BLASFEO_DMATEL(&ws->G_mat, r, last);
+            BLASFEO_DMATEL(&mem->G_mat, r, p) = BLASFEO_DMATEL(&mem->G_mat, r, last);
         if (lu_status == ACADOS_SUCCESS)
             for (int i = 0; i < k - 1; ++i)
-                if (ws->row_perm[i] == last)
-                    ws->row_perm[i] = p;
+                if (mem->row_perm[i] == last)
+                    mem->row_perm[i] = p;
     }
-    ws->nreduced = k - 1;
+    mem->nreduced = k - 1;
 
     /* row e becomes a singleton row: new row of G */
     for (int j = 0; j < k - 1; ++j)
-        BLASFEO_DMATEL(&ws->G_mat, ns, j) =
-            BLASFEO_DMATEL(&ws->Aphi, e, ws->reduced_var[j]);
-    ws->singleton_rows[ns] = e;
-    ws->row_to_singleton[e] = ns;
-    ws->nsingleton = ns + 1;
+        BLASFEO_DMATEL(&mem->G_mat, ns, j) =
+            BLASFEO_DMATEL(&mem->Aphi, e, mem->reduced_var[j]);
+    mem->singleton_rows[ns] = e;
+    mem->row_to_singleton[e] = ns;
+    mem->nsingleton = ns + 1;
 
     *lu_status_out = lu_status;
     return ACADOS_SUCCESS;
@@ -2516,33 +2514,33 @@ static int d_simplex_reduced_update_type2(
 /* Type 3: structural enters / structural leaves (row of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type3(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
     double tol_pivot,
     int *lu_status_out)
 {
-    int ns = ws->nsingleton;
+    int ns = mem->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
 
-    int reduced_col_pos = ws->var_to_reduced[leaving_idx];
-    if (entering_idx >= ws->nv || reduced_col_pos < 0 ||
-        ws->var_to_reduced[entering_idx] >= 0)
+    int reduced_col_pos = mem->var_to_reduced[leaving_idx];
+    if (entering_idx >= mem->nv || reduced_col_pos < 0 ||
+        mem->var_to_reduced[entering_idx] >= 0)
         return ACADOS_QP_FAILURE;
 
     for (int p = 0; p < ns; ++p)
     {
-        int row = ws->singleton_rows[p];
-        BLASFEO_DMATEL(&ws->G_mat, p, reduced_col_pos) =
-            BLASFEO_DMATEL(&ws->Aphi, row, entering_idx);
+        int row = mem->singleton_rows[p];
+        BLASFEO_DMATEL(&mem->G_mat, p, reduced_col_pos) =
+            BLASFEO_DMATEL(&mem->Aphi, row, entering_idx);
     }
-    ws->var_to_reduced[leaving_idx] = -1;
-    ws->var_to_reduced[entering_idx] = reduced_col_pos;
-    ws->reduced_var[reduced_col_pos] = entering_idx;
+    mem->var_to_reduced[leaving_idx] = -1;
+    mem->var_to_reduced[entering_idx] = reduced_col_pos;
+    mem->reduced_var[reduced_col_pos] = entering_idx;
     /* row replacement in T */
     if (lu_was_valid)
-        lu_status = d_simplex_lu_replace_row(ws, reduced_col_pos, entering_idx, tol_pivot);
+        lu_status = d_simplex_lu_replace_row(mem, reduced_col_pos, entering_idx, tol_pivot);
 
     *lu_status_out = lu_status;
     return ACADOS_SUCCESS;
@@ -2563,40 +2561,40 @@ static int d_simplex_reduced_update_type3(
  *  type 3 (structural enters / structural leaves): a row of T is replaced
  *         -> d_simplex_lu_replace_row.
  *
- * Returns ACADOS_SUCCESS if the maps are consistent; ws->reduced_lu_valid
+ * Returns ACADOS_SUCCESS if the maps are consistent; mem->reduced_lu_valid
  * tells whether the factors were updated or need a refactorization.
  */
 static int d_simplex_update_reduced_representation(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int pivot_type,
     int entering_idx,
     int leaving_idx,
     double tol_pivot)
 {
-    int lu_was_valid = ws->reduced_lu_valid;
+    int lu_was_valid = mem->reduced_lu_valid;
     int lu_status = ACADOS_QP_FAILURE;
     SIMPLEX_TIMER(timer);
     SIMPLEX_TIC(timer);
-    ws->reduced_lu_valid = 0;
+    mem->reduced_lu_valid = 0;
 
     int status;
     switch (pivot_type)
     {
         case 0:
             status = d_simplex_reduced_update_type0(
-                ws, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
+                mem, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
             break;
         case 1:
             status = d_simplex_reduced_update_type1(
-                ws, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
+                mem, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
             break;
         case 2:
             status = d_simplex_reduced_update_type2(
-                ws, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
+                mem, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
             break;
         case 3:
             status = d_simplex_reduced_update_type3(
-                ws, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
+                mem, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
             break;
         default:
             return ACADOS_QP_FAILURE;
@@ -2606,105 +2604,105 @@ static int d_simplex_update_reduced_representation(
 
     if (lu_status == ACADOS_SUCCESS)
     {
-        ws->lu_update_count++;
-        ws->reduced_lu_valid =
-            ++(ws->lu_updates_since_refactor) < SIMPLEX_LU_UPDATE_MAX;
+        mem->lu_update_count++;
+        mem->reduced_lu_valid =
+            ++(mem->lu_updates_since_refactor) < SIMPLEX_LU_UPDATE_MAX;
 #if SIMPLEX_DEBUG_LU_UPDATE
-        double residual = d_simplex_reduced_lu_residual(ws);
+        double residual = d_simplex_reduced_lu_residual(mem);
         if (residual > 1e-10)
             SIMPLEX_PRINTF("d_simplex: LU update (type %d) residual %.3e\n", pivot_type, residual);
 #endif
     }
     else if (lu_was_valid && pivot_type != 3)
     {
-        ws->lu_update_fail_count++;
+        mem->lu_update_fail_count++;
     }
 
-    ws->G_mat.use_dA = 0;
-    SIMPLEX_ADD_TOC(timer, ws->time_reduced_incremental_update);
+    mem->G_mat.use_dA = 0;
+    SIMPLEX_ADD_TOC(timer, mem->time_reduced_incremental_update);
     return ACADOS_SUCCESS;
 }
 
 static void d_simplex_reduced_primal_solve(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     double *solution)
 {
-    int k = ws->nreduced;
+    int k = mem->nreduced;
     SIMPLEX_TIMER(timer);
 
     for (int i = 0; i < k; ++i)
     {
-        int row = ws->reduced_rows[i];
-        BLASFEO_DVECEL(&ws->tmp_m_1, i) = entering_idx >= 0 ?
-            d_simplex_A(ws, row, entering_idx) : ws->effective_rhs_data[row];
+        int row = mem->reduced_rows[i];
+        BLASFEO_DVECEL(&mem->tmp_m_1, i) = entering_idx >= 0 ?
+            d_simplex_A(mem, row, entering_idx) : mem->effective_rhs_data[row];
     }
 
     if (k > 0)
     {
         SIMPLEX_TIC(timer);
         /* H x = b  <=>  T^T x = U^T L^T P x = b */
-        blasfeo_dtrsv_utn(k, &ws->U_red, 0, 0, &ws->tmp_m_1, 0, &ws->tmp_m_1, 0);
-        blasfeo_dtrsv_ltu(k, &ws->L_red, 0, 0, &ws->tmp_m_1, 0, &ws->tmp_m_1, 0);
-        blasfeo_dvecin_sp(k, 1.0, &ws->tmp_m_1, 0, ws->row_perm, &ws->tmp_m_2, 0);
-        SIMPLEX_ADD_TOC(timer, ws->time_reduced_triangular_solves);
+        blasfeo_dtrsv_utn(k, &mem->U_red, 0, 0, &mem->tmp_m_1, 0, &mem->tmp_m_1, 0);
+        blasfeo_dtrsv_ltu(k, &mem->L_red, 0, 0, &mem->tmp_m_1, 0, &mem->tmp_m_1, 0);
+        blasfeo_dvecin_sp(k, 1.0, &mem->tmp_m_1, 0, mem->row_perm, &mem->tmp_m_2, 0);
+        SIMPLEX_ADD_TOC(timer, mem->time_reduced_triangular_solves);
 
         for (int j = 0; j < k; ++j)
         {
-            int basis_pos = ws->reduced_basis_pos[j];
-            solution[basis_pos] = BLASFEO_DVECEL(&ws->tmp_m_2, j);
+            int basis_pos = mem->reduced_basis_pos[j];
+            solution[basis_pos] = BLASFEO_DVECEL(&mem->tmp_m_2, j);
         }
     }
 
     SIMPLEX_TIC(timer);
-    for (int p = 0; p < ws->nsingleton; ++p)
+    for (int p = 0; p < mem->nsingleton; ++p)
     {
-        int row = ws->singleton_rows[p];
+        int row = mem->singleton_rows[p];
         double value = entering_idx >= 0 ?
-            d_simplex_A(ws, row, entering_idx) : ws->effective_rhs_data[row];
-        BLASFEO_DVECEL(&ws->tmp_m_1, p) = value;
+            d_simplex_A(mem, row, entering_idx) : mem->effective_rhs_data[row];
+        BLASFEO_DVECEL(&mem->tmp_m_1, p) = value;
     }
-    if (ws->nsingleton > 0 && k > 0)
-        blasfeo_dgemv_n(ws->nsingleton, k, -1.0, &ws->G_mat, 0, 0,
-                        &ws->tmp_m_2, 0, 1.0, &ws->tmp_m_1, 0,
-                        &ws->tmp_m_1, 0);
+    if (mem->nsingleton > 0 && k > 0)
+        blasfeo_dgemv_n(mem->nsingleton, k, -1.0, &mem->G_mat, 0, 0,
+                        &mem->tmp_m_2, 0, 1.0, &mem->tmp_m_1, 0,
+                        &mem->tmp_m_1, 0);
 
     /* singleton columns are -e_row */
-    for (int p = 0; p < ws->nsingleton; ++p)
-        solution[ws->singleton_basis_pos[p]] = -BLASFEO_DVECEL(&ws->tmp_m_1, p);
-    SIMPLEX_ADD_TOC(timer, ws->time_reduced_gemv_recovery);
+    for (int p = 0; p < mem->nsingleton; ++p)
+        solution[mem->singleton_basis_pos[p]] = -BLASFEO_DVECEL(&mem->tmp_m_1, p);
+    SIMPLEX_ADD_TOC(timer, mem->time_reduced_gemv_recovery);
 }
 
-static void d_simplex_reduced_dual_solve(struct d_simplex_memory *ws)
+static void d_simplex_reduced_dual_solve(struct d_simplex_memory *mem)
 {
-    int k = ws->nreduced;
-    int ns = ws->nsingleton;
+    int k = mem->nreduced;
+    int ns = mem->nsingleton;
     SIMPLEX_TIMER(timer);
 
-    for (int row = 0; row < ws->m; ++row)
-        ws->lambda[row] = 0.0;
+    for (int row = 0; row < mem->m; ++row)
+        mem->lambda[row] = 0.0;
 
     /* lambda on the singleton rows is c_B / (-1); record its nonzeros */
     int nnz = 0, ns_nz = 0;
     for (int p = 0; p < ns; ++p)
     {
-        int basis_pos = ws->singleton_basis_pos[p];
-        int row = ws->singleton_rows[p];
-        double value = -ws->cB[basis_pos]; /* singleton columns are -e_row */
-        ws->lambda[row] = value;
-        BLASFEO_DVECEL(&ws->tmp_m_2, p) = value;
+        int basis_pos = mem->singleton_basis_pos[p];
+        int row = mem->singleton_rows[p];
+        double value = -mem->cB[basis_pos]; /* singleton columns are -e_row */
+        mem->lambda[row] = value;
+        BLASFEO_DVECEL(&mem->tmp_m_2, p) = value;
         if (value != 0.0)
         {
-            ws->lambda_nz[nnz++] = row;
-            ws->sing_nz[ns_nz++] = p;
+            mem->lambda_nz[nnz++] = row;
+            mem->sing_nz[ns_nz++] = p;
         }
     }
 
     SIMPLEX_TIC(timer);
     for (int j = 0; j < k; ++j)
     {
-        int basis_pos = ws->reduced_basis_pos[j];
-        BLASFEO_DVECEL(&ws->tmp_m_1, j) = ws->cB[basis_pos];
+        int basis_pos = mem->reduced_basis_pos[j];
+        BLASFEO_DVECEL(&mem->tmp_m_1, j) = mem->cB[basis_pos];
     }
     if (ns_nz > 0 && k > 0)
     {
@@ -2713,39 +2711,39 @@ static void d_simplex_reduced_dual_solve(struct d_simplex_memory *ws)
             /* c_red -= G^T lambda_s over the nonzero singleton entries */
             for (int q = 0; q < ns_nz; ++q)
             {
-                int p = ws->sing_nz[q];
-                double lp = BLASFEO_DVECEL(&ws->tmp_m_2, p);
+                int p = mem->sing_nz[q];
+                double lp = BLASFEO_DVECEL(&mem->tmp_m_2, p);
                 for (int j = 0; j < k; ++j)
-                    BLASFEO_DVECEL(&ws->tmp_m_1, j) -= BLASFEO_DMATEL(&ws->G_mat, p, j) * lp;
+                    BLASFEO_DVECEL(&mem->tmp_m_1, j) -= BLASFEO_DMATEL(&mem->G_mat, p, j) * lp;
             }
         }
         else
         {
-            blasfeo_dgemv_t(ns, k, -1.0, &ws->G_mat, 0, 0,
-                            &ws->tmp_m_2, 0, 1.0, &ws->tmp_m_1, 0,
-                            &ws->tmp_m_1, 0);
+            blasfeo_dgemv_t(ns, k, -1.0, &mem->G_mat, 0, 0,
+                            &mem->tmp_m_2, 0, 1.0, &mem->tmp_m_1, 0,
+                            &mem->tmp_m_1, 0);
         }
     }
-    SIMPLEX_ADD_TOC(timer, ws->time_reduced_gemv_recovery);
+    SIMPLEX_ADD_TOC(timer, mem->time_reduced_gemv_recovery);
 
     if (k > 0)
     {
         SIMPLEX_TIC(timer);
         /* H^T y = c  <=>  T y = c  <=>  L U y = P c */
-        blasfeo_dvecex_sp(k, 1.0, ws->row_perm, &ws->tmp_m_1, 0, &ws->tmp_m_2, 0);
-        blasfeo_dtrsv_lnu(k, &ws->L_red, 0, 0, &ws->tmp_m_2, 0, &ws->tmp_m_2, 0);
-        blasfeo_dtrsv_unn(k, &ws->U_red, 0, 0, &ws->tmp_m_2, 0, &ws->tmp_m_2, 0);
-        SIMPLEX_ADD_TOC(timer, ws->time_reduced_triangular_solves);
+        blasfeo_dvecex_sp(k, 1.0, mem->row_perm, &mem->tmp_m_1, 0, &mem->tmp_m_2, 0);
+        blasfeo_dtrsv_lnu(k, &mem->L_red, 0, 0, &mem->tmp_m_2, 0, &mem->tmp_m_2, 0);
+        blasfeo_dtrsv_unn(k, &mem->U_red, 0, 0, &mem->tmp_m_2, 0, &mem->tmp_m_2, 0);
+        SIMPLEX_ADD_TOC(timer, mem->time_reduced_triangular_solves);
 
         for (int i = 0; i < k; ++i)
         {
-            double value = BLASFEO_DVECEL(&ws->tmp_m_2, i);
-            ws->lambda[ws->reduced_rows[i]] = value;
+            double value = BLASFEO_DVECEL(&mem->tmp_m_2, i);
+            mem->lambda[mem->reduced_rows[i]] = value;
             if (value != 0.0)
-                ws->lambda_nz[nnz++] = ws->reduced_rows[i];
+                mem->lambda_nz[nnz++] = mem->reduced_rows[i];
         }
     }
-    ws->lambda_nnz = nnz;
+    mem->lambda_nnz = nnz;
 }
 
 /*
@@ -2754,35 +2752,35 @@ static void d_simplex_reduced_dual_solve(struct d_simplex_memory *ws)
  * Full basis: from P*B = L*U, B^T = U^T*L^T*P. First solve U^T*y = c_B and
  * L^T*z = y, then lambda = P^T*z.
  */
-static void d_simplex_dual_solve(struct d_simplex_memory *ws)
+static void d_simplex_dual_solve(struct d_simplex_memory *mem)
 {
-    int m = ws->m;
-    if (ws->reduced_active)
+    int m = mem->m;
+    if (mem->reduced_active)
     {
-        d_simplex_reduced_dual_solve(ws);
+        d_simplex_reduced_dual_solve(mem);
         return;
     }
-    ws->lambda_nnz = -1;
+    mem->lambda_nnz = -1;
 
-    blasfeo_pack_dvec(m, ws->cB, 1, &ws->tmp_m_2, 0);
-    blasfeo_dtrsv_utn(m, &ws->LU_mat, 0, 0, &ws->tmp_m_2, 0, &ws->tmp_m_2, 0);
-    blasfeo_dtrsv_ltu(m, &ws->LU_mat, 0, 0, &ws->tmp_m_2, 0, &ws->tmp_m_2, 0);
+    blasfeo_pack_dvec(m, mem->cB, 1, &mem->tmp_m_2, 0);
+    blasfeo_dtrsv_utn(m, &mem->LU_mat, 0, 0, &mem->tmp_m_2, 0, &mem->tmp_m_2, 0);
+    blasfeo_dtrsv_ltu(m, &mem->LU_mat, 0, 0, &mem->tmp_m_2, 0, &mem->tmp_m_2, 0);
 
     /* lambda = P^T*z, i.e. lambda[row_perm[i]] = z[i]. */
-    blasfeo_dvecin_sp(m, 1.0, &ws->tmp_m_2, 0, ws->row_perm, &ws->lu_work, 0);
-    blasfeo_unpack_dvec(m, &ws->lu_work, 0, ws->lambda, 1);
+    blasfeo_dvecin_sp(m, 1.0, &mem->tmp_m_2, 0, mem->row_perm, &mem->lu_work, 0);
+    blasfeo_unpack_dvec(m, &mem->lu_work, 0, mem->lambda, 1);
 }
 
 static inline double d_simplex_variable_violation(
-    const struct d_simplex_memory *ws,
+    const struct d_simplex_memory *mem,
     int var,
     double value)
 {
     double violation = 0.0;
-    if (ws->has_lower[var])
-        violation += fmax(0.0, ws->lower[var] - value);
-    if (ws->has_upper[var])
-        violation += fmax(0.0, value - ws->upper[var]);
+    if (mem->has_lower[var])
+        violation += fmax(0.0, mem->lower[var] - value);
+    if (mem->has_upper[var])
+        violation += fmax(0.0, value - mem->upper[var]);
     return violation;
 }
 
@@ -2792,54 +2790,54 @@ static inline double d_simplex_variable_violation(
  * row norm for auxiliaries), so roundoff-level violations are not chased.
  */
 static inline double d_simplex_phase1_cost(
-    const struct d_simplex_memory *ws,
+    const struct d_simplex_memory *mem,
     int var,
     double value)
 {
-    double tol = ws->feas_tol[var];
-    if (ws->has_lower[var] && value < ws->lower[var] - tol)
+    double tol = mem->feas_tol[var];
+    if (mem->has_lower[var] && value < mem->lower[var] - tol)
         return -1.0;
-    if (ws->has_upper[var] && value > ws->upper[var] + tol)
+    if (mem->has_upper[var] && value > mem->upper[var] + tol)
         return 1.0;
     return 0.0;
 }
 
-static int d_simplex_rebuild_effective_rhs(struct d_simplex_memory *ws)
+static int d_simplex_rebuild_effective_rhs(struct d_simplex_memory *mem)
 {
     SIMPLEX_TIMER(timer);
     SIMPLEX_TIC(timer);
-    const int n_nonbasic = ws->N - ws->m;
-    blasfeo_dvecse(ws->nv, 0.0, &ws->rc, 0);
+    const int n_nonbasic = mem->N - mem->m;
+    blasfeo_dvecse(mem->nv, 0.0, &mem->rc, 0);
     for (int p = 0; p < n_nonbasic; ++p)
     {
-        int var = ws->nonbasis_idx[p];
-        if (var < ws->nv)
-            BLASFEO_DVECEL(&ws->rc, var) = ws->nonbasic_value[var];
+        int var = mem->nonbasis_idx[p];
+        if (var < mem->nv)
+            BLASFEO_DVECEL(&mem->rc, var) = mem->nonbasic_value[var];
     }
 
-    blasfeo_dgemv_n(ws->m, ws->nv, -1.0, &ws->Aphi, 0, 0,
-                    &ws->rc, 0, 1.0, &ws->rhs, 0, &ws->tmp_m_1, 0);
+    blasfeo_dgemv_n(mem->m, mem->nv, -1.0, &mem->Aphi, 0, 0,
+                    &mem->rc, 0, 1.0, &mem->rhs, 0, &mem->tmp_m_1, 0);
 
     for (int p = 0; p < n_nonbasic; ++p)
     {
-        int var = ws->nonbasis_idx[p];
-        if (var < ws->nv)
+        int var = mem->nonbasis_idx[p];
+        if (var < mem->nv)
             continue;
-        int row = ws->singleton_row[var];
-        BLASFEO_DVECEL(&ws->tmp_m_1, row) -=
-            ws->singleton_value[var] * ws->nonbasic_value[var];
+        int row = mem->singleton_row[var];
+        BLASFEO_DVECEL(&mem->tmp_m_1, row) -=
+            mem->singleton_value[var] * mem->nonbasic_value[var];
     }
 
-    blasfeo_unpack_dvec(ws->m, &ws->tmp_m_1, 0, ws->effective_rhs_data, 1);
-    SIMPLEX_ADD_TOC(timer, ws->time_rhs_rebuild);
-    ++(ws->rhs_rebuild_count);
+    blasfeo_unpack_dvec(mem->m, &mem->tmp_m_1, 0, mem->effective_rhs_data, 1);
+    SIMPLEX_ADD_TOC(timer, mem->time_rhs_rebuild);
+    ++(mem->rhs_rebuild_count);
     /* x_B is recomputed from the fresh rhs, discarding incremental updates */
-    ws->xB_valid = 0;
+    mem->xB_valid = 0;
     return ACADOS_SUCCESS;
 }
 
 static void d_simplex_update_effective_rhs_column(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int var,
     double alpha)
 {
@@ -2848,23 +2846,23 @@ static void d_simplex_update_effective_rhs_column(
     SIMPLEX_TIMER(timer);
     SIMPLEX_TIC(timer);
 
-    int row = ws->singleton_row[var];
+    int row = mem->singleton_row[var];
     if (row >= 0)
     {
-        ws->effective_rhs_data[row] += alpha * ws->singleton_value[var];
+        mem->effective_rhs_data[row] += alpha * mem->singleton_value[var];
     }
     else
     {
-        for (int i = 0; i < ws->m; ++i)
-            ws->effective_rhs_data[i] +=
-                alpha * BLASFEO_DMATEL(&ws->Aphi, i, var);
+        for (int i = 0; i < mem->m; ++i)
+            mem->effective_rhs_data[i] +=
+                alpha * BLASFEO_DMATEL(&mem->Aphi, i, var);
     }
-    ++(ws->rhs_update_count);
-    SIMPLEX_ADD_TOC(timer, ws->time_rhs_update);
+    ++(mem->rhs_update_count);
+    SIMPLEX_ADD_TOC(timer, mem->time_rhs_update);
 }
 
 static int d_simplex_validate_event(
-    const struct d_simplex_memory *ws,
+    const struct d_simplex_memory *mem,
     int entering_idx,
     const double *x_B,
     const double *direction,
@@ -2875,12 +2873,12 @@ static int d_simplex_validate_event(
     if (!(event->step >= 0.0) || isnan(event->entering_value))
         return 0;
 
-    const double tolerance = ws->opts->tol_infeas *
+    const double tolerance = mem->opts->tol_infeas *
         fmax(1.0, fabs(event->entering_value));
-    if ((ws->has_lower[entering_idx] &&
-         event->entering_value < ws->lower[entering_idx] - tolerance) ||
-        (ws->has_upper[entering_idx] &&
-         event->entering_value > ws->upper[entering_idx] + tolerance))
+    if ((mem->has_lower[entering_idx] &&
+         event->entering_value < mem->lower[entering_idx] - tolerance) ||
+        (mem->has_upper[entering_idx] &&
+         event->entering_value > mem->upper[entering_idx] + tolerance))
         return 0;
 
     if (event->kind == D_SIMPLEX_BOUND_FLIP)
@@ -2893,16 +2891,16 @@ static int d_simplex_validate_event(
     if (event->kind != D_SIMPLEX_BASIS_EXCHANGE)
         return 0;
 
-    int var = ws->basis_idx[event->leaving_pos];
+    int var = mem->basis_idx[event->leaving_pos];
     double bound = event->leaving_side == 0 ?
-        ws->lower[var] : ws->upper[var];
+        mem->lower[var] : mem->upper[var];
     double predicted = x_B[event->leaving_pos] -
         event->step * direction[event->leaving_pos];
     double scale = fmax(1.0, fmax(fabs(bound), fabs(predicted)));
     /* a leaving variable may sit anywhere inside its feasibility band */
-    double leaving_tol = fmax(ws->opts->tol_infeas * scale, ws->feas_tol[var]);
+    double leaving_tol = fmax(mem->opts->tol_infeas * scale, mem->feas_tol[var]);
     /* acceptance test: NaN fails both comparisons */
-    return fabs(direction[event->leaving_pos]) > ws->opts->tol_pivot &&
+    return fabs(direction[event->leaving_pos]) > mem->opts->tol_pivot &&
            fabs(predicted - bound) <= leaving_tol;
 }
 
@@ -2913,16 +2911,16 @@ static int d_simplex_validate_event(
  * appearing in the nonbasic list).
  */
 static inline int d_simplex_pricing_candidate_sign(
-    const struct d_simplex_memory *ws, int j, double rj, int *sign)
+    const struct d_simplex_memory *mem, int j, double rj, int *sign)
 {
-    if (ws->status[j] == D_SIMPLEX_AT_LOWER)
+    if (mem->status[j] == D_SIMPLEX_AT_LOWER)
         *sign = 1;
-    else if (ws->status[j] == D_SIMPLEX_AT_UPPER)
+    else if (mem->status[j] == D_SIMPLEX_AT_UPPER)
         *sign = -1;
-    else if (ws->status[j] == D_SIMPLEX_FREE_NONBASIC ||
-             ws->status[j] == D_SIMPLEX_SUPERBASIC)
+    else if (mem->status[j] == D_SIMPLEX_FREE_NONBASIC ||
+             mem->status[j] == D_SIMPLEX_SUPERBASIC)
         *sign = rj < 0.0 ? 1 : -1;
-    else if (ws->status[j] == D_SIMPLEX_FIXED_NONBASIC)
+    else if (mem->status[j] == D_SIMPLEX_FIXED_NONBASIC)
         return 0;
     else
         return -1;
@@ -2930,7 +2928,7 @@ static inline int d_simplex_pricing_candidate_sign(
 }
 
 static void d_simplex_select_event(
-    struct d_simplex_memory *ws,
+    struct d_simplex_memory *mem,
     int entering_idx,
     int entering_sign,
     double *x_B,
@@ -2941,8 +2939,8 @@ static void d_simplex_select_event(
     struct d_simplex_event event = {
         D_SIMPLEX_EVENT_FAILURE, -1, -1, 0.0, 0.0
     };
-    const double direction_tol = ws->opts->tol_pivot;
-    const double pricing_tol = ws->opts->tol;
+    const double direction_tol = mem->opts->tol_pivot;
+    const double pricing_tol = mem->opts->tol;
     int event_count = 0;
     double slope = directional_score;
     double zero_step_correction = 0.0;
@@ -2958,10 +2956,10 @@ static void d_simplex_select_event(
      * of a bound and moving outward add to the slope. Bounds come from
      * lo_eff / up_eff (+-inf if absent: the breakpoint is then not finite).
      */
-    const int m = ws->m;
-    const int *basis_idx = ws->basis_idx;
-    const double *lo_eff = ws->lo_eff, *up_eff = ws->up_eff, *band = ws->feas_tol;
-    const double *cB = ws->cB;
+    const int m = mem->m;
+    const int *basis_idx = mem->basis_idx;
+    const double *lo_eff = mem->lo_eff, *up_eff = mem->up_eff, *band = mem->feas_tol;
+    const double *cB = mem->cB;
     for (int i = 0; i < m; ++i)
     {
         int var = basis_idx[i];
@@ -2997,10 +2995,10 @@ static void d_simplex_select_event(
             double theta = (lo - value) / v;
             if (theta >= 0.0 && theta < INFINITY)
             {
-                ws->thresholds[event_count].t = theta;
-                ws->thresholds[event_count].alpha = fabs(v);
-                ws->thresholds[event_count].row = i;
-                ws->thresholds[event_count].side = 0;
+                mem->thresholds[event_count].t = theta;
+                mem->thresholds[event_count].alpha = fabs(v);
+                mem->thresholds[event_count].row = i;
+                mem->thresholds[event_count].side = 0;
                 ++event_count;
             }
         }
@@ -3009,10 +3007,10 @@ static void d_simplex_select_event(
             double theta = (up - value) / v;
             if (theta >= 0.0 && theta < INFINITY)
             {
-                ws->thresholds[event_count].t = theta;
-                ws->thresholds[event_count].alpha = fabs(v);
-                ws->thresholds[event_count].row = i;
-                ws->thresholds[event_count].side = 1;
+                mem->thresholds[event_count].t = theta;
+                mem->thresholds[event_count].alpha = fabs(v);
+                mem->thresholds[event_count].row = i;
+                mem->thresholds[event_count].side = 1;
                 ++event_count;
             }
         }
@@ -3024,19 +3022,19 @@ static void d_simplex_select_event(
     double cap = INFINITY;
     double cap_value = 0.0;
     int has_cap = 0;
-    int entering_status = ws->status[entering_idx];
+    int entering_status = mem->status[entering_idx];
     if ((entering_status == D_SIMPLEX_AT_LOWER || entering_status == D_SIMPLEX_SUPERBASIC) &&
-        entering_sign > 0 && ws->has_upper[entering_idx])
+        entering_sign > 0 && mem->has_upper[entering_idx])
     {
-        cap_value = ws->upper[entering_idx];
-        cap = cap_value - ws->nonbasic_value[entering_idx];
+        cap_value = mem->upper[entering_idx];
+        cap = cap_value - mem->nonbasic_value[entering_idx];
         has_cap = 1;
     }
     else if ((entering_status == D_SIMPLEX_AT_UPPER || entering_status == D_SIMPLEX_SUPERBASIC) &&
-             entering_sign < 0 && ws->has_lower[entering_idx])
+             entering_sign < 0 && mem->has_lower[entering_idx])
     {
-        cap_value = ws->lower[entering_idx];
-        cap = ws->nonbasic_value[entering_idx] - cap_value;
+        cap_value = mem->lower[entering_idx];
+        cap = mem->nonbasic_value[entering_idx] - cap_value;
         has_cap = 1;
     }
     if (has_cap && cap < 0.0)
@@ -3051,7 +3049,7 @@ static void d_simplex_select_event(
             event.kind = D_SIMPLEX_BASIS_EXCHANGE;
             event.leaving_pos = zero_step_leaving_pos;
             event.leaving_side = zero_step_leaving_side;
-            event.entering_value = ws->nonbasic_value[entering_idx];
+            event.entering_value = mem->nonbasic_value[entering_idx];
         }
         *event_out = event;
         return;
@@ -3066,23 +3064,23 @@ static void d_simplex_select_event(
      */
     int heap_n = event_count;
     for (int i = heap_n / 2 - 1; i >= 0; --i)
-        d_simplex_threshold_sift_down(ws->thresholds, heap_n, i);
+        d_simplex_threshold_sift_down(mem->thresholds, heap_n, i);
 
     while (heap_n > 0)
     {
-        double theta = ws->thresholds[0].t;
+        double theta = mem->thresholds[0].t;
         double jump = 0.0;
         int selected_row = -1;
         int selected_side = -1;
-        while (heap_n > 0 && ws->thresholds[0].t == theta)
+        while (heap_n > 0 && mem->thresholds[0].t == theta)
         {
             struct d_simplex_threshold top;
-            d_simplex_threshold_heap_pop(ws->thresholds, &heap_n, &top);
+            d_simplex_threshold_heap_pop(mem->thresholds, &heap_n, &top);
             jump += top.alpha;
             int candidate_row = top.row;
-            int candidate_var = ws->basis_idx[candidate_row];
+            int candidate_var = mem->basis_idx[candidate_row];
             int selected_var = selected_row >= 0 ?
-                ws->basis_idx[selected_row] : INT_MAX;
+                mem->basis_idx[selected_row] : INT_MAX;
             if (selected_row < 0 || candidate_var < selected_var ||
                 (candidate_var == selected_var && top.side < selected_side))
             {
@@ -3107,7 +3105,7 @@ static void d_simplex_select_event(
             event.leaving_pos = selected_row;
             event.leaving_side = selected_side;
             event.step = theta;
-            event.entering_value = ws->nonbasic_value[entering_idx] +
+            event.entering_value = mem->nonbasic_value[entering_idx] +
                 entering_sign * theta;
             *event_out = event;
             return;
@@ -3128,40 +3126,40 @@ static void d_simplex_select_event(
 }
 
 /* Solve B x_B = effective rhs with the active factorization. */
-static void d_simplex_compute_xB(struct d_simplex_memory *ws)
+static void d_simplex_compute_xB(struct d_simplex_memory *mem)
 {
-    int m = ws->m;
-    if (ws->reduced_active)
+    int m = mem->m;
+    if (mem->reduced_active)
     {
-        d_simplex_reduced_primal_solve(ws, -1, ws->x_B);
+        d_simplex_reduced_primal_solve(mem, -1, mem->x_B);
     }
     else
     {
-        blasfeo_pack_dvec(m, ws->effective_rhs_data, 1, &ws->tmp_m_1, 0);
-        blasfeo_dvecex_sp(m, 1.0, ws->row_perm, &ws->tmp_m_1, 0, &ws->lu_work, 0);
-        blasfeo_dtrsv_lnu(m, &ws->LU_mat, 0, 0, &ws->lu_work, 0, &ws->lu_work, 0);
-        blasfeo_dtrsv_unn(m, &ws->LU_mat, 0, 0, &ws->lu_work, 0, &ws->tmp_m_1, 0);
-        blasfeo_unpack_dvec(m, &ws->tmp_m_1, 0, ws->x_B, 1);
+        blasfeo_pack_dvec(m, mem->effective_rhs_data, 1, &mem->tmp_m_1, 0);
+        blasfeo_dvecex_sp(m, 1.0, mem->row_perm, &mem->tmp_m_1, 0, &mem->lu_work, 0);
+        blasfeo_dtrsv_lnu(m, &mem->LU_mat, 0, 0, &mem->lu_work, 0, &mem->lu_work, 0);
+        blasfeo_dtrsv_unn(m, &mem->LU_mat, 0, 0, &mem->lu_work, 0, &mem->tmp_m_1, 0);
+        blasfeo_unpack_dvec(m, &mem->tmp_m_1, 0, mem->x_B, 1);
     }
-    ws->xB_solve_count++;
-    ws->xB_valid = 1;
+    mem->xB_solve_count++;
+    mem->xB_valid = 1;
 }
 
-/* Solve B d = a_enter (column entering_idx of the Phase-I matrix) into ws->d_dir. */
-static void d_simplex_direction_solve(struct d_simplex_memory *ws, int entering_idx)
+/* Solve B d = a_enter (column entering_idx of the Phase-I matrix) into mem->d_dir. */
+static void d_simplex_direction_solve(struct d_simplex_memory *mem, int entering_idx)
 {
-    int m = ws->m;
-    if (ws->reduced_active)
+    int m = mem->m;
+    if (mem->reduced_active)
     {
-        d_simplex_reduced_primal_solve(ws, entering_idx, ws->d_dir);
+        d_simplex_reduced_primal_solve(mem, entering_idx, mem->d_dir);
     }
     else
     {
-        d_simplex_column_extract(ws, entering_idx, &ws->tmp_m_1);
-        blasfeo_dvecex_sp(m, 1.0, ws->row_perm, &ws->tmp_m_1, 0, &ws->lu_work, 0);
-        blasfeo_dtrsv_lnu(m, &ws->LU_mat, 0, 0, &ws->lu_work, 0, &ws->lu_work, 0);
-        blasfeo_dtrsv_unn(m, &ws->LU_mat, 0, 0, &ws->lu_work, 0, &ws->lu_work, 0);
-        blasfeo_unpack_dvec(m, &ws->lu_work, 0, ws->d_dir, 1);
+        d_simplex_column_extract(mem, entering_idx, &mem->tmp_m_1);
+        blasfeo_dvecex_sp(m, 1.0, mem->row_perm, &mem->tmp_m_1, 0, &mem->lu_work, 0);
+        blasfeo_dtrsv_lnu(m, &mem->LU_mat, 0, 0, &mem->lu_work, 0, &mem->lu_work, 0);
+        blasfeo_dtrsv_unn(m, &mem->LU_mat, 0, 0, &mem->lu_work, 0, &mem->lu_work, 0);
+        blasfeo_unpack_dvec(m, &mem->lu_work, 0, mem->d_dir, 1);
     }
 }
 
@@ -3172,72 +3170,72 @@ static void d_simplex_direction_solve(struct d_simplex_memory *ws, int entering_
  * (x_B <- x_B - step * d_dir, with d_dir carrying the entering sign) and the
  * reduced representation / factors.
  */
-static int d_simplex_commit_exchange(struct d_simplex_memory *ws, int entering_idx,
+static int d_simplex_commit_exchange(struct d_simplex_memory *mem, int entering_idx,
                                      int entering_pos, const struct d_simplex_event *event,
                                      double tol_pivot)
 {
-    int m = ws->m;
+    int m = mem->m;
     int leaving_pos = event->leaving_pos;
     int leaving_side = event->leaving_side;
     if (entering_pos < 0 || leaving_pos < 0 || leaving_pos >= m)
         return ACADOS_NAN_DETECTED;
 
-    int leaving_idx = ws->basis_idx[leaving_pos];
+    int leaving_idx = mem->basis_idx[leaving_pos];
     double leaving_bound = leaving_side == 0 ?
-        ws->lower[leaving_idx] : ws->upper[leaving_idx];
-    if (!(fabs(ws->d_dir[leaving_pos]) > tol_pivot))
+        mem->lower[leaving_idx] : mem->upper[leaving_idx];
+    if (!(fabs(mem->d_dir[leaving_pos]) > tol_pivot))
         return ACADOS_NAN_DETECTED;
 
-    int entering_is_structural = entering_idx < ws->nv;
-    int leaving_is_structural = ws->singleton_row[leaving_idx] < 0;
+    int entering_is_structural = entering_idx < mem->nv;
+    int leaving_is_structural = mem->singleton_row[leaving_idx] < 0;
     int pivot_type = entering_is_structural ?
         (leaving_is_structural ? 3 : 1) :
         (leaving_is_structural ? 2 : 0);
-    ws->pivot_counts[pivot_type]++;
+    mem->pivot_counts[pivot_type]++;
 
     // Commit the logical pivot and its RHS update before factor updates.
-    double old_entering_value = ws->nonbasic_value[entering_idx];
+    double old_entering_value = mem->nonbasic_value[entering_idx];
     d_simplex_update_effective_rhs_column(
-        ws, entering_idx, old_entering_value);
+        mem, entering_idx, old_entering_value);
     d_simplex_update_effective_rhs_column(
-        ws, leaving_idx, -leaving_bound);
-    ws->nonbasic_value[entering_idx] = event->entering_value;
-    ws->status[entering_idx] = D_SIMPLEX_BASIC;
-    ws->nonbasic_value[leaving_idx] = leaving_bound;
-    ws->status[leaving_idx] =
-        ws->has_lower[leaving_idx] && ws->has_upper[leaving_idx] &&
-        ws->lower[leaving_idx] == ws->upper[leaving_idx] ?
+        mem, leaving_idx, -leaving_bound);
+    mem->nonbasic_value[entering_idx] = event->entering_value;
+    mem->status[entering_idx] = D_SIMPLEX_BASIC;
+    mem->nonbasic_value[leaving_idx] = leaving_bound;
+    mem->status[leaving_idx] =
+        mem->has_lower[leaving_idx] && mem->has_upper[leaving_idx] &&
+        mem->lower[leaving_idx] == mem->upper[leaving_idx] ?
             D_SIMPLEX_FIXED_NONBASIC :
             (leaving_side == 0 ? D_SIMPLEX_AT_LOWER : D_SIMPLEX_AT_UPPER);
-    ws->basis_idx[leaving_pos] = entering_idx;
-    ws->nonbasis_idx[entering_pos] = leaving_idx;
+    mem->basis_idx[leaving_pos] = entering_idx;
+    mem->nonbasis_idx[entering_pos] = leaving_idx;
     /* x_B <- x_B - step * d, and the entering variable takes the place
      * of the leaving one. The leaving variable is moved exactly onto its
      * bound (it may sit inside the feasibility band); that difference
      * is absorbed at the next rhs refresh. */
     for (int i = 0; i < m; ++i)
-        ws->x_B[i] -= event->step * ws->d_dir[i];
-    ws->x_B[leaving_pos] = event->entering_value;
+        mem->x_B[i] -= event->step * mem->d_dir[i];
+    mem->x_B[leaving_pos] = event->entering_value;
     if (event->step == 0.0)
-        ++(ws->zero_step_count);
-    ++(ws->events_since_rhs_refresh);
-    ws->rhs_fresh = 0;
-    ws->numerical_retry_count = 0;
+        ++(mem->zero_step_count);
+    ++(mem->events_since_rhs_refresh);
+    mem->rhs_fresh = 0;
+    mem->numerical_retry_count = 0;
 
     int update_status = ACADOS_NAN_DETECTED;
-    if (ws->reduced_rep_valid)
+    if (mem->reduced_rep_valid)
         update_status = d_simplex_update_reduced_representation(
-            ws, pivot_type, entering_idx, leaving_idx, tol_pivot);
+            mem, pivot_type, entering_idx, leaving_idx, tol_pivot);
 
-    ws->reduced_active = 0;
+    mem->reduced_active = 0;
     if (update_status == ACADOS_SUCCESS)
     {
-        ws->reduced_rep_valid = 1;
+        mem->reduced_rep_valid = 1;
     }
     else
     {
-        ws->reduced_rep_valid = 0;
-        ws->reduced_lu_valid = 0;
+        mem->reduced_rep_valid = 0;
+        mem->reduced_lu_valid = 0;
     }
     return ACADOS_SUCCESS;
 }
@@ -3246,41 +3244,41 @@ static int d_simplex_commit_exchange(struct d_simplex_memory *ws, int entering_i
  * Initialize the dual simplex phase on the slack start basis (all auxiliary
  * variables basic with zero cost, so lambda = 0 and d = c).
  */
-static void d_simplex_dual_init(struct d_simplex_memory *ws)
+static void d_simplex_dual_init(struct d_simplex_memory *mem)
 {
     unsigned int seed = 12345u;
-    for (int j = 0; j < ws->N; ++j)
+    for (int j = 0; j < mem->N; ++j)
     {
-        ws->dual_cost[j] = 0.0;
-        if (j < ws->nv && (ws->status[j] == D_SIMPLEX_AT_LOWER ||
-                           ws->status[j] == D_SIMPLEX_AT_UPPER))
+        mem->dual_cost[j] = 0.0;
+        if (j < mem->nv && (mem->status[j] == D_SIMPLEX_AT_LOWER ||
+                           mem->status[j] == D_SIMPLEX_AT_UPPER))
         {
-            double norm = ws->col_norm_sq[j];
+            double norm = mem->col_norm_sq[j];
             double u = acados_rand_uniform(&seed);
             double weight = (norm > 0.0 ? sqrt(norm) : 1.0) * (1.0 + 0.5 * u);
-            ws->dual_cost[j] = ws->status[j] == D_SIMPLEX_AT_LOWER ? weight : -weight;
+            mem->dual_cost[j] = mem->status[j] == D_SIMPLEX_AT_LOWER ? weight : -weight;
         }
-        ws->dual_d[j] = ws->dual_cost[j];
+        mem->dual_d[j] = mem->dual_cost[j];
     }
-    for (int i = 0; i < ws->m; ++i)
-        ws->dual_d[ws->basis_idx[i]] = 0.0;
+    for (int i = 0; i < mem->m; ++i)
+        mem->dual_d[mem->basis_idx[i]] = 0.0;
 }
 
 /* Recompute the reduced costs d = c - Aphi^T lambda, B^T lambda = c_B,
  * to remove the drift of the incremental updates. Overwrites cB, lambda, rc. */
-static int d_simplex_dual_refresh_reduced_costs(struct d_simplex_memory *ws)
+static int d_simplex_dual_refresh_reduced_costs(struct d_simplex_memory *mem)
 {
-    for (int i = 0; i < ws->m; ++i)
-        ws->cB[i] = ws->dual_cost[ws->basis_idx[i]];
-    d_simplex_dual_solve(ws);
-    d_simplex_compute_dual_product(ws);
-    for (int k = 0; k < ws->N - ws->m; ++k)
+    for (int i = 0; i < mem->m; ++i)
+        mem->cB[i] = mem->dual_cost[mem->basis_idx[i]];
+    d_simplex_dual_solve(mem);
+    d_simplex_compute_dual_product(mem);
+    for (int k = 0; k < mem->N - mem->m; ++k)
     {
-        int j = ws->nonbasis_idx[k];
-        ws->dual_d[j] = ws->dual_cost[j] - d_simplex_column_dot_lambda(ws, j);
+        int j = mem->nonbasis_idx[k];
+        mem->dual_d[j] = mem->dual_cost[j] - d_simplex_column_dot_lambda(mem, j);
     }
-    for (int i = 0; i < ws->m; ++i)
-        ws->dual_d[ws->basis_idx[i]] = 0.0;
+    for (int i = 0; i < mem->m; ++i)
+        mem->dual_d[mem->basis_idx[i]] = 0.0;
     return ACADOS_SUCCESS;
 }
 
@@ -3325,31 +3323,31 @@ static const char *d_simplex_dual_fallback_name(int reason)
  * certificate (sup over the boxes of q^T x < lambda^T rhs).
  */
 // TODO (andrea) split this function to improve readability!
-static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r,
+static int d_simplex_dual_iteration(struct d_simplex_memory *mem, int iter, int r,
                                     double tol_pivot)
 {
-    int m = ws->m;
-    int N = ws->N;
-    int leaving_var = ws->basis_idx[r];
-    double x_r = ws->x_B[r];
-    double c_r = d_simplex_phase1_cost(ws, leaving_var, x_r);
+    int m = mem->m;
+    int N = mem->N;
+    int leaving_var = mem->basis_idx[r];
+    double x_r = mem->x_B[r];
+    double c_r = d_simplex_phase1_cost(mem, leaving_var, x_r);
     if (c_r == 0.0)
         return D_SIMPLEX_DUAL_FALLBACK;
     int leaving_side = c_r < 0.0 ? 0 : 1;
-    double leaving_bound = leaving_side == 0 ? ws->lower[leaving_var] : ws->upper[leaving_var];
+    double leaving_bound = leaving_side == 0 ? mem->lower[leaving_var] : mem->upper[leaving_var];
     double s = -c_r; /* +1: x_r must increase, -1: decrease */
 
     /* row of B^{-1}: lambda = B^{-T} c_r e_r, q = Aphi^T lambda */
     for (int i = 0; i < m; ++i)
-        ws->cB[i] = 0.0;
-    ws->cB[r] = c_r;
-    d_simplex_dual_solve(ws);
-    d_simplex_compute_dual_product(ws);
+        mem->cB[i] = 0.0;
+    mem->cB[r] = c_r;
+    d_simplex_dual_solve(mem);
+    d_simplex_compute_dual_product(mem);
 
     /* candidates and breakpoints */
     double q_max = 0.0;
     for (int k = 0; k < N - m; ++k)
-        q_max = fmax(q_max, fabs(d_simplex_column_dot_lambda(ws, ws->nonbasis_idx[k])));
+        q_max = fmax(q_max, fabs(d_simplex_column_dot_lambda(mem, mem->nonbasis_idx[k])));
     double q_tol = SIMPLEX_DUAL_PIVOT_TOL * fmax(1.0, q_max);
 
     /* Free and superbasic variables have breakpoint t = 0. A free one with
@@ -3361,19 +3359,19 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
     double zero_ratio_q = 0.0;
     for (int k = 0; k < N - m; ++k)
     {
-        int j = ws->nonbasis_idx[k];
-        double q = d_simplex_column_dot_lambda(ws, j);
+        int j = mem->nonbasis_idx[k];
+        double q = d_simplex_column_dot_lambda(mem, j);
         if (fabs(q) <= q_tol)
             continue;
-        double d = ws->dual_d[j];
+        double d = mem->dual_d[j];
         double ratio;
-        if (ws->status[j] == D_SIMPLEX_AT_LOWER && q > 0.0)
+        if (mem->status[j] == D_SIMPLEX_AT_LOWER && q > 0.0)
             ratio = fmax(d, 0.0) / q;
-        else if (ws->status[j] == D_SIMPLEX_AT_UPPER && q < 0.0)
+        else if (mem->status[j] == D_SIMPLEX_AT_UPPER && q < 0.0)
             ratio = fmax(-d, 0.0) / -q;
-        else if (ws->status[j] == D_SIMPLEX_SUPERBASIC)
+        else if (mem->status[j] == D_SIMPLEX_SUPERBASIC)
             ratio = -fabs(q);
-        else if (ws->status[j] == D_SIMPLEX_FREE_NONBASIC)
+        else if (mem->status[j] == D_SIMPLEX_FREE_NONBASIC)
         {
             if (fabs(q) > zero_ratio_q)
             {
@@ -3385,10 +3383,10 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
         }
         else
             continue;
-        ws->thresholds[count].t = ratio;
-        ws->thresholds[count].alpha = fabs(q);
-        ws->thresholds[count].row = j;
-        ws->thresholds[count].side = k;
+        mem->thresholds[count].t = ratio;
+        mem->thresholds[count].alpha = fabs(q);
+        mem->thresholds[count].row = j;
+        mem->thresholds[count].side = k;
         ++count;
     }
 
@@ -3396,7 +3394,7 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
     double slope = s * (leaving_bound - x_r); /* remaining primal infeasibility of x_r */
     int heap_n = count;
     for (int i = heap_n / 2 - 1; i >= 0; --i)
-        d_simplex_threshold_sift_down(ws->thresholds, heap_n, i);
+        d_simplex_threshold_sift_down(mem->thresholds, heap_n, i);
     int entering_idx = -1, entering_pos = -1, flips = 0;
     double t_step = 0.0;
     if (zero_ratio_idx >= 0)
@@ -3408,23 +3406,23 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
     while (heap_n > 0)
     {
         struct d_simplex_threshold top;
-        d_simplex_threshold_heap_pop(ws->thresholds, &heap_n, &top);
+        d_simplex_threshold_heap_pop(mem->thresholds, &heap_n, &top);
         int j = top.row;
         t_step = fmax(top.t, 0.0);
-        if (ws->status[j] == D_SIMPLEX_SUPERBASIC)
+        if (mem->status[j] == D_SIMPLEX_SUPERBASIC)
         {
             /* moving x_j in the direction sign(q_j) repairs x_r; it can move
              * by the distance to its bound on that side */
-            double q = d_simplex_column_dot_lambda(ws, j);
+            double q = d_simplex_column_dot_lambda(mem, j);
             int up = q > 0.0;
-            int bounded = up ? ws->has_upper[j] : ws->has_lower[j];
-            double target = up ? ws->upper[j] : ws->lower[j];
-            double range = bounded ? fabs(target - ws->nonbasic_value[j]) : INFINITY;
+            int bounded = up ? mem->has_upper[j] : mem->has_lower[j];
+            double target = up ? mem->upper[j] : mem->lower[j];
+            double range = bounded ? fabs(target - mem->nonbasic_value[j]) : INFINITY;
             if (bounded && slope - top.alpha * range > 0.0)
             {
-                d_simplex_update_effective_rhs_column(ws, j, ws->nonbasic_value[j] - target);
-                ws->status[j] = up ? D_SIMPLEX_AT_UPPER : D_SIMPLEX_AT_LOWER;
-                ws->nonbasic_value[j] = target;
+                d_simplex_update_effective_rhs_column(mem, j, mem->nonbasic_value[j] - target);
+                mem->status[j] = up ? D_SIMPLEX_AT_UPPER : D_SIMPLEX_AT_LOWER;
+                mem->nonbasic_value[j] = target;
                 slope -= top.alpha * range;
                 ++flips;
                 continue;
@@ -3433,18 +3431,18 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
             entering_pos = top.side;
             break;
         }
-        int boxed = ws->has_lower[j] && ws->has_upper[j] &&
-            ws->status[j] != D_SIMPLEX_FREE_NONBASIC;
-        double range = boxed ? ws->upper[j] - ws->lower[j] : INFINITY;
+        int boxed = mem->has_lower[j] && mem->has_upper[j] &&
+            mem->status[j] != D_SIMPLEX_FREE_NONBASIC;
+        double range = boxed ? mem->upper[j] - mem->lower[j] : INFINITY;
         if (boxed && slope - top.alpha * range > 0.0)
         {
             /* flip j to its other bound: x_r moves by |q_j| * range */
-            double old_value = ws->nonbasic_value[j];
-            double new_value = ws->status[j] == D_SIMPLEX_AT_LOWER ? ws->upper[j] : ws->lower[j];
-            d_simplex_update_effective_rhs_column(ws, j, old_value - new_value);
-            ws->status[j] = ws->status[j] == D_SIMPLEX_AT_LOWER ?
+            double old_value = mem->nonbasic_value[j];
+            double new_value = mem->status[j] == D_SIMPLEX_AT_LOWER ? mem->upper[j] : mem->lower[j];
+            d_simplex_update_effective_rhs_column(mem, j, old_value - new_value);
+            mem->status[j] = mem->status[j] == D_SIMPLEX_AT_LOWER ?
                 D_SIMPLEX_AT_UPPER : D_SIMPLEX_AT_LOWER;
-            ws->nonbasic_value[j] = new_value;
+            mem->nonbasic_value[j] = new_value;
             slope -= top.alpha * range;
             ++flips;
             continue;
@@ -3457,87 +3455,87 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r
     /* dual step: d_j <- d_j - t q_j on the nonbasic variables */
     for (int k = 0; k < N - m; ++k)
     {
-        int j = ws->nonbasis_idx[k];
-        ws->dual_d[j] -= t_step * d_simplex_column_dot_lambda(ws, j);
+        int j = mem->nonbasis_idx[k];
+        mem->dual_d[j] -= t_step * d_simplex_column_dot_lambda(mem, j);
     }
 
     if (flips > 0)
     {
-        ws->dual_flip_count += flips;
-        ws->bound_flip_count += flips;
-        ws->events_since_rhs_refresh += flips;
-        ws->rhs_fresh = 0;
-        ws->xB_valid = 0;
+        mem->dual_flip_count += flips;
+        mem->bound_flip_count += flips;
+        mem->events_since_rhs_refresh += flips;
+        mem->rhs_fresh = 0;
+        mem->xB_valid = 0;
     }
 
     if (entering_idx < 0)
     {
         /* dual unbounded: lambda (with cB = c_r e_r) is a Farkas candidate */
-        if (d_simplex_farkas_screen(ws, 1.0) &&
-            d_simplex_try_farkas_certificate(ws, iter, 3))
+        if (d_simplex_farkas_screen(mem, 1.0) &&
+            d_simplex_try_farkas_certificate(mem, iter, 3))
             return D_SIMPLEX_DUAL_INFEASIBLE;
-        ws->dual_fallback_reason = 2;
+        mem->dual_fallback_reason = 2;
         return D_SIMPLEX_DUAL_FALLBACK;
     }
 
     if (flips > 0)
-        d_simplex_compute_xB(ws);
-    x_r = ws->x_B[r];
-    if (d_simplex_phase1_cost(ws, leaving_var, x_r) != c_r)
+        d_simplex_compute_xB(mem);
+    x_r = mem->x_B[r];
+    if (d_simplex_phase1_cost(mem, leaving_var, x_r) != c_r)
     {
         /* the flips already repaired x_r (rounding): no basis change */
         return D_SIMPLEX_DUAL_PIVOTED;
     }
 
     /* primal step: x_r moves onto its violated bound */
-    d_simplex_direction_solve(ws, entering_idx);
-    double alpha_r = ws->d_dir[r];
+    d_simplex_direction_solve(mem, entering_idx);
+    double alpha_r = mem->d_dir[r];
     double theta = (x_r - leaving_bound) / alpha_r;
     int entering_sign = theta >= 0.0 ? 1 : -1;
-    int expected_sign = ws->status[entering_idx] == D_SIMPLEX_AT_LOWER ? 1 :
-        ws->status[entering_idx] == D_SIMPLEX_AT_UPPER ? -1 : entering_sign;
+    int expected_sign = mem->status[entering_idx] == D_SIMPLEX_AT_LOWER ? 1 :
+        mem->status[entering_idx] == D_SIMPLEX_AT_UPPER ? -1 : entering_sign;
     if (!(fabs(alpha_r) > tol_pivot) || entering_sign != expected_sign)
     {
-        ws->dual_fallback_reason = 3;
+        mem->dual_fallback_reason = 3;
         return D_SIMPLEX_DUAL_FALLBACK;
     }
     for (int i = 0; i < m; ++i)
-        ws->d_dir[i] *= entering_sign;
+        mem->d_dir[i] *= entering_sign;
 
     struct d_simplex_event event;
     event.kind = D_SIMPLEX_BASIS_EXCHANGE;
     event.leaving_pos = r;
     event.leaving_side = leaving_side;
     event.step = fabs(theta);
-    event.entering_value = ws->nonbasic_value[entering_idx] + theta;
+    event.entering_value = mem->nonbasic_value[entering_idx] + theta;
 
     /* reduced costs of the exchanged pair */
-    ws->dual_d[entering_idx] = 0.0;
-    ws->dual_d[leaving_var] = s * t_step;
+    mem->dual_d[entering_idx] = 0.0;
+    mem->dual_d[leaving_var] = s * t_step;
 
-    if (d_simplex_commit_exchange(ws, entering_idx, entering_pos, &event, tol_pivot)
+    if (d_simplex_commit_exchange(mem, entering_idx, entering_pos, &event, tol_pivot)
             != ACADOS_SUCCESS)
         return D_SIMPLEX_DUAL_NAN;
-    ws->dual_iter_count++;
+    mem->dual_iter_count++;
     return D_SIMPLEX_DUAL_PIVOTED;
 }
 
 /* Devex ranking measure of a pricing candidate (score < 0). */
-static inline double d_simplex_pricing_measure(const struct d_simplex_memory *ws,
+static inline double d_simplex_pricing_measure(const struct d_simplex_memory *mem,
                                                int j, double score)
 {
 #if SIMPLEX_DEVEX
-    return score * score / ws->devex_w[j];
+    return score * score / mem->devex_w[j];
 #else
     return score * score;
 #endif
 }
 
 #if SIMPLEX_DEVEX
-static inline void d_simplex_devex_reset(struct d_simplex_memory *ws)
+static inline void d_simplex_devex_reset(struct d_simplex_memory *mem)
 {
-    for (int j = 0; j < ws->N; ++j)
-        ws->devex_w[j] = 1.0;
+    for (int j = 0; j < mem->N; ++j)
+        mem->devex_w[j] = 1.0;
 }
 
 /*
@@ -3546,41 +3544,41 @@ static inline void d_simplex_devex_reset(struct d_simplex_memory *ws)
  * row alpha_j = (B^{-1} a_j)_r = a_j^T rho, rho = B^{-T} e_r, is computed
  * with one dual solve and one (sparse) product. Overwrites cB, lambda, rc.
  */
-static void d_simplex_devex_update(struct d_simplex_memory *ws, int q, int r)
+static void d_simplex_devex_update(struct d_simplex_memory *mem, int q, int r)
 {
-    const int m = ws->m, nv = ws->nv, N = ws->N;
-    double alpha_q = ws->d_dir[r]; /* +-(B^{-1} a_q)_r, only its square is used */
+    const int m = mem->m, nv = mem->nv, N = mem->N;
+    double alpha_q = mem->d_dir[r]; /* +-(B^{-1} a_q)_r, only its square is used */
     if (alpha_q == 0.0)
         return;
     for (int i = 0; i < m; ++i)
-        ws->cB[i] = 0.0;
-    ws->cB[r] = 1.0;
-    d_simplex_dual_solve(ws);
-    d_simplex_compute_dual_product(ws);
+        mem->cB[i] = 0.0;
+    mem->cB[r] = 1.0;
+    d_simplex_dual_solve(mem);
+    d_simplex_compute_dual_product(mem);
 
-    double wq = ws->devex_w[q];
+    double wq = mem->devex_w[q];
     double inv_alpha_q2 = 1.0 / (alpha_q * alpha_q);
     double max_w = 0.0;
     for (int k = 0; k < N - m; ++k)
     {
-        int j = ws->nonbasis_idx[k];
+        int j = mem->nonbasis_idx[k];
         if (j == q)
             continue;
-        double alpha_j = j < nv ? BLASFEO_DVECEL(&ws->rc, j) :
-            ws->singleton_value[j] * ws->lambda[ws->singleton_row[j]];
+        double alpha_j = j < nv ? BLASFEO_DVECEL(&mem->rc, j) :
+            mem->singleton_value[j] * mem->lambda[mem->singleton_row[j]];
         double candidate = alpha_j * alpha_j * inv_alpha_q2 * wq;
-        if (candidate > ws->devex_w[j])
-            ws->devex_w[j] = candidate;
-        if (ws->devex_w[j] > max_w)
-            max_w = ws->devex_w[j];
+        if (candidate > mem->devex_w[j])
+            mem->devex_w[j] = candidate;
+        if (mem->devex_w[j] > max_w)
+            max_w = mem->devex_w[j];
     }
-    int leaving = ws->basis_idx[r];
-    ws->devex_w[leaving] = fmax(wq * inv_alpha_q2, 1.0);
-    if (max_w > SIMPLEX_DEVEX_RESET || ws->devex_w[leaving] > SIMPLEX_DEVEX_RESET)
+    int leaving = mem->basis_idx[r];
+    mem->devex_w[leaving] = fmax(wq * inv_alpha_q2, 1.0);
+    if (max_w > SIMPLEX_DEVEX_RESET || mem->devex_w[leaving] > SIMPLEX_DEVEX_RESET)
     {
-        d_simplex_devex_reset(ws);
+        d_simplex_devex_reset(mem);
 #if SIMPLEX_PROFILING
-        ++(ws->devex_resets);
+        ++(mem->devex_resets);
 #endif
     }
 }
@@ -3593,17 +3591,17 @@ static void d_simplex_devex_update(struct d_simplex_memory *ws, int q, int r)
  * ACADOS_INFEASIBLE if a valid certificate is found, ACADOS_MAXITER if not and
  * ACADOS_NAN_DETECTED if the basis is inconsistent.
  */
-static int d_simplex_final_certificate_check(struct d_simplex_memory *ws)
+static int d_simplex_final_certificate_check(struct d_simplex_memory *mem)
 {
-    const int m = ws->m;
-    const int N = ws->N;
+    const int m = mem->m;
+    const int N = mem->N;
     int infeasible_point = 0;
     for (int i = 0; i < m; i++)
     {
-        int basis_var = ws->basis_idx[i];
+        int basis_var = mem->basis_idx[i];
         if (basis_var < 0 || basis_var >= N)
             return ACADOS_NAN_DETECTED;
-        if (d_simplex_phase1_cost(ws, basis_var, ws->x_B[i]) != 0.0)
+        if (d_simplex_phase1_cost(mem, basis_var, mem->x_B[i]) != 0.0)
             infeasible_point = 1;
     }
     if (infeasible_point)
@@ -3611,13 +3609,13 @@ static int d_simplex_final_certificate_check(struct d_simplex_memory *ws)
         /* the certificate check needs the dual residual of the current
          * lambda; without it the result is always "uncertain" */
         d_simplex_compute_dual_residual(
-            ws, &ws->certificate_dual_residual,
-            &ws->certificate_dual_residual_scale);
+            mem, &mem->certificate_dual_residual,
+            &mem->certificate_dual_residual_scale);
         enum d_simplex_certificate_result certificate_result =
-            d_simplex_run_certificate_check(ws);
-        if (ws->opts->print_level > 1)
+            d_simplex_run_certificate_check(mem);
+        if (mem->opts->print_level > 1)
             d_simplex_print_certificate_diagnostic(
-                certificate_result, &ws->certificate_diagnostic);
+                certificate_result, &mem->certificate_diagnostic);
         if (certificate_result == D_SIMPLEX_CERTIFICATE_VALID)
         {
             return ACADOS_INFEASIBLE;
@@ -3628,181 +3626,181 @@ static int d_simplex_final_certificate_check(struct d_simplex_memory *ws)
 }
 
 /* Reset the statistics and bookkeeping of a solve. */
-static void d_simplex_reset_statistics(struct d_simplex_memory *ws)
+static void d_simplex_reset_statistics(struct d_simplex_memory *mem)
 {
 #if SIMPLEX_PROFILING
-    ws->time_rhs_rebuild = 0.0;
-    ws->time_rhs_update = 0.0;
-    ws->time_bound_flip = 0.0;
-    ws->time_recovery_validation = 0.0;
-    ws->time_factorization = 0.0;
-    ws->time_basic_solve = 0.0;
-    ws->time_phase1_objective = 0.0;
-    ws->time_dual_solve = 0.0;
-    ws->time_pricing = 0.0;
-    ws->time_direction_solve = 0.0;
-    ws->time_ratio_test = 0.0;
-    ws->time_basis_update = 0.0;
-    ws->time_reduced_maps = 0.0;
-    ws->time_reduced_H_build = 0.0;
-    ws->time_reduced_G_build = 0.0;
-    ws->time_reduced_factorization_only = 0.0;
-    ws->time_reduced_incremental_update = 0.0;
-    ws->time_reduced_triangular_solves = 0.0;
-    ws->time_reduced_gemv_recovery = 0.0;
-    ws->time_farkas = 0.0;
+    mem->time_rhs_rebuild = 0.0;
+    mem->time_rhs_update = 0.0;
+    mem->time_bound_flip = 0.0;
+    mem->time_recovery_validation = 0.0;
+    mem->time_factorization = 0.0;
+    mem->time_basic_solve = 0.0;
+    mem->time_phase1_objective = 0.0;
+    mem->time_dual_solve = 0.0;
+    mem->time_pricing = 0.0;
+    mem->time_direction_solve = 0.0;
+    mem->time_ratio_test = 0.0;
+    mem->time_basis_update = 0.0;
+    mem->time_reduced_maps = 0.0;
+    mem->time_reduced_H_build = 0.0;
+    mem->time_reduced_G_build = 0.0;
+    mem->time_reduced_factorization_only = 0.0;
+    mem->time_reduced_incremental_update = 0.0;
+    mem->time_reduced_triangular_solves = 0.0;
+    mem->time_reduced_gemv_recovery = 0.0;
+    mem->time_farkas = 0.0;
 #endif
-    ws->rhs_rebuild_count = 0;
-    ws->rhs_update_count = 0;
-    ws->numerical_refresh_count = 0;
-    ws->rhs_fresh = 1;
-    ws->xB_valid = 0;
-    ws->xB_solve_count = 0;
-    ws->events_since_rhs_refresh = 0;
-    ws->numerical_retry_count = 0;
-    ws->reduced_H_scalar_reads = 0;
-    ws->reduced_G_scalar_reads = 0;
-    ws->lu_updates_since_refactor = 0;
-    ws->lu_update_count = 0;
-    ws->lu_update_fail_count = 0;
-    ws->reduced_refactor_count = 0;
-    ws->certificate_valid = 0;
-    ws->certificate_margin = 0.0;
-    ws->certificate_scale = 0.0;
+    mem->rhs_rebuild_count = 0;
+    mem->rhs_update_count = 0;
+    mem->numerical_refresh_count = 0;
+    mem->rhs_fresh = 1;
+    mem->xB_valid = 0;
+    mem->xB_solve_count = 0;
+    mem->events_since_rhs_refresh = 0;
+    mem->numerical_retry_count = 0;
+    mem->reduced_H_scalar_reads = 0;
+    mem->reduced_G_scalar_reads = 0;
+    mem->lu_updates_since_refactor = 0;
+    mem->lu_update_count = 0;
+    mem->lu_update_fail_count = 0;
+    mem->reduced_refactor_count = 0;
+    mem->certificate_valid = 0;
+    mem->certificate_margin = 0.0;
+    mem->certificate_scale = 0.0;
     /* "not computed": fails the residual test of the certificate check
      * (INFINITY <= 0.0 is false), without storing NaNs */
-    ws->certificate_dual_residual = INFINITY;
-    ws->certificate_dual_residual_scale = 0.0;
-    ws->certificate_check_count = 0;
-    ws->farkas_dual_screen_count = 0;
-    ws->farkas_row_screen_count = 0;
-    ws->farkas_next_full_check_iter = 0;
-    ws->farkas_detection = 0;
-    ws->certificate_result = D_SIMPLEX_CERTIFICATE_NOT_FOUND;
-    ws->certificate_diagnostic.failure = D_SIMPLEX_CERTIFICATE_FAILURE_NONE;
-    ws->certificate_diagnostic.index = -1;
-    ws->certificate_diagnostic.index_is_variable = 0;
-    ws->certificate_diagnostic.value = 0.0;
-    ws->certificate_diagnostic.scale = 0.0;
-    ws->certificate_diagnostic.threshold = 0.0;
-    ws->reduced_k_min = INT_MAX;
-    ws->reduced_k_max = 0;
-    ws->reduced_k_samples = 0;
-    ws->reduced_k_sum = 0.0;
+    mem->certificate_dual_residual = INFINITY;
+    mem->certificate_dual_residual_scale = 0.0;
+    mem->certificate_check_count = 0;
+    mem->farkas_dual_screen_count = 0;
+    mem->farkas_row_screen_count = 0;
+    mem->farkas_next_full_check_iter = 0;
+    mem->farkas_detection = 0;
+    mem->certificate_result = D_SIMPLEX_CERTIFICATE_NOT_FOUND;
+    mem->certificate_diagnostic.failure = D_SIMPLEX_CERTIFICATE_FAILURE_NONE;
+    mem->certificate_diagnostic.index = -1;
+    mem->certificate_diagnostic.index_is_variable = 0;
+    mem->certificate_diagnostic.value = 0.0;
+    mem->certificate_diagnostic.scale = 0.0;
+    mem->certificate_diagnostic.threshold = 0.0;
+    mem->reduced_k_min = INT_MAX;
+    mem->reduced_k_max = 0;
+    mem->reduced_k_samples = 0;
+    mem->reduced_k_sum = 0.0;
     for (int i = 0; i < 4; ++i)
-        ws->pivot_counts[i] = 0;
-    ws->bound_flip_count = 0;
-    ws->zero_step_count = 0;
+        mem->pivot_counts[i] = 0;
+    mem->bound_flip_count = 0;
+    mem->zero_step_count = 0;
 }
 
 int d_simplex_solve(
     struct d_dense_qp *qp,
     struct d_dense_qp_sol *qp_sol,
-    struct d_simplex_memory *ws)
+    struct d_simplex_memory *mem)
 {
-    if (!ws || !ws->initialized)
+    if (!mem || !mem->initialized)
         return ACADOS_QP_FAILURE;
 
-    int m  = ws->m;
-    int N  = ws->N;
-    int nv = ws->nv;
+    int m  = mem->m;
+    int N  = mem->N;
+    int nv = mem->nv;
 
-    int max_iter = ws->opts->max_iter > 0 ? ws->opts->max_iter : 2000;
+    int max_iter = mem->opts->max_iter > 0 ? mem->opts->max_iter : 2000;
 
-    double tol = ws->opts->tol > 0.0 ? ws->opts->tol : 1e-7;
+    double tol = mem->opts->tol > 0.0 ? mem->opts->tol : 1e-7;
 
-    double tol_pivot = ws->opts->tol_pivot > 0.0 ? ws->opts->tol_pivot : 1e-12;
+    double tol_pivot = mem->opts->tol_pivot > 0.0 ? mem->opts->tol_pivot : 1e-12;
     SIMPLEX_TIMER(stage_timer);
 
-    d_simplex_reset_statistics(ws);
+    d_simplex_reset_statistics(mem);
 
     if (m == 0)
     {
         for (int i = 0; i < nv; i++)
-            ws->w[i] = ws->nonbasic_value[i];
+            mem->w[i] = mem->nonbasic_value[i];
 
         SIMPLEX_TIC(stage_timer);
-        int solution_valid = d_simplex_validate_original_solution(ws);
+        int solution_valid = d_simplex_validate_original_solution(mem);
         if (!solution_valid)
         {
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_recovery_validation);
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
             return ACADOS_NAN_DETECTED;
         }
 
-        blasfeo_pack_dvec(nv, ws->w, 1, qp_sol->v, 0);
-        d_simplex_recover_soft_slacks(qp, qp_sol, ws);
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_recovery_validation);
+        blasfeo_pack_dvec(nv, mem->w, 1, qp_sol->v, 0);
+        d_simplex_recover_soft_slacks(qp, qp_sol, mem);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
 
-        ws->iter = 0;
+        mem->iter = 0;
         return ACADOS_SUCCESS;
     }
 
-    if (ws->opts->print_level > 1)
+    if (mem->opts->print_level > 1)
     {
         SIMPLEX_PRINTF("\n================ SIMPLEX PHASE I START ================\n");
         SIMPLEX_PRINTF("dims: nv=%d ne=%d ng=%d nb=%d m=%d N=%d "
                "nslack=%d\n",
-               ws->nv, ws->ne, ws->ng, ws->nb,
-               ws->m, ws->N, ws->nslack);
+               mem->nv, mem->ne, mem->ng, mem->nb,
+               mem->m, mem->N, mem->nslack);
 
         print_idx_local(
-            "initial basis_idx", ws->basis_idx, ws->m);
+            "initial basis_idx", mem->basis_idx, mem->m);
     }
 
-    if (ws->opts->print_level > 3)
+    if (mem->opts->print_level > 3)
     {
         SIMPLEX_PRINTF("\nA = \n");
-        blasfeo_print_dmat(ws->m, ws->nv, &ws->Aphi, 0, 0);
+        blasfeo_print_dmat(mem->m, mem->nv, &mem->Aphi, 0, 0);
 
         SIMPLEX_PRINTF("\nrhs = \n");
-        blasfeo_print_dvec(ws->m, &ws->rhs, 0);
+        blasfeo_print_dvec(mem->m, &mem->rhs, 0);
 
         SIMPLEX_PRINTF("\nc = \n");
-        blasfeo_print_dvec(ws->N, &ws->c, 0);
+        blasfeo_print_dvec(mem->N, &mem->c, 0);
     }
 
-    if (ws->opts->print_level > 1)
+    if (mem->opts->print_level > 1)
         SIMPLEX_PRINTF("======================================================\n");
 
-    if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+    if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
         return ACADOS_NAN_DETECTED;
 
-    ws->dual_mode = SIMPLEX_DUAL_DETECTION;
+    mem->dual_mode = SIMPLEX_DUAL_DETECTION;
 #if SIMPLEX_DEVEX
-    d_simplex_devex_reset(ws);
+    d_simplex_devex_reset(mem);
 #endif
 #if SIMPLEX_PROFILING
-    ws->devex_resets = 0;
-    ws->time_devex = 0.0;
+    mem->devex_resets = 0;
+    mem->time_devex = 0.0;
 #endif
-    ws->dual_iter_count = 0;
-    ws->dual_step_count = 0;
-    ws->dual_budget = -1;
-    ws->dual_flip_count = 0;
-    ws->dual_fallback_reason = 0;
-    ws->dual_detected_infeasible = 0;
+    mem->dual_iter_count = 0;
+    mem->dual_step_count = 0;
+    mem->dual_budget = -1;
+    mem->dual_flip_count = 0;
+    mem->dual_fallback_reason = 0;
+    mem->dual_detected_infeasible = 0;
 #if SIMPLEX_PROFILING
-    ws->time_dual_simplex = 0.0;
+    mem->time_dual_simplex = 0.0;
 #endif
-    if (ws->dual_mode)
-        d_simplex_dual_init(ws);
+    if (mem->dual_mode)
+        d_simplex_dual_init(mem);
 
     for (int iter = 0; iter < max_iter; iter++)
     {
-        ws->iter = iter;
-        if (ws->events_since_rhs_refresh >= SIMPLEX_RHS_REFRESH_INTERVAL)
+        mem->iter = iter;
+        if (mem->events_since_rhs_refresh >= SIMPLEX_RHS_REFRESH_INTERVAL)
         {
-            if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+            if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
                 return ACADOS_NAN_DETECTED;
-            ++(ws->numerical_refresh_count);
-            ws->events_since_rhs_refresh = 0;
-            ws->rhs_fresh = 1;
+            ++(mem->numerical_refresh_count);
+            mem->events_since_rhs_refresh = 0;
+            mem->rhs_fresh = 1;
         }
 
-        if (ws->opts->print_level > 1)
+        if (mem->opts->print_level > 1)
         {
             SIMPLEX_PRINTF("\nSimplex iter %d:\n", iter);
-            print_idx_local("\tbasis_idx", ws->basis_idx, m);
+            print_idx_local("\tbasis_idx", mem->basis_idx, m);
         }
 
         /*
@@ -3811,54 +3809,54 @@ int d_simplex_solve(
 
         SIMPLEX_TIC(stage_timer);
 
-        ws->reduced_active = 0;
+        mem->reduced_active = 0;
         int reduced_status = ACADOS_QP_FAILURE;
-        if (ws->reduced_rep_valid)
+        if (mem->reduced_rep_valid)
         {
-            reduced_status = d_simplex_refresh_reduced_basis_positions(ws, tol_pivot);
-            if (reduced_status == ACADOS_SUCCESS && !ws->reduced_lu_valid)
-                reduced_status = d_simplex_refactor_reduced_H(ws, tol_pivot);
+            reduced_status = d_simplex_refresh_reduced_basis_positions(mem, tol_pivot);
+            if (reduced_status == ACADOS_SUCCESS && !mem->reduced_lu_valid)
+                reduced_status = d_simplex_refactor_reduced_H(mem, tol_pivot);
         }
         else
         {
-            reduced_status = d_simplex_build_reduced_factorization(ws, tol_pivot);
+            reduced_status = d_simplex_build_reduced_factorization(mem, tol_pivot);
         }
 
         if (reduced_status == ACADOS_SUCCESS)
         {
-            ws->reduced_active = 1;
+            mem->reduced_active = 1;
         }
         else
         {
-            ws->reduced_rep_valid = 0;
-            ws->reduced_lu_valid = 0;
-            if (ws->opts->print_level > 0)
+            mem->reduced_rep_valid = 0;
+            mem->reduced_lu_valid = 0;
+            if (mem->opts->print_level > 0)
                 SIMPLEX_PRINTF("d_simplex_solve: iter %d - full-basis refactorization.\n", iter);
 
             for (int j = 0; j < m; j++)
             {
-                int bj = ws->basis_idx[j];
+                int bj = mem->basis_idx[j];
                 if (bj < 0 || bj >= N)
                 {
                     SIMPLEX_PRINTF("d_simplex_solve: basis index %d out of bounds.\n",
                         bj);
                     return ACADOS_NAN_DETECTED;
                 }
-                d_simplex_column_extract(ws, bj, &ws->tmp_m_1);
-                blasfeo_dcolin(m, &ws->tmp_m_1, 0, &ws->B_mat, 0, j);
+                d_simplex_column_extract(mem, bj, &mem->tmp_m_1);
+                blasfeo_dcolin(m, &mem->tmp_m_1, 0, &mem->B_mat, 0, j);
 
             }
 
-            blasfeo_dgetrf_rp(m, m, &ws->B_mat, 0, 0, &ws->LU_mat, 0, 0, ws->ipiv);
+            blasfeo_dgetrf_rp(m, m, &mem->B_mat, 0, 0, &mem->LU_mat, 0, 0, mem->ipiv);
 
             /* BLASFEO ipiv is a sequence of row interchanges.
                 Construct perm such that: (P*x)[i] = x[row_perm[i]]. */
             for (int i = 0; i < m; i++)
-                ws->row_perm[i] = i;
+                mem->row_perm[i] = i;
 
             for (int i = 0; i < m; i++)
             {
-                int pivot = ws->ipiv[i];
+                int pivot = mem->ipiv[i];
 
                 if (pivot < 0 || pivot >= m)
                 {
@@ -3866,28 +3864,28 @@ int d_simplex_solve(
                     return ACADOS_NAN_DETECTED;
                 }
 
-                int tmp = ws->row_perm[i];
-                ws->row_perm[i] = ws->row_perm[pivot];
-                ws->row_perm[pivot] = tmp;
+                int tmp = mem->row_perm[i];
+                mem->row_perm[i] = mem->row_perm[pivot];
+                mem->row_perm[pivot] = tmp;
             }
             for (int i = 0; i < m; ++i)
             {
-                if (!(fabs(BLASFEO_DMATEL(&ws->LU_mat, i, i)) > tol_pivot))
+                if (!(fabs(BLASFEO_DMATEL(&mem->LU_mat, i, i)) > tol_pivot))
                     return ACADOS_NAN_DETECTED;
             }
         }
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_factorization);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_factorization);
 
-        if (ws->reduced_active)
+        if (mem->reduced_active)
         {
-            int k = ws->nreduced;
-            ws->reduced_k_sum += k;
-            ws->reduced_k_samples++;
-            if (k < ws->reduced_k_min)
-                ws->reduced_k_min = k;
-            if (k > ws->reduced_k_max)
-                ws->reduced_k_max = k;
+            int k = mem->nreduced;
+            mem->reduced_k_sum += k;
+            mem->reduced_k_samples++;
+            if (k < mem->reduced_k_min)
+                mem->reduced_k_min = k;
+            if (k > mem->reduced_k_max)
+                mem->reduced_k_max = k;
         }
 
         /* STEP 3: solve B x_B = rhs. */
@@ -3897,10 +3895,10 @@ int d_simplex_solve(
         /* x_B is updated incrementally after each pivot / bound flip; a
          * solve is only needed after the effective rhs was rebuilt (start,
          * periodic refresh, numerical retries, final feasibility check). */
-        if (!ws->xB_valid)
-            d_simplex_compute_xB(ws);
+        if (!mem->xB_valid)
+            d_simplex_compute_xB(mem);
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_basic_solve);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_basic_solve);
 
         SIMPLEX_TIC(stage_timer);
 
@@ -3913,17 +3911,17 @@ int d_simplex_solve(
         int num_violated = 0;
         for (int i = 0; i < m; i++)
         {
-            int basis_var = ws->basis_idx[i];
-            ws->cB[i] = d_simplex_phase1_cost(ws, basis_var, ws->x_B[i]);
-            if (ws->cB[i] != 0.0)
+            int basis_var = mem->basis_idx[i];
+            mem->cB[i] = d_simplex_phase1_cost(mem, basis_var, mem->x_B[i]);
+            if (mem->cB[i] != 0.0)
             {
                 ++num_violated;
-                double violation = d_simplex_variable_violation(ws, basis_var, ws->x_B[i]);
+                double violation = d_simplex_variable_violation(mem, basis_var, mem->x_B[i]);
                 phi += violation;
                 /* select by violation of the normalized constraint row */
-                int vrow = ws->singleton_row[basis_var];
-                if (vrow >= 0 && ws->row_norm[vrow] > 0.0)
-                    violation /= ws->row_norm[vrow];
+                int vrow = mem->singleton_row[basis_var];
+                if (vrow >= 0 && mem->row_norm[vrow] > 0.0)
+                    violation /= mem->row_norm[vrow];
                 if (violation > max_violation)
                 {
                     max_violation = violation;
@@ -3932,69 +3930,69 @@ int d_simplex_solve(
             }
         }
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_phase1_objective);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_phase1_objective);
 
         if (max_violation_pos < 0)
         {
-            if (!ws->rhs_fresh)
+            if (!mem->rhs_fresh)
             {
-                if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+                if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
                     return ACADOS_NAN_DETECTED;
-                ++(ws->numerical_refresh_count);
-                ws->rhs_fresh = 1;
+                ++(mem->numerical_refresh_count);
+                mem->rhs_fresh = 1;
                 continue;
             }
             SIMPLEX_TIC(stage_timer);
 
             for (int j = 0; j < nv; ++j)
-                ws->w[j] = ws->nonbasic_value[j];
+                mem->w[j] = mem->nonbasic_value[j];
             for (int i = 0; i < m; ++i)
             {
-                int var = ws->basis_idx[i];
+                int var = mem->basis_idx[i];
                 if (var < nv)
-                    ws->w[var] = ws->x_B[i];
+                    mem->w[var] = mem->x_B[i];
             }
-            if (!d_simplex_validate_original_solution(ws))
+            if (!d_simplex_validate_original_solution(mem))
             {
-                ws->iter = iter;
-                SIMPLEX_ADD_TOC(stage_timer, ws->time_recovery_validation);
+                mem->iter = iter;
+                SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
                 return ACADOS_NAN_DETECTED;
             }
-            blasfeo_pack_dvec(nv, ws->w, 1, qp_sol->v, 0);
-            d_simplex_recover_soft_slacks(qp, qp_sol, ws);
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_recovery_validation);
-            ws->iter = iter;
+            blasfeo_pack_dvec(nv, mem->w, 1, qp_sol->v, 0);
+            d_simplex_recover_soft_slacks(qp, qp_sol, mem);
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
+            mem->iter = iter;
             return ACADOS_SUCCESS;
         }
 
-        if (ws->dual_mode)
+        if (mem->dual_mode)
         {
-            if (ws->dual_budget < 0)
+            if (mem->dual_budget < 0)
             {
                 /* budget from the fraction of rows violated at the start */
                 double violated_fraction = (double) num_violated / (m > 0 ? m : 1);
-                ws->dual_budget = (int) ceil(SIMPLEX_DUAL_ITER_BUDGET * violated_fraction *
+                mem->dual_budget = (int) ceil(SIMPLEX_DUAL_ITER_BUDGET * violated_fraction *
                                              violated_fraction * (m + nv));
-                if (ws->dual_budget < SIMPLEX_DUAL_MIN_STEPS)
-                    ws->dual_budget = SIMPLEX_DUAL_MIN_STEPS;
+                if (mem->dual_budget < SIMPLEX_DUAL_MIN_STEPS)
+                    mem->dual_budget = SIMPLEX_DUAL_MIN_STEPS;
             }
             int dual_result = D_SIMPLEX_DUAL_FALLBACK;
             SIMPLEX_TIC(stage_timer);
-            if (ws->dual_step_count++ >= ws->dual_budget)
-                ws->dual_fallback_reason = 1;
-            else if (ws->dual_iter_count > 0 &&
-                     ws->dual_iter_count % SIMPLEX_RHS_REFRESH_INTERVAL == 0 &&
-                     d_simplex_dual_refresh_reduced_costs(ws) != ACADOS_SUCCESS)
-                ws->dual_fallback_reason = 5;
+            if (mem->dual_step_count++ >= mem->dual_budget)
+                mem->dual_fallback_reason = 1;
+            else if (mem->dual_iter_count > 0 &&
+                     mem->dual_iter_count % SIMPLEX_RHS_REFRESH_INTERVAL == 0 &&
+                     d_simplex_dual_refresh_reduced_costs(mem) != ACADOS_SUCCESS)
+                mem->dual_fallback_reason = 5;
             else
-                dual_result = d_simplex_dual_iteration(ws, iter, max_violation_pos, tol_pivot);
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_dual_simplex);
-            if (ws->opts->print_level > 1)
+                dual_result = d_simplex_dual_iteration(mem, iter, max_violation_pos, tol_pivot);
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_dual_simplex);
+            if (mem->opts->print_level > 1)
                 SIMPLEX_PRINTF("\tdual simplex iteration: result %d, phi=%.6e\n", dual_result, phi);
             if (dual_result == D_SIMPLEX_DUAL_INFEASIBLE)
             {
-                ws->dual_detected_infeasible = 1;
-                ws->iter = iter;
+                mem->dual_detected_infeasible = 1;
+                mem->iter = iter;
                 return ACADOS_INFEASIBLE;
             }
             if (dual_result == D_SIMPLEX_DUAL_NAN)
@@ -4002,17 +4000,17 @@ int d_simplex_solve(
             if (dual_result == D_SIMPLEX_DUAL_PIVOTED)
                 continue;
             /* fall back to primal Phase I from the current basis */
-            ws->dual_mode = 0;
+            mem->dual_mode = 0;
 #if SIMPLEX_DEVEX
-            d_simplex_devex_reset(ws);
+            d_simplex_devex_reset(mem);
 #endif
-            if (ws->opts->print_level > 0)
+            if (mem->opts->print_level > 0)
                 SIMPLEX_PRINTF("d_simplex_solve: iter %d - dual simplex falls back to primal Phase I (%s).\n",
-                       iter, d_simplex_dual_fallback_name(ws->dual_fallback_reason));
-            if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+                       iter, d_simplex_dual_fallback_name(mem->dual_fallback_reason));
+            if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
                 return ACADOS_NAN_DETECTED;
-            ++(ws->numerical_refresh_count);
-            ws->rhs_fresh = 1;
+            ++(mem->numerical_refresh_count);
+            mem->rhs_fresh = 1;
             continue;
         }
 
@@ -4030,22 +4028,22 @@ int d_simplex_solve(
             int r = max_violation_pos;
             for (int i = 0; i < m; ++i)
             {
-                ws->d_dir[i] = ws->cB[i];
-                ws->cB[i] = 0.0;
+                mem->d_dir[i] = mem->cB[i];
+                mem->cB[i] = 0.0;
             }
-            ws->cB[r] = ws->d_dir[r];
+            mem->cB[r] = mem->d_dir[r];
 
-            d_simplex_dual_solve(ws);
-            d_simplex_compute_dual_product(ws);
-            ++(ws->farkas_row_screen_count);
-            int row_found = d_simplex_farkas_screen(ws, 1.0) &&
-                d_simplex_try_farkas_certificate(ws, iter, 2);
+            d_simplex_dual_solve(mem);
+            d_simplex_compute_dual_product(mem);
+            ++(mem->farkas_row_screen_count);
+            int row_found = d_simplex_farkas_screen(mem, 1.0) &&
+                d_simplex_try_farkas_certificate(mem, iter, 2);
             for (int i = 0; i < m; ++i)
-                ws->cB[i] = ws->d_dir[i];
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_farkas);
+                mem->cB[i] = mem->d_dir[i];
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_farkas);
             if (row_found)
             {
-                ws->iter = iter;
+                mem->iter = iter;
                 return ACADOS_INFEASIBLE;
             }
         }
@@ -4056,44 +4054,44 @@ int d_simplex_solve(
          */
         SIMPLEX_TIC(stage_timer);
 
-        d_simplex_dual_solve(ws);
+        d_simplex_dual_solve(mem);
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_dual_solve);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_dual_solve);
 
-        if (ws->opts->print_level > 1)
+        if (mem->opts->print_level > 1)
         {
             // check solution quality using inf norm of residuals
             for (int i = 0; i < m; i++)
             {
-                double ri = -ws->effective_rhs_data[i];
+                double ri = -mem->effective_rhs_data[i];
                 for (int j = 0; j < m; j++)
                 {
-                    ri += d_simplex_A(ws, i, ws->basis_idx[j]) * ws->x_B[j];
+                    ri += d_simplex_A(mem, i, mem->basis_idx[j]) * mem->x_B[j];
                 }
-                BLASFEO_DVECEL(&ws->tmp_m_1, i) = ri;
+                BLASFEO_DVECEL(&mem->tmp_m_1, i) = ri;
             }
             double res_Bx_inf;
-            blasfeo_dvecnrm_inf(m, &ws->tmp_m_1, 0, &res_Bx_inf);
+            blasfeo_dvecnrm_inf(m, &mem->tmp_m_1, 0, &res_Bx_inf);
             SIMPLEX_PRINTF("\tresidual: Bx - rhs = 0 ->  %.6e\n", res_Bx_inf);
 
             for (int i = 0; i < m; i++)
             {
-                double ri = -ws->cB[i];
+                double ri = -mem->cB[i];
                 for (int j = 0; j < m; j++)
                 {
-                    ri += d_simplex_A(ws, j, ws->basis_idx[i]) * ws->lambda[j];
+                    ri += d_simplex_A(mem, j, mem->basis_idx[i]) * mem->lambda[j];
                 }
-                BLASFEO_DVECEL(&ws->tmp_m_2, i) = ri;
+                BLASFEO_DVECEL(&mem->tmp_m_2, i) = ri;
             }
 
             double res_Btlam_inf;
-            blasfeo_dvecnrm_inf(m, &ws->tmp_m_2, 0, &res_Btlam_inf);
+            blasfeo_dvecnrm_inf(m, &mem->tmp_m_2, 0, &res_Btlam_inf);
             SIMPLEX_PRINTF("\tresidual: B^{T} lambda - c_B = 0 ->  %.6e\n", res_Btlam_inf);
 
             // SIMPLEX_PRINTF("\n\tVariable in the basis x_B = \n");
             // for (int i = 0; i < m; i++)
-            //     // if (ws->basis_idx[i] < nv)
-            //     SIMPLEX_PRINTF("\t  %.6e", ws->x_B[i]);
+            //     // if (mem->basis_idx[i] < nv)
+            //     SIMPLEX_PRINTF("\t  %.6e", mem->x_B[i]);
             // SIMPLEX_PRINTF("\n");
         }
 
@@ -4142,21 +4140,21 @@ int d_simplex_solve(
         int n_structural_nonbasic = 0;
         for (int k = 0; k < N - m; k++)
         {
-            if (ws->nonbasis_idx[k] < nv)
+            if (mem->nonbasis_idx[k] < nv)
                 n_structural_nonbasic++;
         }
         int only_slacks_nonbasic = n_structural_nonbasic == 0;
 
         for (int k = 0; k < N - m; k++)
         {
-            int j = ws->nonbasis_idx[k];
+            int j = mem->nonbasis_idx[k];
             if (j < nv)
                 continue;
 
-            double rj = ws->lambda[ws->singleton_row[j]];
+            double rj = mem->lambda[mem->singleton_row[j]];
 
             int candidate_sign;
-            int sign_status = d_simplex_pricing_candidate_sign(ws, j, rj, &candidate_sign);
+            int sign_status = d_simplex_pricing_candidate_sign(mem, j, rj, &candidate_sign);
             if (sign_status < 0)
                 return ACADOS_NAN_DETECTED;
             if (sign_status == 0)
@@ -4165,10 +4163,10 @@ int d_simplex_solve(
             double score = candidate_sign * rj;
             if (score > -pricing_zero_tol)
                 continue;
-            if (ws->opts->print_level > 2)
+            if (mem->opts->print_level > 2)
                 SIMPLEX_PRINTF("\tPricing slack: j=%d sign=%d rc=%.6e score=%.6e\n",
                        j, candidate_sign, rj, score);
-            double measure = d_simplex_pricing_measure(ws, j, score);
+            double measure = d_simplex_pricing_measure(mem, j, score);
             if (measure > slack_measure ||
                 (measure == slack_measure && j < slack_idx))
             {
@@ -4186,7 +4184,7 @@ int d_simplex_solve(
         if (slack_idx >= 0)
         {
             double slack_threshold = only_slacks_nonbasic ?
-                -fmax(ws->certificate_scale, 0.0) : threshold;
+                -fmax(mem->certificate_scale, 0.0) : threshold;
             /* The slack best is always kept as the provisional entering
              * candidate, even when it fails the threshold: structural
              * pricing may then only replace it with a strictly more
@@ -4205,13 +4203,13 @@ int d_simplex_solve(
          * could force pricing all blocks. */
         if (!slack_accepted)
         {
-            blasfeo_pack_dvec(m, ws->lambda, 1, &ws->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
+            blasfeo_pack_dvec(m, mem->lambda, 1, &mem->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
             double struct_threshold = -1e-4;
             /* For small problems the whole GEMV is cheap: price all
              * structural variables at once instead of rotating blocks. */
             int n_blocks = full_pricing ? 1 :
                 (nv + SIMPLEX_PRICING_BLOCK_SIZE - 1) / SIMPLEX_PRICING_BLOCK_SIZE;
-            int first_block = full_pricing ? 0 : ws->iter % n_blocks;
+            int first_block = full_pricing ? 0 : mem->iter % n_blocks;
             int blocks_priced = 0;
             for (int b = 0; b < n_blocks; b++)
             {
@@ -4222,7 +4220,7 @@ int d_simplex_solve(
                     (nv - col_offset < SIMPLEX_PRICING_BLOCK_SIZE ?
                      nv - col_offset : SIMPLEX_PRICING_BLOCK_SIZE);
 
-                d_simplex_lambda_times_A(ws, -1.0, col_offset, block_size);
+                d_simplex_lambda_times_A(mem, -1.0, col_offset, block_size);
 
                 double block_best = -tol;
                 double block_measure = 0.0;
@@ -4232,14 +4230,14 @@ int d_simplex_solve(
 
                 for (int k = 0; k < N - m; k++)
                 {
-                    int j = ws->nonbasis_idx[k];
+                    int j = mem->nonbasis_idx[k];
                     if (j < col_offset || j >= col_offset + block_size)
                         continue;
 
-                    double rj = BLASFEO_DVECEL(&ws->rc, j);
+                    double rj = BLASFEO_DVECEL(&mem->rc, j);
 
                     int candidate_sign;
-                    int sign_status = d_simplex_pricing_candidate_sign(ws, j, rj, &candidate_sign);
+                    int sign_status = d_simplex_pricing_candidate_sign(mem, j, rj, &candidate_sign);
                     if (sign_status < 0)
                         return ACADOS_NAN_DETECTED;
                     if (sign_status == 0)
@@ -4248,10 +4246,10 @@ int d_simplex_solve(
                     double score = candidate_sign * rj;
                     if (score > -pricing_zero_tol)
                         continue;
-                    if (ws->opts->print_level > 2)
+                    if (mem->opts->print_level > 2)
                         SIMPLEX_PRINTF("\tPricing structural: j=%d sign=%d rc=%.6e score=%.6e\n",
                                j, candidate_sign, rj, score);
-                    double measure = d_simplex_pricing_measure(ws, j, score);
+                    double measure = d_simplex_pricing_measure(mem, j, score);
                     if (measure > block_measure ||
                         (measure == block_measure && j < block_idx_entering))
                     {
@@ -4277,14 +4275,14 @@ int d_simplex_solve(
             rc_full = blocks_priced == n_blocks;
         }
 
-        if (ws->opts->print_level > 1)
+        if (mem->opts->print_level > 1)
         {
 
             SIMPLEX_PRINTF("\tentering_idx=%d (structural <%d) sign=%d directional_score=%.6e phi=%.6e\n",
                 entering_idx, nv, entering_sign, most_neg_rc, phi);
             }
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_pricing);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_pricing);
 
 #else
         /*
@@ -4296,9 +4294,9 @@ int d_simplex_solve(
 
         SIMPLEX_TIC(stage_timer);
 
-        blasfeo_pack_dvec(m, ws->lambda, 1, &ws->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
+        blasfeo_pack_dvec(m, mem->lambda, 1, &mem->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
         // Structural columns are dense; every auxiliary column is -e_row.
-        d_simplex_lambda_times_A(ws, -1.0, 0, nv);
+        d_simplex_lambda_times_A(mem, -1.0, 0, nv);
         rc_full = 1;
 
         int entering_idx = -1;
@@ -4308,30 +4306,30 @@ int d_simplex_solve(
 
         for (int k = 0; k < N - m; k++)
         {
-            int j = ws->nonbasis_idx[k];
+            int j = mem->nonbasis_idx[k];
 
             if (j < 0 || j >= N)
             {
-                if (ws->opts->print_level > 0)
+                if (mem->opts->print_level > 0)
                     SIMPLEX_PRINTF("d_simplex_solve: invalid nonbasic index %d.\n", j);
                 return ACADOS_NAN_DETECTED;
             }
 
             int candidate_sign;
-            if (ws->status[j] == D_SIMPLEX_AT_LOWER)
+            if (mem->status[j] == D_SIMPLEX_AT_LOWER)
                 candidate_sign = 1;
-            else if (ws->status[j] == D_SIMPLEX_AT_UPPER)
+            else if (mem->status[j] == D_SIMPLEX_AT_UPPER)
                 candidate_sign = -1;
-            else if (ws->status[j] == D_SIMPLEX_FREE_NONBASIC ||
-                     ws->status[j] == D_SIMPLEX_SUPERBASIC)
+            else if (mem->status[j] == D_SIMPLEX_FREE_NONBASIC ||
+                     mem->status[j] == D_SIMPLEX_SUPERBASIC)
                 candidate_sign = 0;
-            else if (ws->status[j] == D_SIMPLEX_FIXED_NONBASIC)
+            else if (mem->status[j] == D_SIMPLEX_FIXED_NONBASIC)
                 continue;
             else
                 return ACADOS_NAN_DETECTED;
 
-            double rj = j < nv ? BLASFEO_DVECEL(&ws->rc, j) :
-                ws->lambda[ws->singleton_row[j]];
+            double rj = j < nv ? BLASFEO_DVECEL(&mem->rc, j) :
+                mem->lambda[mem->singleton_row[j]];
 
             if (candidate_sign == 0)
                 candidate_sign = rj < 0.0 ? 1 : -1;
@@ -4339,7 +4337,7 @@ int d_simplex_solve(
             double score = candidate_sign * rj;
             if (score > -tol)
                 continue;
-            if (ws->opts->print_level > 2)
+            if (mem->opts->print_level > 2)
                 SIMPLEX_PRINTF("\tPricing: j=%d sign=%d rc=%.6e score=%.6e\n",
                        j, candidate_sign, rj, score);
             if (score < most_neg_rc ||
@@ -4352,11 +4350,11 @@ int d_simplex_solve(
             }
         }
 
-        if (ws->opts->print_level > 1)
+        if (mem->opts->print_level > 1)
             SIMPLEX_PRINTF("\tentering_idx=%d sign=%d directional_score=%.6e\n",
                    entering_idx, entering_sign, most_neg_rc);
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_pricing);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_pricing);
 #endif
 
 #if SIMPLEX_FARKAS_DUAL_INTERVAL > 0
@@ -4375,16 +4373,16 @@ int d_simplex_solve(
             double q_sign = -1.0;
             if (!rc_full)
             {
-                d_simplex_compute_dual_product(ws);
+                d_simplex_compute_dual_product(mem);
                 q_sign = 1.0;
             }
-            ++(ws->farkas_dual_screen_count);
-            int dual_found = d_simplex_farkas_screen(ws, q_sign) &&
-                d_simplex_try_farkas_certificate(ws, iter, 1);
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_farkas);
+            ++(mem->farkas_dual_screen_count);
+            int dual_found = d_simplex_farkas_screen(mem, q_sign) &&
+                d_simplex_try_farkas_certificate(mem, iter, 1);
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_farkas);
             if (dual_found)
             {
-                ws->iter = iter;
+                mem->iter = iter;
                 return ACADOS_INFEASIBLE;
             }
         }
@@ -4396,43 +4394,43 @@ int d_simplex_solve(
         if (entering_idx < 0)
         {
             d_simplex_compute_dual_residual(
-                ws, &ws->certificate_dual_residual,
-                &ws->certificate_dual_residual_scale);
+                mem, &mem->certificate_dual_residual,
+                &mem->certificate_dual_residual_scale);
             enum d_simplex_certificate_result certificate_result =
-                d_simplex_run_certificate_check(ws);
+                d_simplex_run_certificate_check(mem);
 
-            if (ws->opts->print_level > 1)
+            if (mem->opts->print_level > 1)
             {
                 SIMPLEX_PRINTF("\tNo entering variable found.\n");
                 SIMPLEX_PRINTF("\tPhase-I objective phi = %.12e\n", phi);
                 if (certificate_result != D_SIMPLEX_CERTIFICATE_VALID)
                     d_simplex_print_certificate_diagnostic(
-                        certificate_result, &ws->certificate_diagnostic);
+                        certificate_result, &mem->certificate_diagnostic);
                 SIMPLEX_PRINTF("\nj=%d lower=%d %.17g upper=%d %.17g\n",
-                    ws->certificate_diagnostic.index,
-                    ws->has_lower[ws->certificate_diagnostic.index], ws->lower[ws->certificate_diagnostic.index],
-                    ws->has_upper[ws->certificate_diagnostic.index], ws->upper[ws->certificate_diagnostic.index]);
+                    mem->certificate_diagnostic.index,
+                    mem->has_lower[mem->certificate_diagnostic.index], mem->lower[mem->certificate_diagnostic.index],
+                    mem->has_upper[mem->certificate_diagnostic.index], mem->upper[mem->certificate_diagnostic.index]);
             }
 
-            if (ws->certificate_valid)
+            if (mem->certificate_valid)
             {
-                ws->iter = iter;
+                mem->iter = iter;
                 return ACADOS_INFEASIBLE;
             }
 
-            if (ws->numerical_retry_count++ < 2)
+            if (mem->numerical_retry_count++ < 2)
             {
-                ws->reduced_rep_valid = 0;
-                ws->reduced_lu_valid = 0;
-                if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+                mem->reduced_rep_valid = 0;
+                mem->reduced_lu_valid = 0;
+                if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
                     return ACADOS_NAN_DETECTED;
-                ++(ws->numerical_refresh_count);
-                ws->rhs_fresh = 1;
+                ++(mem->numerical_refresh_count);
+                mem->rhs_fresh = 1;
                 continue;
             }
             /* Phase-I optimum with phi > 0 but no reliable certificate:
              * neither feasibility nor infeasibility could be established. */
-            ws->iter = iter;
+            mem->iter = iter;
             return ACADOS_QP_FAILURE;
         }
 
@@ -4443,11 +4441,11 @@ int d_simplex_solve(
         */
         SIMPLEX_TIC(stage_timer);
 
-        d_simplex_direction_solve(ws, entering_idx);
+        d_simplex_direction_solve(mem, entering_idx);
         for (int i = 0; i < m; i++)
-            ws->d_dir[i] *= entering_sign;
+            mem->d_dir[i] *= entering_sign;
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_direction_solve);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_direction_solve);
 
         /*
          * STEP 8: Ratio test.
@@ -4456,78 +4454,78 @@ int d_simplex_solve(
 
         struct d_simplex_event event;
         d_simplex_select_event(
-            ws, entering_idx, entering_sign, ws->x_B, ws->d_dir,
+            mem, entering_idx, entering_sign, mem->x_B, mem->d_dir,
             most_neg_rc, &event);
 
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_ratio_test);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_ratio_test);
 
-        if (ws->opts->print_level > 1)
+        if (mem->opts->print_level > 1)
         {
             SIMPLEX_PRINTF("\tevent=%d leaving_pos=%d step=%.6e\n",
                    event.kind, event.leaving_pos, event.step);
         }
 
         if (event.kind == D_SIMPLEX_EVENT_FAILURE ||
-            !d_simplex_validate_event(ws, entering_idx,
-                ws->x_B, ws->d_dir, &event))
+            !d_simplex_validate_event(mem, entering_idx,
+                mem->x_B, mem->d_dir, &event))
         {
-            if (ws->numerical_retry_count++ < 2)
+            if (mem->numerical_retry_count++ < 2)
             {
-                if (d_simplex_rebuild_effective_rhs(ws) != ACADOS_SUCCESS)
+                if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
                     return ACADOS_NAN_DETECTED;
-                ++(ws->numerical_refresh_count);
-                ws->rhs_fresh = 1;
+                ++(mem->numerical_refresh_count);
+                mem->rhs_fresh = 1;
                 continue;
             }
-            ws->iter = iter;
+            mem->iter = iter;
             return ACADOS_NAN_DETECTED;
         }
 
         if (event.kind == D_SIMPLEX_BOUND_FLIP)
         {
             SIMPLEX_TIC(stage_timer);
-            double old_value = ws->nonbasic_value[entering_idx];
+            double old_value = mem->nonbasic_value[entering_idx];
             d_simplex_update_effective_rhs_column(
-                ws, entering_idx, old_value - event.entering_value);
+                mem, entering_idx, old_value - event.entering_value);
             /* the entering variable reached one of its bounds */
-            ws->status[entering_idx] =
-                ws->has_upper[entering_idx] &&
-                event.entering_value == ws->upper[entering_idx] ?
+            mem->status[entering_idx] =
+                mem->has_upper[entering_idx] &&
+                event.entering_value == mem->upper[entering_idx] ?
                     D_SIMPLEX_AT_UPPER : D_SIMPLEX_AT_LOWER;
-            ws->nonbasic_value[entering_idx] = event.entering_value;
+            mem->nonbasic_value[entering_idx] = event.entering_value;
             /* x_B <- x_B - step * d  (d_dir carries the entering sign) */
             for (int i = 0; i < m; ++i)
-                ws->x_B[i] -= event.step * ws->d_dir[i];
-            ++(ws->bound_flip_count);
-            ++(ws->events_since_rhs_refresh);
-            ws->rhs_fresh = 0;
-            ws->numerical_retry_count = 0;
-            SIMPLEX_ADD_TOC(stage_timer, ws->time_bound_flip);
+                mem->x_B[i] -= event.step * mem->d_dir[i];
+            ++(mem->bound_flip_count);
+            ++(mem->events_since_rhs_refresh);
+            mem->rhs_fresh = 0;
+            mem->numerical_retry_count = 0;
+            SIMPLEX_ADD_TOC(stage_timer, mem->time_bound_flip);
             continue;
         }
 
 #if SIMPLEX_DEVEX
         SIMPLEX_TIC(stage_timer);
-        d_simplex_devex_update(ws, entering_idx, event.leaving_pos);
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_devex);
+        d_simplex_devex_update(mem, entering_idx, event.leaving_pos);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_devex);
 #endif
 
         SIMPLEX_TIC(stage_timer);
-        if (d_simplex_commit_exchange(ws, entering_idx, entering_pos, &event, tol_pivot)
+        if (d_simplex_commit_exchange(mem, entering_idx, entering_pos, &event, tol_pivot)
                 != ACADOS_SUCCESS)
             return ACADOS_NAN_DETECTED;
-        SIMPLEX_ADD_TOC(stage_timer, ws->time_basis_update);
+        SIMPLEX_ADD_TOC(stage_timer, mem->time_basis_update);
     }
 
-    int final_status = d_simplex_final_certificate_check(ws);
+    int final_status = d_simplex_final_certificate_check(mem);
     if (final_status != ACADOS_NAN_DETECTED)
-        ws->iter = max_iter;
+        mem->iter = max_iter;
     return final_status;
 }
 
 static void d_simplex_print_report(
     const dense_lp_feasibility_opts *opts, const dense_qp_in *qp_in,
-    const dense_qp_out *qp_out, const struct d_simplex_memory *sws,
+    const dense_qp_out *qp_out, const struct d_simplex_memory *mem,
     int st_lp, double lp_time_setup, double lp_time)
 {
 #ifndef ACADOS_SILENT
@@ -4535,125 +4533,125 @@ static void d_simplex_print_report(
         return;
 
     SIMPLEX_PRINTF("\n\n======== Simplex report ========");
-    SIMPLEX_PRINTF("\nVariables: %d original, %d original QP slacks.", sws->nv, qp_in->dim->ns);
+    SIMPLEX_PRINTF("\nVariables: %d original, %d original QP slacks.", mem->nv, qp_in->dim->ns);
     SIMPLEX_PRINTF("\nPhase-I generic-constraint slacks (boxed): %d; equality residuals: %d.",
-           sws->nineq_slack, sws->neq_residual);
+           mem->nineq_slack, mem->neq_residual);
     SIMPLEX_PRINTF("\nRows: %d actual (%d equality, %d generic).",
-           sws->m, sws->ne, sws->nineq_slack);
-    SIMPLEX_PRINTF("\nOriginal bound sets: %d.", sws->nb);
+           mem->m, mem->ne, mem->nineq_slack);
+    SIMPLEX_PRINTF("\nOriginal bound sets: %d.", mem->nb);
     SIMPLEX_PRINTF("\nSetup time feas. LP: %f [sec]", lp_time_setup);
     SIMPLEX_PRINTF("\nSolve time feas. LP: %f [sec]", lp_time);
     SIMPLEX_PRINTF("\nTotal time feas. LP (setup + solve, reported as simplex_time): %f [sec]",
            lp_time_setup + lp_time);
 #if SIMPLEX_PROFILING
     SIMPLEX_PRINTF("\n  Effective-RHS rebuild: %f [sec] (%d rebuilds)",
-           sws->time_rhs_rebuild, sws->rhs_rebuild_count);
+           mem->time_rhs_rebuild, mem->rhs_rebuild_count);
     SIMPLEX_PRINTF("\n  Effective-RHS updates: %f [sec] (%d column updates)",
-           sws->time_rhs_update, sws->rhs_update_count);
+           mem->time_rhs_update, mem->rhs_update_count);
     SIMPLEX_PRINTF("\n  Bound flips: %f [sec] (%d flips)",
-           sws->time_bound_flip, sws->bound_flip_count);
-    SIMPLEX_PRINTF("\n  Numerical refreshes: %d", sws->numerical_refresh_count);
-    SIMPLEX_PRINTF("\n  Basis factorization: %f [sec]", sws->time_factorization);
-    SIMPLEX_PRINTF("\n  Basic-variable solve: %f [sec] (%d solves)", sws->time_basic_solve,
-           sws->xB_solve_count);
-    SIMPLEX_PRINTF("\n  Phase-I objective: %f [sec]", sws->time_phase1_objective);
-    SIMPLEX_PRINTF("\n  Dual-variable solve: %f [sec]", sws->time_dual_solve);
-    SIMPLEX_PRINTF("\n  Pricing: %f [sec]", sws->time_pricing);
-    SIMPLEX_PRINTF("\n  Direction solve: %f [sec]", sws->time_direction_solve);
-    SIMPLEX_PRINTF("\n  Ratio test: %f [sec]", sws->time_ratio_test);
-    SIMPLEX_PRINTF("\n  Basis update: %f [sec]", sws->time_basis_update);
+           mem->time_bound_flip, mem->bound_flip_count);
+    SIMPLEX_PRINTF("\n  Numerical refreshes: %d", mem->numerical_refresh_count);
+    SIMPLEX_PRINTF("\n  Basis factorization: %f [sec]", mem->time_factorization);
+    SIMPLEX_PRINTF("\n  Basic-variable solve: %f [sec] (%d solves)", mem->time_basic_solve,
+           mem->xB_solve_count);
+    SIMPLEX_PRINTF("\n  Phase-I objective: %f [sec]", mem->time_phase1_objective);
+    SIMPLEX_PRINTF("\n  Dual-variable solve: %f [sec]", mem->time_dual_solve);
+    SIMPLEX_PRINTF("\n  Pricing: %f [sec]", mem->time_pricing);
+    SIMPLEX_PRINTF("\n  Direction solve: %f [sec]", mem->time_direction_solve);
+    SIMPLEX_PRINTF("\n  Ratio test: %f [sec]", mem->time_ratio_test);
+    SIMPLEX_PRINTF("\n  Basis update: %f [sec]", mem->time_basis_update);
     SIMPLEX_PRINTF("\n  Reduced dimension k (avg/min/max): %.2f / %d / %d",
-           sws->reduced_k_samples > 0 ? sws->reduced_k_sum / sws->reduced_k_samples : 0.0,
-           sws->reduced_k_samples > 0 ? sws->reduced_k_min : 0,
-           sws->reduced_k_max);
-    SIMPLEX_PRINTF("\n  Pivot count, singleton enters / singleton leaves: %d", sws->pivot_counts[0]);
-    SIMPLEX_PRINTF("\n  Pivot count, structural enters / singleton leaves: %d", sws->pivot_counts[1]);
-    SIMPLEX_PRINTF("\n  Pivot count, singleton enters / structural leaves: %d", sws->pivot_counts[2]);
-    SIMPLEX_PRINTF("\n  Pivot count, structural enters / structural leaves: %d", sws->pivot_counts[3]);
-    SIMPLEX_PRINTF("\n  Reduced map construction: %f [sec]", sws->time_reduced_maps);
-    SIMPLEX_PRINTF("\n  Reduced H construction: %f [sec]", sws->time_reduced_H_build);
-    SIMPLEX_PRINTF("\n  Reduced G construction: %f [sec]", sws->time_reduced_G_build);
-    SIMPLEX_PRINTF("\n  Reduced factorization only: %f [sec]", sws->time_reduced_factorization_only);
-    SIMPLEX_PRINTF("\n  Reduced incremental update: %f [sec]", sws->time_reduced_incremental_update);
+           mem->reduced_k_samples > 0 ? mem->reduced_k_sum / mem->reduced_k_samples : 0.0,
+           mem->reduced_k_samples > 0 ? mem->reduced_k_min : 0,
+           mem->reduced_k_max);
+    SIMPLEX_PRINTF("\n  Pivot count, singleton enters / singleton leaves: %d", mem->pivot_counts[0]);
+    SIMPLEX_PRINTF("\n  Pivot count, structural enters / singleton leaves: %d", mem->pivot_counts[1]);
+    SIMPLEX_PRINTF("\n  Pivot count, singleton enters / structural leaves: %d", mem->pivot_counts[2]);
+    SIMPLEX_PRINTF("\n  Pivot count, structural enters / structural leaves: %d", mem->pivot_counts[3]);
+    SIMPLEX_PRINTF("\n  Reduced map construction: %f [sec]", mem->time_reduced_maps);
+    SIMPLEX_PRINTF("\n  Reduced H construction: %f [sec]", mem->time_reduced_H_build);
+    SIMPLEX_PRINTF("\n  Reduced G construction: %f [sec]", mem->time_reduced_G_build);
+    SIMPLEX_PRINTF("\n  Reduced factorization only: %f [sec]", mem->time_reduced_factorization_only);
+    SIMPLEX_PRINTF("\n  Reduced incremental update: %f [sec]", mem->time_reduced_incremental_update);
     SIMPLEX_PRINTF("\n  Reduced LU: %d refactorizations, %d updates, %d failed updates",
-           sws->reduced_refactor_count, sws->lu_update_count, sws->lu_update_fail_count);
+           mem->reduced_refactor_count, mem->lu_update_count, mem->lu_update_fail_count);
     SIMPLEX_PRINTF("\n  Reduced H/G scalar reads: %d / %d",
-         sws->reduced_H_scalar_reads, sws->reduced_G_scalar_reads);
-    SIMPLEX_PRINTF("\n  Reduced triangular solves: %f [sec]", sws->time_reduced_triangular_solves);
-    SIMPLEX_PRINTF("\n  Reduced GEMV/recovery: %f [sec]", sws->time_reduced_gemv_recovery);
+         mem->reduced_H_scalar_reads, mem->reduced_G_scalar_reads);
+    SIMPLEX_PRINTF("\n  Reduced triangular solves: %f [sec]", mem->time_reduced_triangular_solves);
+    SIMPLEX_PRINTF("\n  Reduced GEMV/recovery: %f [sec]", mem->time_reduced_gemv_recovery);
     SIMPLEX_PRINTF("\n  Dual simplex: %f [sec] (%d pivots, %d bound flips, budget %d steps, fallback: %s)",
-           sws->time_dual_simplex, sws->dual_iter_count, sws->dual_flip_count,
-           sws->dual_budget, d_simplex_dual_fallback_name(sws->dual_fallback_reason));
-    SIMPLEX_PRINTF("\n  Devex weight updates: %f [sec] (%d resets)", sws->time_devex, sws->devex_resets);
+           mem->time_dual_simplex, mem->dual_iter_count, mem->dual_flip_count,
+           mem->dual_budget, d_simplex_dual_fallback_name(mem->dual_fallback_reason));
+    SIMPLEX_PRINTF("\n  Devex weight updates: %f [sec] (%d resets)", mem->time_devex, mem->devex_resets);
     SIMPLEX_PRINTF("\n  Early Farkas screens: %f [sec] (%d dual, %d single-row)",
-           sws->time_farkas, sws->farkas_dual_screen_count,
-           sws->farkas_row_screen_count);
-    SIMPLEX_PRINTF("\n  Recovery and validation: %f [sec]", sws->time_recovery_validation);
-    double profiled_time = sws->time_factorization + sws->time_basic_solve +
-        sws->time_phase1_objective + sws->time_dual_solve + sws->time_pricing +
-        sws->time_direction_solve + sws->time_ratio_test +
-        sws->time_basis_update + sws->time_bound_flip +
-        sws->time_rhs_rebuild + sws->time_recovery_validation +
-        sws->time_farkas + sws->time_dual_simplex + sws->time_devex;
+           mem->time_farkas, mem->farkas_dual_screen_count,
+           mem->farkas_row_screen_count);
+    SIMPLEX_PRINTF("\n  Recovery and validation: %f [sec]", mem->time_recovery_validation);
+    double profiled_time = mem->time_factorization + mem->time_basic_solve +
+        mem->time_phase1_objective + mem->time_dual_solve + mem->time_pricing +
+        mem->time_direction_solve + mem->time_ratio_test +
+        mem->time_basis_update + mem->time_bound_flip +
+        mem->time_rhs_rebuild + mem->time_recovery_validation +
+        mem->time_farkas + mem->time_dual_simplex + mem->time_devex;
     SIMPLEX_PRINTF("\n  Other simplex work: %f [sec]", fmax(0.0, lp_time - profiled_time));
 #endif
     SIMPLEX_PRINTF("\nSimplex status: %d", st_lp);
-    SIMPLEX_PRINTF("\nSimplex iter: %d", sws->iter);
+    SIMPLEX_PRINTF("\nSimplex iter: %d", mem->iter);
     SIMPLEX_PRINTF("\nCertificate tolerance: %.3e (relative)", SIMPLEX_CERTIFICATE_TOL);
-    SIMPLEX_PRINTF("\nDual residual infinity norm: %.12e", sws->certificate_dual_residual);
-    SIMPLEX_PRINTF("\nDual residual scale: %.12e", sws->certificate_dual_residual_scale);
+    SIMPLEX_PRINTF("\nDual residual infinity norm: %.12e", mem->certificate_dual_residual);
+    SIMPLEX_PRINTF("\nDual residual scale: %.12e", mem->certificate_dual_residual_scale);
     SIMPLEX_PRINTF("\nRelative dual residual: %.12e",
-           sws->certificate_dual_residual_scale > 0.0 ?
-               sws->certificate_dual_residual /
-                   sws->certificate_dual_residual_scale :
-               sws->certificate_dual_residual);
+           mem->certificate_dual_residual_scale > 0.0 ?
+               mem->certificate_dual_residual /
+                   mem->certificate_dual_residual_scale :
+               mem->certificate_dual_residual);
     const char *certificate_status =
-        sws->certificate_result == D_SIMPLEX_CERTIFICATE_VALID ?
+        mem->certificate_result == D_SIMPLEX_CERTIFICATE_VALID ?
             "valid" :
-        sws->certificate_result == D_SIMPLEX_CERTIFICATE_NUMERICALLY_UNCERTAIN ?
+        mem->certificate_result == D_SIMPLEX_CERTIFICATE_NUMERICALLY_UNCERTAIN ?
             "numerically uncertain" : "not found";
     SIMPLEX_PRINTF("\nInfeasibility certificate: %s", certificate_status);
-    if (sws->certificate_valid)
+    if (mem->certificate_valid)
         SIMPLEX_PRINTF(" (found by %s)",
-               sws->farkas_detection == 1 ? "early Phase-I dual screen" :
-               sws->farkas_detection == 2 ? "early single-row test" :
-               sws->farkas_detection == 3 ? "dual simplex (unbounded dual ray)" :
+               mem->farkas_detection == 1 ? "early Phase-I dual screen" :
+               mem->farkas_detection == 2 ? "early single-row test" :
+               mem->farkas_detection == 3 ? "dual simplex (unbounded dual ray)" :
                "terminal Phase-I check");
-    if (sws->certificate_valid || opts->print_level > 1)
+    if (mem->certificate_valid || opts->print_level > 1)
     {
-        SIMPLEX_PRINTF("\nCertificate margin: %.12e", sws->certificate_margin);
-        SIMPLEX_PRINTF("\nCertificate scale: %.12e", sws->certificate_scale);
-        SIMPLEX_PRINTF("\nCertificate checks: %d", sws->certificate_check_count);
+        SIMPLEX_PRINTF("\nCertificate margin: %.12e", mem->certificate_margin);
+        SIMPLEX_PRINTF("\nCertificate scale: %.12e", mem->certificate_scale);
+        SIMPLEX_PRINTF("\nCertificate checks: %d", mem->certificate_check_count);
         SIMPLEX_PRINTF("\nCertificate failure reason: %s",
                d_simplex_certificate_failure_name(
-                   sws->certificate_diagnostic.failure));
-        if (sws->certificate_diagnostic.index >= 0)
+                   mem->certificate_diagnostic.failure));
+        if (mem->certificate_diagnostic.index >= 0)
         {
             SIMPLEX_PRINTF("\nCertificate diagnostic %s: %d",
-                   sws->certificate_diagnostic.index_is_variable ?
+                   mem->certificate_diagnostic.index_is_variable ?
                        "variable" : "row",
-                   sws->certificate_diagnostic.index);
-            if (sws->certificate_diagnostic.index_is_variable)
+                   mem->certificate_diagnostic.index);
+            if (mem->certificate_diagnostic.index_is_variable)
                 SIMPLEX_PRINTF("\nCertificate q: %.17e"
                        "\nCertificate q cancellation scale: %.17e"
                        "\nCertificate q sign tolerance: %.17e",
-                       sws->certificate_diagnostic.value,
-                       sws->certificate_diagnostic.scale,
-                       sws->certificate_diagnostic.threshold);
+                       mem->certificate_diagnostic.value,
+                       mem->certificate_diagnostic.scale,
+                       mem->certificate_diagnostic.threshold);
         }
-        else if (sws->certificate_diagnostic.failure !=
+        else if (mem->certificate_diagnostic.failure !=
                  D_SIMPLEX_CERTIFICATE_FAILURE_NONE)
         {
             SIMPLEX_PRINTF("\nCertificate diagnostic value: %.17e"
                    "\nCertificate diagnostic scale: %.17e"
                    "\nCertificate diagnostic threshold: %.17e",
-                   sws->certificate_diagnostic.value,
-                   sws->certificate_diagnostic.scale,
-                   sws->certificate_diagnostic.threshold);
+                   mem->certificate_diagnostic.value,
+                   mem->certificate_diagnostic.scale,
+                   mem->certificate_diagnostic.threshold);
         }
     }
     SIMPLEX_PRINTF("\nBound flips: %d; zero-step pivots: %d.",
-           sws->bound_flip_count, sws->zero_step_count);
+           mem->bound_flip_count, mem->zero_step_count);
     SIMPLEX_PRINTF("\nLP primal solution: \n");
     blasfeo_print_tran_dvec(qp_in->dim->nv + 2 * qp_in->dim->ns, qp_out->v, 0);
     SIMPLEX_PRINTF("===============================\n");
@@ -4672,15 +4670,15 @@ int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, v
     acados_timer tot_timer, lp_timer;
     acados_tic(&tot_timer);
 
-    struct d_simplex_memory *sws = mem->simplex;
+    struct d_simplex_memory *simplex_mem = mem->simplex;
     int nv = qp_in->dim->nv;
     int ns = qp_in->dim->ns;
     blasfeo_dvecse(nv + 2 * ns, 0.0, qp_out->v, 0);
 
-    sws->opts = opts;
+    simplex_mem->opts = opts;
 
     acados_tic(&lp_timer);
-    int st_setup = d_simplex_update_from_qp((struct d_dense_qp *) qp_in, sws);
+    int st_setup = d_simplex_update_from_qp((struct d_dense_qp *) qp_in, simplex_mem);
     double lp_time_setup = acados_toc(&lp_timer);
     mem->time_lp_setup = lp_time_setup;
 
@@ -4702,10 +4700,10 @@ int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, v
     }
 
     acados_tic(&lp_timer);
-    int st_lp = d_simplex_solve((struct d_dense_qp *) qp_in, (struct d_dense_qp_sol *) qp_out, sws);
+    int st_lp = d_simplex_solve((struct d_dense_qp *) qp_in, (struct d_dense_qp_sol *) qp_out, simplex_mem);
     double lp_time = acados_toc(&lp_timer);
 
-    d_simplex_print_report(opts, qp_in, qp_out, sws, st_lp, lp_time_setup, lp_time);
+    d_simplex_print_report(opts, qp_in, qp_out, simplex_mem, st_lp, lp_time_setup, lp_time);
 
     // ------------------------------------------------------------
     // 3) fill bookkeeping
@@ -4713,7 +4711,7 @@ int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, v
     /* the setup (building the Phase-I LP from the dense QP) is part of the
      * method, so it is included in the reported LP time */
     mem->time_lp_solver_call = lp_time_setup + lp_time;
-    mem->iter = sws->iter;
+    mem->iter = simplex_mem->iter;
     mem->status = st_lp;
     if (info)
     {
