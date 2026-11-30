@@ -6,7 +6,6 @@
  * Licensed under the 2-Clause BSD License.
  */
 
-// TODO (andrea): add tests for this code!
 
 #include <stdlib.h>
 #include <stdio.h>
