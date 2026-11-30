@@ -1715,10 +1715,10 @@ static int d_simplex_refresh_reduced_basis_positions(
         if (singleton_row >= 0)
         {
             if (mem->row_to_singleton[singleton_row] < 0)
-                return ACADOS_QP_FAILURE;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             int singleton_pos = mem->row_to_singleton[singleton_row];
             if (singleton_pos >= mem->nsingleton || mem->singleton_basis_pos[singleton_pos] >= 0)
-                return ACADOS_QP_FAILURE;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             mem->singleton_basis_pos[singleton_pos] = pos;
         }
         else
@@ -1726,7 +1726,7 @@ static int d_simplex_refresh_reduced_basis_positions(
             int reduced_pos = mem->var_to_reduced[var];
             if (reduced_pos < 0 || reduced_pos >= mem->nreduced ||
                 mem->reduced_basis_pos[reduced_pos] >= 0)
-                return ACADOS_QP_FAILURE;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             mem->reduced_basis_pos[reduced_pos] = pos;
             mem->basis_pos_to_reduced[pos] = reduced_pos;
         }
@@ -1735,12 +1735,12 @@ static int d_simplex_refresh_reduced_basis_positions(
     for (int p = 0; p < mem->nsingleton; ++p)
     {
         if (mem->singleton_basis_pos[p] < 0)
-            return ACADOS_QP_FAILURE;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     }
     for (int j = 0; j < mem->nreduced; ++j)
     {
         if (mem->reduced_basis_pos[j] < 0)
-            return ACADOS_QP_FAILURE;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     }
 
     return ACADOS_SUCCESS;
@@ -1836,7 +1836,7 @@ static int d_simplex_refactor_reduced_H(struct d_simplex_memory *mem, double tol
             int pivot = mem->ipiv[i];
             /* negated test: also rejects a NaN pivot */
             if (!(fabs(BLASFEO_DMATEL(&mem->LU_mat, i, i)) > tol_pivot))
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             int tmp = mem->row_perm[i];
             mem->row_perm[i] = mem->row_perm[pivot];
             mem->row_perm[pivot] = tmp;
@@ -1911,7 +1911,7 @@ static int d_simplex_fm_restore(
             /* Fletcher-Matthews case 1: eliminate without interchange.
              * fabs(u1ii) > fabs(delta) holds, so u1ii is not NaN here. */
             if (fabs(u1ii) <= tol_pivot)
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             double r = u2ii / u1ii;
 
             if (tail > 0)
@@ -1933,7 +1933,7 @@ static int d_simplex_fm_restore(
         {
             /* Fletcher-Matthews case 2: interchange rows ii and ii+1. */
             if (!(fabs(delta) > tol_pivot))
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             double alpha = u1ii / delta;
 
             if (ii > 0)
@@ -2014,11 +2014,11 @@ static int d_simplex_lu_delete_append_update(
     double tol_pivot)
 {
     if (m <= 0 || q < 0 || q >= m)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     d_simplex_lu_delete_column(m, m, q, U);
     if (d_simplex_fm_restore(m, m, q, L, U, perm, tmp1, tmp2, tol_pivot) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     /* last column of U: L^{-1} * perm * a_enter */
     blasfeo_dvecex_sp(m, 1.0, perm, a_enter, 0, work, 0);
@@ -2026,7 +2026,8 @@ static int d_simplex_lu_delete_append_update(
     blasfeo_dcolin(m, work, 0, U, 0, m - 1);
     U->use_dA = 0;
 
-    return d_simplex_lu_diag_ok(m, U, tol_pivot) ? ACADOS_SUCCESS : ACADOS_NAN_DETECTED;
+    return d_simplex_lu_diag_ok(m, U, tol_pivot) ?
+        ACADOS_SUCCESS : ACADOS_INFEASIBILITY_DETECTION_FAILED;
 }
 
 /* TODO (andrea) implement a mirrored Fletcher-Matthews loop that works directly on
@@ -2112,7 +2113,7 @@ static int d_simplex_extend_reduced_lu(
     double tol_pivot)
 {
     if (old_k < 0 || old_k >= mem->nreduced)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     struct blasfeo_dmat *L = &mem->L_red;
     struct blasfeo_dmat *U = &mem->U_red;
@@ -2140,7 +2141,7 @@ static int d_simplex_extend_reduced_lu(
         BLASFEO_DMATEL(L, i, old_k) = 0.0;
     }
     if (!(fabs(schur) > tol_pivot))
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     BLASFEO_DMATEL(U, old_k, old_k) = schur;
     BLASFEO_DMATEL(L, old_k, old_k) = 1.0;
@@ -2201,14 +2202,14 @@ static int d_simplex_build_reduced_factorization(struct d_simplex_memory *mem, d
         }
     }
     if (nr != k || ns + k != m)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     mem->nsingleton = ns;
     mem->nreduced = k;
     SIMPLEX_ADD_TOC(timer, mem->time_reduced_maps);
 
     if (d_simplex_refresh_reduced_basis_positions(mem, tol_pivot) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     SIMPLEX_TIC(timer);
     for (int p = 0; p < ns; ++p)
@@ -2246,7 +2247,7 @@ static int d_simplex_lu_replace_row(struct d_simplex_memory *mem, int p, int q, 
         if (mem->row_perm[i] == p)
             c0 = i;
     if (c0 < 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     d_simplex_lu_to_transposed(k, k, &mem->L_red, &mem->U_red, &mem->B_mat, &mem->LU_mat, &mem->tmp_m_1);
     for (int j = 0; j < k; ++j)
@@ -2256,7 +2257,7 @@ static int d_simplex_lu_replace_row(struct d_simplex_memory *mem, int p, int q, 
     }
     if (d_simplex_lu_delete_append_update(k, c0, &mem->B_mat, &mem->LU_mat, perm_h, &mem->rc,
             &mem->lu_work, &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     d_simplex_lu_from_transposed(k, &mem->B_mat, &mem->LU_mat, &mem->L_red, &mem->U_red);
 
     /* rows of T in the new order: row p moves to the end */
@@ -2271,7 +2272,8 @@ static int d_simplex_lu_replace_row(struct d_simplex_memory *mem, int p, int q, 
         mem->reduced_rows[j] = new_rows[j];
         mem->row_to_reduced[new_rows[j]] = j;
     }
-    return d_simplex_lu_diag_ok(k, &mem->U_red, tol_pivot) ? ACADOS_SUCCESS : ACADOS_NAN_DETECTED;
+    return d_simplex_lu_diag_ok(k, &mem->U_red, tol_pivot) ?
+        ACADOS_SUCCESS : ACADOS_INFEASIBILITY_DETECTION_FAILED;
 }
 
 /*
@@ -2297,9 +2299,9 @@ static int d_simplex_lu_delete_row_column(struct d_simplex_memory *mem, int p, i
     d_simplex_lu_delete_column(k, k, q, &mem->U_red);
     if (d_simplex_fm_restore(k, k - 1, q, &mem->L_red, &mem->U_red, mem->row_perm,
             &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     if (!d_simplex_lu_diag_ok(k - 1, &mem->U_red, tol_pivot))
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     /* 2) delete row p: column c0 of the transposed factors */
     int c0 = -1;
@@ -2307,16 +2309,16 @@ static int d_simplex_lu_delete_row_column(struct d_simplex_memory *mem, int p, i
         if (mem->row_perm[i] == p)
             c0 = i;
     if (c0 < 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     d_simplex_lu_to_transposed(k - 1, k, &mem->L_red, &mem->U_red, &mem->B_mat, &mem->LU_mat, &mem->tmp_m_1);
     d_simplex_lu_delete_column(k - 1, k, c0, &mem->LU_mat);
     for (int j = 0; j < k - 1; ++j)
         perm_h[j] = j;
     if (d_simplex_fm_restore(k - 1, k - 1, c0, &mem->B_mat, &mem->LU_mat, perm_h,
             &mem->tmp_m_1, &mem->tmp_m_2, tol_pivot) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     if (!d_simplex_lu_diag_ok(k - 1, &mem->LU_mat, tol_pivot))
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     d_simplex_lu_from_transposed(k - 1, &mem->B_mat, &mem->LU_mat, &mem->L_red, &mem->U_red);
 
     for (int i = c0; i < k - 1; ++i)
@@ -2330,7 +2332,8 @@ static int d_simplex_lu_delete_row_column(struct d_simplex_memory *mem, int p, i
     return ACADOS_SUCCESS;
 }
 
-/* Type 0: singleton enters / singleton leaves (column of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
+/* Type 0: singleton enters / singleton leaves (column of T replaced). Returns
+ * ACADOS_INFEASIBILITY_DETECTION_FAILED if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type0(
     struct d_simplex_memory *mem,
@@ -2341,14 +2344,14 @@ static int d_simplex_reduced_update_type0(
     int *lu_status_out)
 {
     int k = mem->nreduced;
-    int lu_status = ACADOS_QP_FAILURE;
+    int lu_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int entering_row = mem->singleton_row[entering_idx];
     int leaving_row = mem->singleton_row[leaving_idx];
     if (entering_row < 0 || leaving_row < 0 ||
         mem->row_to_reduced[entering_row] < 0 ||
         mem->row_to_singleton[leaving_row] < 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int reduced_row_pos = mem->row_to_reduced[entering_row];
     int singleton_pos = mem->row_to_singleton[leaving_row];
@@ -2384,7 +2387,8 @@ static int d_simplex_reduced_update_type0(
     return ACADOS_SUCCESS;
 }
 
-/* Type 1: structural enters / singleton leaves (k grows by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
+/* Type 1: structural enters / singleton leaves (k grows by one). Returns
+ * ACADOS_INFEASIBILITY_DETECTION_FAILED if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type1(
     struct d_simplex_memory *mem,
@@ -2396,13 +2400,13 @@ static int d_simplex_reduced_update_type1(
 {
     int k = mem->nreduced;
     int ns = mem->nsingleton;
-    int lu_status = ACADOS_QP_FAILURE;
+    int lu_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int leaving_row = mem->singleton_row[leaving_idx];
     int singleton_pos = leaving_row >= 0 ? mem->row_to_singleton[leaving_row] : -1;
     if (entering_idx >= mem->nv || leaving_row < 0 || singleton_pos < 0 ||
         k >= mem->nv || mem->var_to_reduced[entering_idx] >= 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int last_singleton = ns - 1;
     if (singleton_pos != last_singleton)
@@ -2438,7 +2442,8 @@ static int d_simplex_reduced_update_type1(
     return ACADOS_SUCCESS;
 }
 
-/* Type 2: singleton enters / structural leaves (k shrinks by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
+/* Type 2: singleton enters / structural leaves (k shrinks by one). Returns
+ * ACADOS_INFEASIBILITY_DETECTION_FAILED if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type2(
     struct d_simplex_memory *mem,
@@ -2450,14 +2455,14 @@ static int d_simplex_reduced_update_type2(
 {
     int k = mem->nreduced;
     int ns = mem->nsingleton;
-    int lu_status = ACADOS_QP_FAILURE;
+    int lu_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     /* the auxiliary of reduced row e enters, the structural at reduced
      * position p leaves: T loses row p and column row_to_reduced[e] */
     int e = mem->singleton_row[entering_idx];
     int p = mem->var_to_reduced[leaving_idx];
     if (e < 0 || p < 0 || mem->row_to_reduced[e] < 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     int q = mem->row_to_reduced[e];
     int *col_order = mem->lambda_nz; /* scratch (lambda pattern is recomputed) */
     mem->lambda_nnz = -1;
@@ -2511,7 +2516,8 @@ static int d_simplex_reduced_update_type2(
     return ACADOS_SUCCESS;
 }
 
-/* Type 3: structural enters / structural leaves (row of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
+/* Type 3: structural enters / structural leaves (row of T replaced). Returns
+ * ACADOS_INFEASIBILITY_DETECTION_FAILED if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type3(
     struct d_simplex_memory *mem,
@@ -2522,12 +2528,12 @@ static int d_simplex_reduced_update_type3(
     int *lu_status_out)
 {
     int ns = mem->nsingleton;
-    int lu_status = ACADOS_QP_FAILURE;
+    int lu_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int reduced_col_pos = mem->var_to_reduced[leaving_idx];
     if (entering_idx >= mem->nv || reduced_col_pos < 0 ||
         mem->var_to_reduced[entering_idx] >= 0)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     for (int p = 0; p < ns; ++p)
     {
@@ -2572,7 +2578,7 @@ static int d_simplex_update_reduced_representation(
     double tol_pivot)
 {
     int lu_was_valid = mem->reduced_lu_valid;
-    int lu_status = ACADOS_QP_FAILURE;
+    int lu_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
     SIMPLEX_TIMER(timer);
     SIMPLEX_TIC(timer);
     mem->reduced_lu_valid = 0;
@@ -2597,7 +2603,7 @@ static int d_simplex_update_reduced_representation(
                 mem, entering_idx, leaving_idx, lu_was_valid, tol_pivot, &lu_status);
             break;
         default:
-            return ACADOS_QP_FAILURE;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
     }
     if (status != ACADOS_SUCCESS)
         return status;
@@ -3178,13 +3184,13 @@ static int d_simplex_commit_exchange(struct d_simplex_memory *mem, int entering_
     int leaving_pos = event->leaving_pos;
     int leaving_side = event->leaving_side;
     if (entering_pos < 0 || leaving_pos < 0 || leaving_pos >= m)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int leaving_idx = mem->basis_idx[leaving_pos];
     double leaving_bound = leaving_side == 0 ?
         mem->lower[leaving_idx] : mem->upper[leaving_idx];
     if (!(fabs(mem->d_dir[leaving_pos]) > tol_pivot))
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int entering_is_structural = entering_idx < mem->nv;
     int leaving_is_structural = mem->singleton_row[leaving_idx] < 0;
@@ -3222,7 +3228,7 @@ static int d_simplex_commit_exchange(struct d_simplex_memory *mem, int entering_
     mem->rhs_fresh = 0;
     mem->numerical_retry_count = 0;
 
-    int update_status = ACADOS_NAN_DETECTED;
+    int update_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
     if (mem->reduced_rep_valid)
         update_status = d_simplex_update_reduced_representation(
             mem, pivot_type, entering_idx, leaving_idx, tol_pivot);
@@ -3287,7 +3293,7 @@ enum d_simplex_dual_result
     D_SIMPLEX_DUAL_PIVOTED,
     D_SIMPLEX_DUAL_INFEASIBLE,
     D_SIMPLEX_DUAL_FALLBACK,
-    D_SIMPLEX_DUAL_NAN
+    D_SIMPLEX_DUAL_FAILURE
 };
 
 #ifndef ACADOS_SILENT
@@ -3515,7 +3521,7 @@ static int d_simplex_dual_iteration(struct d_simplex_memory *mem, int iter, int 
 
     if (d_simplex_commit_exchange(mem, entering_idx, entering_pos, &event, tol_pivot)
             != ACADOS_SUCCESS)
-        return D_SIMPLEX_DUAL_NAN;
+        return D_SIMPLEX_DUAL_FAILURE;
     mem->dual_iter_count++;
     return D_SIMPLEX_DUAL_PIVOTED;
 }
@@ -3589,7 +3595,7 @@ static void d_simplex_devex_update(struct d_simplex_memory *mem, int q, int r)
  * Run a final certificate check before reporting max-iter: the throttled
  * periodic checks may have missed a valid certificate. Returns
  * ACADOS_INFEASIBLE if a valid certificate is found, ACADOS_MAXITER if not and
- * ACADOS_NAN_DETECTED if the basis is inconsistent.
+ * ACADOS_INFEASIBILITY_DETECTION_FAILED if the basis is inconsistent.
  */
 static int d_simplex_final_certificate_check(struct d_simplex_memory *mem)
 {
@@ -3600,7 +3606,7 @@ static int d_simplex_final_certificate_check(struct d_simplex_memory *mem)
     {
         int basis_var = mem->basis_idx[i];
         if (basis_var < 0 || basis_var >= N)
-            return ACADOS_NAN_DETECTED;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         if (d_simplex_phase1_cost(mem, basis_var, mem->x_B[i]) != 0.0)
             infeasible_point = 1;
     }
@@ -3699,7 +3705,7 @@ int d_simplex_solve(
     struct d_simplex_memory *mem)
 {
     if (!mem || !mem->initialized)
-        return ACADOS_QP_FAILURE;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     int m  = mem->m;
     int N  = mem->N;
@@ -3724,7 +3730,7 @@ int d_simplex_solve(
         if (!solution_valid)
         {
             SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
-            return ACADOS_NAN_DETECTED;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         }
 
         blasfeo_pack_dvec(nv, mem->w, 1, qp_sol->v, 0);
@@ -3763,7 +3769,7 @@ int d_simplex_solve(
         SIMPLEX_PRINTF("======================================================\n");
 
     if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-        return ACADOS_NAN_DETECTED;
+        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
     mem->dual_mode = SIMPLEX_DUAL_DETECTION;
 #if SIMPLEX_DEVEX
@@ -3791,7 +3797,7 @@ int d_simplex_solve(
         if (mem->events_since_rhs_refresh >= SIMPLEX_RHS_REFRESH_INTERVAL)
         {
             if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             ++(mem->numerical_refresh_count);
             mem->events_since_rhs_refresh = 0;
             mem->rhs_fresh = 1;
@@ -3810,7 +3816,7 @@ int d_simplex_solve(
         SIMPLEX_TIC(stage_timer);
 
         mem->reduced_active = 0;
-        int reduced_status = ACADOS_QP_FAILURE;
+        int reduced_status = ACADOS_INFEASIBILITY_DETECTION_FAILED;
         if (mem->reduced_rep_valid)
         {
             reduced_status = d_simplex_refresh_reduced_basis_positions(mem, tol_pivot);
@@ -3840,7 +3846,7 @@ int d_simplex_solve(
                 {
                     SIMPLEX_PRINTF("d_simplex_solve: basis index %d out of bounds.\n",
                         bj);
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                 }
                 d_simplex_column_extract(mem, bj, &mem->tmp_m_1);
                 blasfeo_dcolin(m, &mem->tmp_m_1, 0, &mem->B_mat, 0, j);
@@ -3861,7 +3867,7 @@ int d_simplex_solve(
                 if (pivot < 0 || pivot >= m)
                 {
                     SIMPLEX_PRINTF("d_simplex_solve: invalid LU pivot ipiv[%d]=%d.\n", i, pivot);
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                 }
 
                 int tmp = mem->row_perm[i];
@@ -3871,7 +3877,7 @@ int d_simplex_solve(
             for (int i = 0; i < m; ++i)
             {
                 if (!(fabs(BLASFEO_DMATEL(&mem->LU_mat, i, i)) > tol_pivot))
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             }
         }
 
@@ -3937,7 +3943,7 @@ int d_simplex_solve(
             if (!mem->rhs_fresh)
             {
                 if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                 ++(mem->numerical_refresh_count);
                 mem->rhs_fresh = 1;
                 continue;
@@ -3956,7 +3962,7 @@ int d_simplex_solve(
             {
                 mem->iter = iter;
                 SIMPLEX_ADD_TOC(stage_timer, mem->time_recovery_validation);
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             }
             blasfeo_pack_dvec(nv, mem->w, 1, qp_sol->v, 0);
             d_simplex_recover_soft_slacks(qp, qp_sol, mem);
@@ -3995,8 +4001,8 @@ int d_simplex_solve(
                 mem->iter = iter;
                 return ACADOS_INFEASIBLE;
             }
-            if (dual_result == D_SIMPLEX_DUAL_NAN)
-                return ACADOS_NAN_DETECTED;
+            if (dual_result == D_SIMPLEX_DUAL_FAILURE)
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             if (dual_result == D_SIMPLEX_DUAL_PIVOTED)
                 continue;
             /* fall back to primal Phase I from the current basis */
@@ -4008,7 +4014,7 @@ int d_simplex_solve(
                 SIMPLEX_PRINTF("d_simplex_solve: iter %d - dual simplex falls back to primal Phase I (%s).\n",
                        iter, d_simplex_dual_fallback_name(mem->dual_fallback_reason));
             if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             ++(mem->numerical_refresh_count);
             mem->rhs_fresh = 1;
             continue;
@@ -4156,7 +4162,7 @@ int d_simplex_solve(
             int candidate_sign;
             int sign_status = d_simplex_pricing_candidate_sign(mem, j, rj, &candidate_sign);
             if (sign_status < 0)
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             if (sign_status == 0)
                 continue;
 
@@ -4239,7 +4245,7 @@ int d_simplex_solve(
                     int candidate_sign;
                     int sign_status = d_simplex_pricing_candidate_sign(mem, j, rj, &candidate_sign);
                     if (sign_status < 0)
-                        return ACADOS_NAN_DETECTED;
+                        return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                     if (sign_status == 0)
                         continue;
 
@@ -4312,7 +4318,7 @@ int d_simplex_solve(
             {
                 if (mem->opts->print_level > 0)
                     SIMPLEX_PRINTF("d_simplex_solve: invalid nonbasic index %d.\n", j);
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
             }
 
             int candidate_sign;
@@ -4326,7 +4332,7 @@ int d_simplex_solve(
             else if (mem->status[j] == D_SIMPLEX_FIXED_NONBASIC)
                 continue;
             else
-                return ACADOS_NAN_DETECTED;
+                return ACADOS_INFEASIBILITY_DETECTION_FAILED;
 
             double rj = j < nv ? BLASFEO_DVECEL(&mem->rc, j) :
                 mem->lambda[mem->singleton_row[j]];
@@ -4423,7 +4429,7 @@ int d_simplex_solve(
                 mem->reduced_rep_valid = 0;
                 mem->reduced_lu_valid = 0;
                 if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                 ++(mem->numerical_refresh_count);
                 mem->rhs_fresh = 1;
                 continue;
@@ -4431,7 +4437,7 @@ int d_simplex_solve(
             /* Phase-I optimum with phi > 0 but no reliable certificate:
              * neither feasibility nor infeasibility could be established. */
             mem->iter = iter;
-            return ACADOS_QP_FAILURE;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         }
 
         /*
@@ -4472,13 +4478,13 @@ int d_simplex_solve(
             if (mem->numerical_retry_count++ < 2)
             {
                 if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
-                    return ACADOS_NAN_DETECTED;
+                    return ACADOS_INFEASIBILITY_DETECTION_FAILED;
                 ++(mem->numerical_refresh_count);
                 mem->rhs_fresh = 1;
                 continue;
             }
             mem->iter = iter;
-            return ACADOS_NAN_DETECTED;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         }
 
         if (event.kind == D_SIMPLEX_BOUND_FLIP)
@@ -4513,12 +4519,12 @@ int d_simplex_solve(
         SIMPLEX_TIC(stage_timer);
         if (d_simplex_commit_exchange(mem, entering_idx, entering_pos, &event, tol_pivot)
                 != ACADOS_SUCCESS)
-            return ACADOS_NAN_DETECTED;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         SIMPLEX_ADD_TOC(stage_timer, mem->time_basis_update);
     }
 
     int final_status = d_simplex_final_certificate_check(mem);
-    if (final_status != ACADOS_NAN_DETECTED)
+    if (final_status != ACADOS_INFEASIBILITY_DETECTION_FAILED)
         mem->iter = max_iter;
     return final_status;
 }
