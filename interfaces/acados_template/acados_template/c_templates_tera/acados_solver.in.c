@@ -741,7 +741,8 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         for (int i = 0; i < N; i++) {
             MAP_CASADI_FNC(gnsf_get_matrices_fun[i], {{ model.name }}_gnsf_get_matrices_fun);
         }
-    {% elif solver_options.integrator_type == "DISCRETE" %}
+        {%- endif %}
+        {% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
         // discrete dynamics
         capsule->discr_dyn_phi_fun = (external_function_external_param_{{ model.dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model.dyn_ext_fun_type }})*N);
         for (int i = 0; i < N; i++)
@@ -2282,7 +2283,8 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         {%- endif %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "gnsf_get_matrices_fun",
                                    &capsule->gnsf_get_matrices_fun[i]);
-    {%- elif solver_options.integrator_type == "DISCRETE" %}
+    {%- endif %}
+    {% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt[i]);
@@ -3878,7 +3880,8 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
   {%- endif %}
   {%- endif %}
     free(capsule->gnsf_get_matrices_fun);
-{%- elif solver_options.integrator_type == "DISCRETE" %}
+ {%- endif %}
+{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_{{ model.dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun[i]);

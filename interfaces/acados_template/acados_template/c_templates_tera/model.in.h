@@ -171,8 +171,8 @@ int {{ model.name }}_expl_ode_hess_n_in(void);
 int {{ model.name }}_expl_ode_hess_n_out(void);
 {%- endif %}
 
-{% elif solver_options.integrator_type == "DISCRETE" %}
-
+{%- endif %}
+{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
 {% if model.dyn_ext_fun_type == "casadi" %}
 int {{ model.name }}_dyn_disc_phi_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_dyn_disc_phi_fun_work(int *, int *, int *, int *);

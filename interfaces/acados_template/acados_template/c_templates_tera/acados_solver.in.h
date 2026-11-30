@@ -107,7 +107,8 @@ typedef struct {{ name }}_solver_capsule
     external_function_external_param_casadi *gnsf_phi_jac_y_uhat;
     external_function_external_param_casadi *gnsf_f_lo_jac_x1_x1dot_u_z;
     external_function_external_param_casadi *gnsf_get_matrices_fun;
-{% elif solver_options.integrator_type == "DISCRETE" %}
+{%- endif %}
+{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
     external_function_external_param_{{ model.dyn_ext_fun_type }} *discr_dyn_phi_fun;
     external_function_external_param_{{ model.dyn_ext_fun_type }} *discr_dyn_phi_fun_jac_ut_xt;
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}

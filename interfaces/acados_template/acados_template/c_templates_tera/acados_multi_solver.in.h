@@ -80,7 +80,8 @@ typedef struct {{ name }}_solver_capsule
     external_function_external_param_casadi *gnsf_phi_jac_y_uhat_{{ jj }};
     external_function_external_param_casadi *gnsf_f_lo_jac_x1_x1dot_u_z_{{ jj }};
     external_function_external_param_casadi *gnsf_get_matrices_fun_{{ jj }};
-{% elif mocp_opts.integrator_type[jj] == "DISCRETE" %}
+{%- endif %}
+{% if mocp_opts.integrator_type[jj] in ["DISCRETE", "IRK_WITH_DISCRETE"] and phases_dims[jj].nx_discr > 0 %}
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *discr_dyn_phi_fun_{{ jj }};
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *discr_dyn_phi_fun_jac_ut_xt_{{ jj }};
 {%- if solver_options.hessian_approx == "EXACT" %}
