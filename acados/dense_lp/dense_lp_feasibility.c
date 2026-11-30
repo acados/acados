@@ -847,6 +847,7 @@ static void d_simplex_print_certificate_diagnostic(
                diagnostic->value, diagnostic->scale, diagnostic->threshold);
 }
 
+#ifndef ACADOS_SILENT
 static void print_idx_local(const char *name, int *v, int n)
 {
     SIMPLEX_PRINTF("%s = [", name);
@@ -854,6 +855,7 @@ static void print_idx_local(const char *name, int *v, int n)
         SIMPLEX_PRINTF(" %d", v[i]);
     SIMPLEX_PRINTF(" ]\n");
 }
+#endif
 
 /* Strict order of breakpoints: step length, then basis position, then side. */
 static inline int d_simplex_threshold_less(const struct d_simplex_threshold *a,
@@ -3741,6 +3743,7 @@ int d_simplex_solve(
         return ACADOS_SUCCESS;
     }
 
+#ifndef ACADOS_SILENT
     if (mem->opts->print_level > 1)
     {
         SIMPLEX_PRINTF("\n================ SIMPLEX PHASE I START ================\n");
@@ -3767,6 +3770,7 @@ int d_simplex_solve(
 
     if (mem->opts->print_level > 1)
         SIMPLEX_PRINTF("======================================================\n");
+#endif
 
     if (d_simplex_rebuild_effective_rhs(mem) != ACADOS_SUCCESS)
         return ACADOS_INFEASIBILITY_DETECTION_FAILED;
@@ -3803,11 +3807,13 @@ int d_simplex_solve(
             mem->rhs_fresh = 1;
         }
 
+#ifndef ACADOS_SILENT
         if (mem->opts->print_level > 1)
         {
             SIMPLEX_PRINTF("\nSimplex iter %d:\n", iter);
             print_idx_local("\tbasis_idx", mem->basis_idx, m);
         }
+#endif
 
         /*
          * STEP 1-2: Factorize the basis via LU, try first with reduced factors
