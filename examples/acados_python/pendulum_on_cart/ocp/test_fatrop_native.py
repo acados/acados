@@ -53,14 +53,12 @@ def main(cost_version="LS", constraint_version="bu", hessian_approx="EXACT", int
         raise_test_failure_message(f"fatrop solver returned status {status}.")
 
     # evaluate difference
-    for field in ["x", "u", "pi", "lam"]:
-        stages = range(N) if field in ["u", "pi"] else range(N + 1)
-        ref = np.concatenate([ocp_solver.get(k, field) for k in stages])
-        sol = np.concatenate([fatrop_solver.get(k, field) for k in stages])
-        diff = np.linalg.norm(ref - sol)
-        print(f"Difference between acados and fatrop solution for {field:4}: {diff:.3e}")
-        if diff > TEST_TOL:
-            raise_test_failure_message(f"Test failed: difference for {field} should be smaller than {TEST_TOL}, but got {diff}.")
+    ref = ocp_solver.get_flat_iterate()
+    sol = fatrop_solver.get_flat_iterate()
+    if not ref.allclose(sol, rtol=TEST_TOL, atol=TEST_TOL):
+        diff = {field: np.max(np.abs(getattr(ref, field) - getattr(sol, field)), initial=0.0)
+                for field in ["x", "u", "z", "sl", "su", "pi", "lam"]}
+        raise_test_failure_message(f"Test failed: acados and fatrop solution differ, max abs difference per field: {diff}")
     if abs(ocp_solver.get_cost() - fatrop_solver.get_cost()) > TEST_TOL:
         raise_test_failure_message("Test failed: cost of acados and fatrop solution differ.")
 
