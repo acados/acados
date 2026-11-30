@@ -162,7 +162,7 @@ def test_sparse_param():
         simX[i+1,:] = acados_integrator.get("x")
 
     assert status == 0
-    np.testing.assert_allclose(
+    assert np.allclose(
         S_adj,
         np.array([1., 0.32978441, 1.1, 1.0644604, 0.03091267]),
     )
