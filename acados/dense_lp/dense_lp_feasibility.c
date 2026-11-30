@@ -268,8 +268,8 @@ struct d_simplex_event
     double entering_value;
 };
 
-// Private internal simplex workspace.
-struct d_simplex_workspace
+// Simplex data, kept in dense_lp_feasibility_memory (see d_simplex_memory_assign).
+struct d_simplex_memory
 {
     /* original QP dimensions */
     int nv, ne, ng, nb;
@@ -492,7 +492,7 @@ static enum d_simplex_certificate_result d_simplex_certificate_fail(
  * only those rows of Aphi are visited; otherwise a dense GEMV on the packed
  * lambda is used.
  */
-static void d_simplex_lambda_times_A(struct d_simplex_workspace *ws, double alpha,
+static void d_simplex_lambda_times_A(struct d_simplex_memory *ws, double alpha,
                                      int off, int n)
 {
     int m = ws->m;
@@ -525,13 +525,13 @@ static void d_simplex_lambda_times_A(struct d_simplex_workspace *ws, double alph
 
 /* Structural entries of q = Aphi^T lambda are in ws->rc, auxiliary ones are
  * -lambda[row]. */
-static inline double d_simplex_column_dot_lambda(const struct d_simplex_workspace *ws, int j)
+static inline double d_simplex_column_dot_lambda(const struct d_simplex_memory *ws, int j)
 {
     int row = ws->singleton_row[j];
     return row >= 0 ? ws->singleton_value[j] * ws->lambda[row] : BLASFEO_DVECEL(&ws->rc, j);
 }
 
-static void d_simplex_compute_dual_product(struct d_simplex_workspace *ws)
+static void d_simplex_compute_dual_product(struct d_simplex_memory *ws)
 {
     blasfeo_pack_dvec(ws->m, ws->lambda, 1, &ws->lu_work, 0); // lambda -> lu_work (precondition of d_simplex_lambda_times_A)
     d_simplex_lambda_times_A(ws, 1.0, 0, ws->nv);
@@ -549,7 +549,7 @@ static void d_simplex_compute_dual_product(struct d_simplex_workspace *ws)
  * propagate into margin / scale and are rejected by the final test.
  */
 static enum d_simplex_certificate_result d_simplex_check_infeasibility_certificate(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     double *margin_out,
     double *scale_out,
     struct d_simplex_certificate_diagnostic *diagnostic)
@@ -684,7 +684,7 @@ static enum d_simplex_certificate_result d_simplex_check_infeasibility_certifica
 /* ||B^T lambda - c_B||_inf and its scale max_k |q_k| + |c_B,k| (q from
  * d_simplex_compute_dual_product). */
 static void d_simplex_compute_dual_residual(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     double *residual_out,
     double *scale_out)
 {
@@ -704,7 +704,7 @@ static void d_simplex_compute_dual_residual(
 }
 
 static enum d_simplex_certificate_result d_simplex_run_certificate_check(
-    struct d_simplex_workspace *ws)
+    struct d_simplex_memory *ws)
 {
     double margin = 0.0;
     double scale = 0.0;
@@ -745,7 +745,7 @@ static enum d_simplex_certificate_result d_simplex_run_certificate_check(
  * A positive answer only means that the full check is worth running. The
  * numerical-zero scale is sum_i |lambda_i| ||row_i|| >= |q_j|.
  */
-static int d_simplex_farkas_screen(const struct d_simplex_workspace *ws, double q_sign)
+static int d_simplex_farkas_screen(const struct d_simplex_memory *ws, double q_sign)
 {
     double margin = 0.0;
     double scale = 0.0;
@@ -796,7 +796,7 @@ static int d_simplex_farkas_screen(const struct d_simplex_workspace *ws, double 
  * A failed check postpones the next full check by SIMPLEX_FARKAS_BACKOFF
  * iterations. Overwrites ws->rc.
  */
-static int d_simplex_try_farkas_certificate(struct d_simplex_workspace *ws,
+static int d_simplex_try_farkas_certificate(struct d_simplex_memory *ws,
                                             int iter, int detection_kind)
 {
     if (iter < ws->farkas_next_full_check_iter)
@@ -1035,7 +1035,7 @@ static void dense_lp_feasibility_get_max_sizes(const dense_qp_dims *dims,
     *N_max      = nv + *nslack_max;
 }
 
-static acados_size_t dense_lp_feasibility_workspace_calculate_size_internal(void *dims_)
+static acados_size_t d_simplex_memory_calculate_size(void *dims_)
 {
     dense_qp_dims *dims = dims_;
 
@@ -1045,7 +1045,7 @@ static acados_size_t dense_lp_feasibility_workspace_calculate_size_internal(void
     acados_size_t size = 0;
 
     // struct itself
-    size += sizeof(struct d_simplex_workspace);
+    size += sizeof(struct d_simplex_memory);
 
     // threshold substructure
     size += (2 * m_max + dims->nv) * sizeof(struct d_simplex_threshold);
@@ -1080,7 +1080,7 @@ static acados_size_t dense_lp_feasibility_workspace_calculate_size_internal(void
     size += m_max * sizeof(int); // row_to_reduced
     size += 2 * m_max * sizeof(int); // lambda_nz, sing_nz
 
-    // BLASFEO descriptors are embedded in the workspace struct. Reserve
+    // BLASFEO descriptors are embedded in the memory struct. Reserve
     // explicit worst-case padding before the aligned payload blocks.
     size += 64;
 
@@ -1102,9 +1102,9 @@ static acados_size_t dense_lp_feasibility_workspace_calculate_size_internal(void
     return size;
 }
 
-static void *dense_lp_feasibility_workspace_assign_internal(void *dims_,
-                                                            void *raw_memory,
-                                                            struct d_simplex_workspace **ws_out)
+static void *d_simplex_memory_assign(void *dims_,
+                                     void *raw_memory,
+                                     struct d_simplex_memory **ws_out)
 {
     dense_qp_dims *dims = dims_;
 
@@ -1114,8 +1114,8 @@ static void *dense_lp_feasibility_workspace_assign_internal(void *dims_,
     char *c_ptr = (char *) raw_memory;
     align_char_to(8, &c_ptr);
 
-    struct d_simplex_workspace *ws = (struct d_simplex_workspace *) c_ptr;
-    c_ptr += sizeof(struct d_simplex_workspace);
+    struct d_simplex_memory *ws = (struct d_simplex_memory *) c_ptr;
+    c_ptr += sizeof(struct d_simplex_memory);
 
     align_char_to(8, &c_ptr);
     ws->thresholds = (struct d_simplex_threshold *) c_ptr;
@@ -1281,9 +1281,7 @@ acados_size_t dense_lp_feasibility_memory_calculate_size(void *dims_, void *opts
 
     size += sizeof(dense_lp_feasibility_memory);
 
-    // no extra struct d_simplex_workspace here if already included in helper;
-    // choose one convention and keep it consistent.
-    size += dense_lp_feasibility_workspace_calculate_size_internal(dims);
+    size += d_simplex_memory_calculate_size(dims);
 
     size += 8;
     make_int_multiple_of(8, &size);
@@ -1303,10 +1301,10 @@ void *dense_lp_feasibility_memory_assign(void *dims_, void *opts_, void *raw_mem
 
     align_char_to(8, &c_ptr);
 
-    /* assign the private simplex workspace into the remaining memory */
-    struct d_simplex_workspace *ws = NULL;
-    c_ptr = dense_lp_feasibility_workspace_assign_internal(dims, c_ptr, &ws);
-    mem->simplex_workspace = ws;
+    /* assign the simplex data into the remaining memory */
+    struct d_simplex_memory *ws = NULL;
+    c_ptr = d_simplex_memory_assign(dims, c_ptr, &ws);
+    mem->simplex = ws;
 
     mem->time_lp_solver_call = 0.0;
     mem->time_lp_setup = 0.0;
@@ -1350,13 +1348,15 @@ void dense_lp_feasibility_memory_get(void *mem_, const char *field, void *value)
 }
 
 /************************************************
-* misc
+* workspace
 ************************************************/
 
+/* All simplex data is kept in memory, not in the (reusable, not zeroed)
+ * workspace: BLASFEO kernels such as dgemv_t read the padding rows of the
+ * last panel of the panel-major matrices (e.g. Aphi, G_mat), which are never
+ * written by the solver and must therefore stay finite between calls. */
 acados_size_t dense_lp_feasibility_workspace_calculate_size(void *dims_, void *opts_)
 {
-
-    /* no separate work object needed for now */
     return 0;
 }
 
@@ -1364,7 +1364,7 @@ acados_size_t dense_lp_feasibility_workspace_calculate_size(void *dims_, void *o
 /* Copy the row in ws->rc (length nv) into Aphi row `row`, scaled to unit
  * norm if SIMPLEX_ROW_NORMALIZATION, accumulate the structural column norms
  * and set up the auxiliary variable of the row. Returns the row scale. */
-static double d_simplex_setup_insert_row(struct d_simplex_workspace *ws, int nv, int row)
+static double d_simplex_setup_insert_row(struct d_simplex_memory *ws, int nv, int row)
 {
     double *x = ws->rc.pa;
     double norm_squared = 0.0;
@@ -1394,7 +1394,7 @@ static double d_simplex_setup_insert_row(struct d_simplex_workspace *ws, int nv,
  * columns of the Phase-I LP) from the box constraints of the QP. Returns
  * ACADOS_INFEASIBLE if a box is empty.
  */
-static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_simplex_workspace *ws)
+static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws)
 {
     const int nv = qp->dim->nv;
     const int nb = qp->dim->nb;
@@ -1476,7 +1476,7 @@ static int d_simplex_update_structural_from_qp(struct d_dense_qp *qp, struct d_s
  * with at least one active side. ws->rc is scratch. Returns the number of rows
  * in *row_out, or ACADOS_INFEASIBLE if a generic constraint range is empty.
  */
-static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simplex_workspace *ws,
+static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws,
                                            int *row_out)
 {
     const int nv = qp->dim->nv;
@@ -1531,7 +1531,7 @@ static int d_simplex_update_linear_from_qp(struct d_dense_qp *qp, struct d_simpl
  * s fixed at 0, then one row c_j^T x - s_j = 0 with lg_j <= s_j <= ug_j per
  * hard generic constraint with at least one active side.
  */
-static int d_simplex_workspace_update_from_qp(struct d_dense_qp *qp, struct d_simplex_workspace *ws)
+static int d_simplex_update_from_qp(struct d_dense_qp *qp, struct d_simplex_memory *ws)
 {
     const int nv = qp->dim->nv;
     const int ne = qp->dim->ne;
@@ -1579,7 +1579,7 @@ static int d_simplex_workspace_update_from_qp(struct d_dense_qp *qp, struct d_si
  * up to tol * ||row_i||, tol = max(tol, tol_infeas). Each test is written as
  * an acceptance condition, so that a NaN (all comparisons false) is rejected.
  */
-static int d_simplex_validate_original_solution(struct d_simplex_workspace *ws)
+static int d_simplex_validate_original_solution(struct d_simplex_memory *ws)
 {
     const int nv = ws->nv, m = ws->m;
     const double tol = fmax(ws->opts->tol, ws->opts->tol_infeas);
@@ -1614,7 +1614,7 @@ static int d_simplex_validate_original_solution(struct d_simplex_workspace *ws)
 static void d_simplex_recover_soft_slacks(
     const struct d_dense_qp *qp,
     struct d_dense_qp_sol *qp_sol,
-    const struct d_simplex_workspace *ws)
+    const struct d_simplex_memory *ws)
 {
     int nv = qp->dim->nv;
     int nb = qp->dim->nb;
@@ -1699,7 +1699,7 @@ static void d_simplex_recover_soft_slacks(
  * its singleton row. Returns an error on an inconsistent map or a NaN.
  */
 static int d_simplex_refresh_reduced_basis_positions(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     double tol_pivot)
 {
     int m = ws->m;
@@ -1751,7 +1751,7 @@ static int d_simplex_refresh_reduced_basis_positions(
 /* Entry (row, var) of the Phase-I constraint matrix [A_struct, aux]. Only
  * the structural block is stored in Aphi; auxiliary column var >= nv is the
  * singleton singleton_value[var] * e_{singleton_row[var]}. */
-static inline double d_simplex_A(const struct d_simplex_workspace *ws, int row, int var)
+static inline double d_simplex_A(const struct d_simplex_memory *ws, int row, int var)
 {
     if (var < ws->nv)
         return BLASFEO_DMATEL(&ws->Aphi, row, var);
@@ -1759,7 +1759,7 @@ static inline double d_simplex_A(const struct d_simplex_workspace *ws, int row, 
 }
 
 /* Column var of the Phase-I constraint matrix into the first m entries of x. */
-static void d_simplex_column_extract(struct d_simplex_workspace *ws, int var,
+static void d_simplex_column_extract(struct d_simplex_memory *ws, int var,
                                      struct blasfeo_dvec *x)
 {
     if (var < ws->nv)
@@ -1772,14 +1772,14 @@ static void d_simplex_column_extract(struct d_simplex_workspace *ws, int var,
 }
 
 /* Entry (i, j) of the transposed reduced basis T = H^T. */
-static inline double d_simplex_reduced_T(const struct d_simplex_workspace *ws, int i, int j)
+static inline double d_simplex_reduced_T(const struct d_simplex_memory *ws, int i, int j)
 {
     return BLASFEO_DMATEL(&ws->Aphi, ws->reduced_rows[j], ws->reduced_var[i]);
 }
 
 #if SIMPLEX_DEBUG_LU_UPDATE
 /* max |(P*T - L*U)_ij| / max(1, max |T_ij|) */
-static double d_simplex_reduced_lu_residual(const struct d_simplex_workspace *ws)
+static double d_simplex_reduced_lu_residual(const struct d_simplex_memory *ws)
 {
     int k = ws->nreduced;
     double err = 0.0, scale = 1.0;
@@ -1805,7 +1805,7 @@ static double d_simplex_reduced_lu_residual(const struct d_simplex_workspace *ws
  * the separate factors L_red (unit lower) and U_red (upper) that the
  * Fletcher-Matthews update operates on.
  */
-static int d_simplex_refactor_reduced_H(struct d_simplex_workspace *ws, double tol_pivot)
+static int d_simplex_refactor_reduced_H(struct d_simplex_memory *ws, double tol_pivot)
 {
     int k = ws->nreduced;
     SIMPLEX_TIMER(timer);
@@ -2109,7 +2109,7 @@ static void d_simplex_lu_from_transposed(
  * O(k^2), no pivoting: a small Schur complement s triggers a refactorization.
  */
 static int d_simplex_extend_reduced_lu(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int old_k,
     double tol_pivot)
 {
@@ -2158,7 +2158,7 @@ static int d_simplex_extend_reduced_lu(
  * reduced variables), and factorize the reduced block. Returns an error on a
  * NaN or an inconsistent basis.
  */
-static int d_simplex_build_reduced_factorization(struct d_simplex_workspace *ws, double tol_pivot)
+static int d_simplex_build_reduced_factorization(struct d_simplex_memory *ws, double tol_pivot)
 {
     int m = ws->m;
     int ns = 0;
@@ -2238,7 +2238,7 @@ static int d_simplex_build_reduced_factorization(struct d_simplex_workspace *ws,
  * of row p in P); its row interchanges reorder the reduced rows (columns of
  * T). O(k^2).
  */
-static int d_simplex_lu_replace_row(struct d_simplex_workspace *ws, int p, int q, double tol_pivot)
+static int d_simplex_lu_replace_row(struct d_simplex_memory *ws, int p, int q, double tol_pivot)
 {
     const int k = ws->nreduced;
     int *perm_h = ws->ipiv;      /* scratch */
@@ -2287,7 +2287,7 @@ static int d_simplex_lu_replace_row(struct d_simplex_workspace *ws, int p, int q
  * col_order[0:k-1] (positions of the old reduced_rows with q removed).
  * O(k^2).
  */
-static int d_simplex_lu_delete_row_column(struct d_simplex_workspace *ws, int p, int q,
+static int d_simplex_lu_delete_row_column(struct d_simplex_memory *ws, int p, int q,
                                           int *col_order, double tol_pivot)
 {
     const int k = ws->nreduced;
@@ -2335,7 +2335,7 @@ static int d_simplex_lu_delete_row_column(struct d_simplex_workspace *ws, int p,
 /* Type 0: singleton enters / singleton leaves (column of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type0(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
@@ -2389,7 +2389,7 @@ static int d_simplex_reduced_update_type0(
 /* Type 1: structural enters / singleton leaves (k grows by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type1(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
@@ -2443,7 +2443,7 @@ static int d_simplex_reduced_update_type1(
 /* Type 2: singleton enters / structural leaves (k shrinks by one). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type2(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
@@ -2516,7 +2516,7 @@ static int d_simplex_reduced_update_type2(
 /* Type 3: structural enters / structural leaves (row of T replaced). Returns ACADOS_QP_FAILURE if the maps are inconsistent;
  * *lu_status_out is ACADOS_SUCCESS if the factors were updated. */
 static int d_simplex_reduced_update_type3(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     int leaving_idx,
     int lu_was_valid,
@@ -2567,7 +2567,7 @@ static int d_simplex_reduced_update_type3(
  * tells whether the factors were updated or need a refactorization.
  */
 static int d_simplex_update_reduced_representation(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int pivot_type,
     int entering_idx,
     int leaving_idx,
@@ -2626,7 +2626,7 @@ static int d_simplex_update_reduced_representation(
 }
 
 static void d_simplex_reduced_primal_solve(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     double *solution)
 {
@@ -2675,7 +2675,7 @@ static void d_simplex_reduced_primal_solve(
     SIMPLEX_ADD_TOC(timer, ws->time_reduced_gemv_recovery);
 }
 
-static void d_simplex_reduced_dual_solve(struct d_simplex_workspace *ws)
+static void d_simplex_reduced_dual_solve(struct d_simplex_memory *ws)
 {
     int k = ws->nreduced;
     int ns = ws->nsingleton;
@@ -2754,7 +2754,7 @@ static void d_simplex_reduced_dual_solve(struct d_simplex_workspace *ws)
  * Full basis: from P*B = L*U, B^T = U^T*L^T*P. First solve U^T*y = c_B and
  * L^T*z = y, then lambda = P^T*z.
  */
-static void d_simplex_dual_solve(struct d_simplex_workspace *ws)
+static void d_simplex_dual_solve(struct d_simplex_memory *ws)
 {
     int m = ws->m;
     if (ws->reduced_active)
@@ -2774,7 +2774,7 @@ static void d_simplex_dual_solve(struct d_simplex_workspace *ws)
 }
 
 static inline double d_simplex_variable_violation(
-    const struct d_simplex_workspace *ws,
+    const struct d_simplex_memory *ws,
     int var,
     double value)
 {
@@ -2792,7 +2792,7 @@ static inline double d_simplex_variable_violation(
  * row norm for auxiliaries), so roundoff-level violations are not chased.
  */
 static inline double d_simplex_phase1_cost(
-    const struct d_simplex_workspace *ws,
+    const struct d_simplex_memory *ws,
     int var,
     double value)
 {
@@ -2804,7 +2804,7 @@ static inline double d_simplex_phase1_cost(
     return 0.0;
 }
 
-static int d_simplex_rebuild_effective_rhs(struct d_simplex_workspace *ws)
+static int d_simplex_rebuild_effective_rhs(struct d_simplex_memory *ws)
 {
     SIMPLEX_TIMER(timer);
     SIMPLEX_TIC(timer);
@@ -2839,7 +2839,7 @@ static int d_simplex_rebuild_effective_rhs(struct d_simplex_workspace *ws)
 }
 
 static void d_simplex_update_effective_rhs_column(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int var,
     double alpha)
 {
@@ -2864,7 +2864,7 @@ static void d_simplex_update_effective_rhs_column(
 }
 
 static int d_simplex_validate_event(
-    const struct d_simplex_workspace *ws,
+    const struct d_simplex_memory *ws,
     int entering_idx,
     const double *x_B,
     const double *direction,
@@ -2913,7 +2913,7 @@ static int d_simplex_validate_event(
  * appearing in the nonbasic list).
  */
 static inline int d_simplex_pricing_candidate_sign(
-    const struct d_simplex_workspace *ws, int j, double rj, int *sign)
+    const struct d_simplex_memory *ws, int j, double rj, int *sign)
 {
     if (ws->status[j] == D_SIMPLEX_AT_LOWER)
         *sign = 1;
@@ -2930,7 +2930,7 @@ static inline int d_simplex_pricing_candidate_sign(
 }
 
 static void d_simplex_select_event(
-    struct d_simplex_workspace *ws,
+    struct d_simplex_memory *ws,
     int entering_idx,
     int entering_sign,
     double *x_B,
@@ -3128,7 +3128,7 @@ static void d_simplex_select_event(
 }
 
 /* Solve B x_B = effective rhs with the active factorization. */
-static void d_simplex_compute_xB(struct d_simplex_workspace *ws)
+static void d_simplex_compute_xB(struct d_simplex_memory *ws)
 {
     int m = ws->m;
     if (ws->reduced_active)
@@ -3148,7 +3148,7 @@ static void d_simplex_compute_xB(struct d_simplex_workspace *ws)
 }
 
 /* Solve B d = a_enter (column entering_idx of the Phase-I matrix) into ws->d_dir. */
-static void d_simplex_direction_solve(struct d_simplex_workspace *ws, int entering_idx)
+static void d_simplex_direction_solve(struct d_simplex_memory *ws, int entering_idx)
 {
     int m = ws->m;
     if (ws->reduced_active)
@@ -3172,7 +3172,7 @@ static void d_simplex_direction_solve(struct d_simplex_workspace *ws, int enteri
  * (x_B <- x_B - step * d_dir, with d_dir carrying the entering sign) and the
  * reduced representation / factors.
  */
-static int d_simplex_commit_exchange(struct d_simplex_workspace *ws, int entering_idx,
+static int d_simplex_commit_exchange(struct d_simplex_memory *ws, int entering_idx,
                                      int entering_pos, const struct d_simplex_event *event,
                                      double tol_pivot)
 {
@@ -3246,7 +3246,7 @@ static int d_simplex_commit_exchange(struct d_simplex_workspace *ws, int enterin
  * Initialize the dual simplex phase on the slack start basis (all auxiliary
  * variables basic with zero cost, so lambda = 0 and d = c).
  */
-static void d_simplex_dual_init(struct d_simplex_workspace *ws)
+static void d_simplex_dual_init(struct d_simplex_memory *ws)
 {
     unsigned int seed = 12345u;
     for (int j = 0; j < ws->N; ++j)
@@ -3268,7 +3268,7 @@ static void d_simplex_dual_init(struct d_simplex_workspace *ws)
 
 /* Recompute the reduced costs d = c - Aphi^T lambda, B^T lambda = c_B,
  * to remove the drift of the incremental updates. Overwrites cB, lambda, rc. */
-static int d_simplex_dual_refresh_reduced_costs(struct d_simplex_workspace *ws)
+static int d_simplex_dual_refresh_reduced_costs(struct d_simplex_memory *ws)
 {
     for (int i = 0; i < ws->m; ++i)
         ws->cB[i] = ws->dual_cost[ws->basis_idx[i]];
@@ -3325,7 +3325,7 @@ static const char *d_simplex_dual_fallback_name(int reason)
  * certificate (sup over the boxes of q^T x < lambda^T rhs).
  */
 // TODO (andrea) split this function to improve readability!
-static int d_simplex_dual_iteration(struct d_simplex_workspace *ws, int iter, int r,
+static int d_simplex_dual_iteration(struct d_simplex_memory *ws, int iter, int r,
                                     double tol_pivot)
 {
     int m = ws->m;
@@ -3523,7 +3523,7 @@ static int d_simplex_dual_iteration(struct d_simplex_workspace *ws, int iter, in
 }
 
 /* Devex ranking measure of a pricing candidate (score < 0). */
-static inline double d_simplex_pricing_measure(const struct d_simplex_workspace *ws,
+static inline double d_simplex_pricing_measure(const struct d_simplex_memory *ws,
                                                int j, double score)
 {
 #if SIMPLEX_DEVEX
@@ -3534,7 +3534,7 @@ static inline double d_simplex_pricing_measure(const struct d_simplex_workspace 
 }
 
 #if SIMPLEX_DEVEX
-static inline void d_simplex_devex_reset(struct d_simplex_workspace *ws)
+static inline void d_simplex_devex_reset(struct d_simplex_memory *ws)
 {
     for (int j = 0; j < ws->N; ++j)
         ws->devex_w[j] = 1.0;
@@ -3546,7 +3546,7 @@ static inline void d_simplex_devex_reset(struct d_simplex_workspace *ws)
  * row alpha_j = (B^{-1} a_j)_r = a_j^T rho, rho = B^{-T} e_r, is computed
  * with one dual solve and one (sparse) product. Overwrites cB, lambda, rc.
  */
-static void d_simplex_devex_update(struct d_simplex_workspace *ws, int q, int r)
+static void d_simplex_devex_update(struct d_simplex_memory *ws, int q, int r)
 {
     const int m = ws->m, nv = ws->nv, N = ws->N;
     double alpha_q = ws->d_dir[r]; /* +-(B^{-1} a_q)_r, only its square is used */
@@ -3593,7 +3593,7 @@ static void d_simplex_devex_update(struct d_simplex_workspace *ws, int q, int r)
  * ACADOS_INFEASIBLE if a valid certificate is found, ACADOS_MAXITER if not and
  * ACADOS_NAN_DETECTED if the basis is inconsistent.
  */
-static int d_simplex_final_certificate_check(struct d_simplex_workspace *ws)
+static int d_simplex_final_certificate_check(struct d_simplex_memory *ws)
 {
     const int m = ws->m;
     const int N = ws->N;
@@ -3628,7 +3628,7 @@ static int d_simplex_final_certificate_check(struct d_simplex_workspace *ws)
 }
 
 /* Reset the statistics and bookkeeping of a solve. */
-static void d_simplex_reset_statistics(struct d_simplex_workspace *ws)
+static void d_simplex_reset_statistics(struct d_simplex_memory *ws)
 {
 #if SIMPLEX_PROFILING
     ws->time_rhs_rebuild = 0.0;
@@ -3698,7 +3698,7 @@ static void d_simplex_reset_statistics(struct d_simplex_workspace *ws)
 int d_simplex_solve(
     struct d_dense_qp *qp,
     struct d_dense_qp_sol *qp_sol,
-    struct d_simplex_workspace *ws)
+    struct d_simplex_memory *ws)
 {
     if (!ws || !ws->initialized)
         return ACADOS_QP_FAILURE;
@@ -4527,7 +4527,7 @@ int d_simplex_solve(
 
 static void d_simplex_print_report(
     const dense_lp_feasibility_opts *opts, const dense_qp_in *qp_in,
-    const dense_qp_out *qp_out, const struct d_simplex_workspace *sws,
+    const dense_qp_out *qp_out, const struct d_simplex_memory *sws,
     int st_lp, double lp_time_setup, double lp_time)
 {
 #ifndef ACADOS_SILENT
@@ -4672,7 +4672,7 @@ int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, v
     acados_timer tot_timer, lp_timer;
     acados_tic(&tot_timer);
 
-    struct d_simplex_workspace *sws = mem->simplex_workspace;
+    struct d_simplex_memory *sws = mem->simplex;
     int nv = qp_in->dim->nv;
     int ns = qp_in->dim->ns;
     blasfeo_dvecse(nv + 2 * ns, 0.0, qp_out->v, 0);
@@ -4680,7 +4680,7 @@ int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, v
     sws->opts = opts;
 
     acados_tic(&lp_timer);
-    int st_setup = d_simplex_workspace_update_from_qp((struct d_dense_qp *) qp_in, sws);
+    int st_setup = d_simplex_update_from_qp((struct d_dense_qp *) qp_in, sws);
     double lp_time_setup = acados_toc(&lp_timer);
     mem->time_lp_setup = lp_time_setup;
 

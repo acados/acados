@@ -19,7 +19,7 @@ extern "C" {
 #include "acados/utils/types.h"
 
 /* Forward declaration to avoid pulling simplex internals into the public header */
-struct d_simplex_workspace;
+struct d_simplex_memory;
 
 #define DENSE_LP_PHASE1_ARTIFICIAL 0
 #define DENSE_LP_PHASE1_NAZARETH 1
@@ -36,7 +36,7 @@ typedef struct dense_lp_feasibility_opts_
 
 typedef struct dense_lp_feasibility_memory_
 {
-    struct d_simplex_workspace *simplex_workspace;
+    struct d_simplex_memory *simplex;
     double time_lp_solver_call;  // setup + solve
     double time_lp_setup;        // building the Phase-I LP from the dense QP
     int iter;
