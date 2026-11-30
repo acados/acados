@@ -398,6 +398,11 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
         ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
     }
   {%- endif %}
+  {%- if mocp_opts.integrator_type[jj] == "IRK_WITH_DISCRETE" -%}
+    int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
+    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
+  {%- endif %}
 {%- endfor %}{# phases loop !#}
 
 
