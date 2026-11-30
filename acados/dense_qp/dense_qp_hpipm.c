@@ -40,7 +40,7 @@ acados_size_t dense_qp_hpipm_opts_calculate_size(void *config_, void *dims_)
     size += 8;  // align for d_dense_qp_ipm_arg
     size += d_dense_qp_ipm_arg_memsize(dims);
 
-    size += dense_lp_feasibility_opts_calculate_size(NULL, dims);
+    size += dense_lp_feasibility_opts_calculate_size(dims);
 
     make_int_multiple_of(8, &size);
 
@@ -68,8 +68,8 @@ void *dense_qp_hpipm_opts_assign(void *config_, void *dims_, void *raw_memory)
     c_ptr += d_dense_qp_ipm_arg_memsize(dims);
 
     align_char_to(8, &c_ptr);
-    opts->simplex_opts = (dense_lp_feasibility_opts *)dense_lp_feasibility_opts_assign(NULL, dims, c_ptr);
-    c_ptr += dense_lp_feasibility_opts_calculate_size(NULL, dims);
+    opts->simplex_opts = (dense_lp_feasibility_opts *)dense_lp_feasibility_opts_assign(dims, c_ptr);
+    c_ptr += dense_lp_feasibility_opts_calculate_size(dims);
 
     assert((char *) raw_memory + dense_qp_hpipm_opts_calculate_size(config_, dims) >= c_ptr);
 
@@ -100,7 +100,7 @@ void dense_qp_hpipm_opts_initialize_default(void *config_, void *dims_, void *op
     opts->print_level = 0;
     opts->with_simplex_feas_detect = 0;
     opts->m_relax = 0.0;
-    dense_lp_feasibility_opts_initialize_default(NULL, dims_, opts->simplex_opts);
+    dense_lp_feasibility_opts_initialize_default(dims_, opts->simplex_opts);
     return;
 }
 
@@ -157,7 +157,7 @@ void dense_qp_hpipm_opts_set(void *config_, void *opts_, const char *field, void
     else if (!strncmp(field, "simplex_", 8))
     {
         // forward field after prefix
-        dense_lp_feasibility_opts_set(NULL, opts->simplex_opts, field + 8, value);
+        dense_lp_feasibility_opts_set(opts->simplex_opts, field + 8, value);
     }
     else
     {
@@ -181,7 +181,7 @@ void dense_qp_hpipm_opts_get(void *config_, void *opts_, const char *field, void
     }
     else if (!strncmp(field, "simplex_", 8))
     {
-        dense_lp_feasibility_opts_get(NULL, opts->simplex_opts, field + 8, value);
+        dense_lp_feasibility_opts_get(opts->simplex_opts, field + 8, value);
         return;
     }
 
@@ -210,7 +210,7 @@ acados_size_t dense_qp_hpipm_memory_calculate_size(void *config_, void *dims_, v
     make_int_multiple_of(8, &size);
     if (opts->with_simplex_feas_detect)
     {
-        size += dense_lp_feasibility_memory_calculate_size(NULL, dims, opts->simplex_opts);
+        size += dense_lp_feasibility_memory_calculate_size(dims, opts->simplex_opts);
         size += 8;
     }
 
@@ -249,8 +249,8 @@ void *dense_qp_hpipm_memory_assign(void *config_, void *dims_, void *opts_, void
     {
         align_char_to(8, &c_ptr);
         mem->simplex_memory = (dense_lp_feasibility_memory *)
-            dense_lp_feasibility_memory_assign(NULL, dims, opts->simplex_opts, c_ptr);
-        c_ptr += dense_lp_feasibility_memory_calculate_size(NULL, dims, opts->simplex_opts);
+            dense_lp_feasibility_memory_assign(dims, opts->simplex_opts, c_ptr);
+        c_ptr += dense_lp_feasibility_memory_calculate_size(dims, opts->simplex_opts);
     }
 
     assert((char *) raw_memory + dense_qp_hpipm_memory_calculate_size(config_, dims, opts) >= c_ptr);
@@ -288,7 +288,7 @@ void dense_qp_hpipm_memory_get(void *config_, void *mem_, const char *field, voi
     {
         // forwarded to the feasibility stage (names without the "simplex_" prefix)
         if (mem->simplex_memory)
-            dense_lp_feasibility_memory_get(NULL, mem->simplex_memory, field + 8, value);
+            dense_lp_feasibility_memory_get(mem->simplex_memory, field + 8, value);
         else if (!strcmp(field, "simplex_iter") || !strcmp(field, "simplex_status"))
             *(int *) value = -1;  // stage not active
         else
@@ -387,7 +387,7 @@ int dense_qp_hpipm(void *config, void *qp_in_, void *qp_out_, void *opts_, void 
             exit(1);
         }
 
-        int feas_status = dense_lp_feasibility(NULL, qp_in, qp_out,
+        int feas_status = dense_lp_feasibility(qp_in, qp_out,
                                                opts->simplex_opts,
                                                mem->simplex_memory, NULL);
 

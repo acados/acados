@@ -429,6 +429,7 @@ struct d_simplex_workspace
     int dual_budget;          /* -1 until set from the start's violated rows */
 };
 
+#ifndef ACADOS_SILENT
 static const char *d_simplex_certificate_failure_name(
     enum d_simplex_certificate_failure failure)
 {
@@ -461,6 +462,7 @@ static const char *d_simplex_certificate_failure_name(
     }
     return "unknown";
 }
+#endif
 
 static enum d_simplex_certificate_result d_simplex_certificate_fail(
     struct d_simplex_certificate_diagnostic *diagnostic,
@@ -847,7 +849,6 @@ static void d_simplex_print_certificate_diagnostic(
 
 static void print_idx_local(const char *name, int *v, int n)
 {
-    (void) name; (void) v; (void) n;  /* unused with ACADOS_SILENT */
     SIMPLEX_PRINTF("%s = [", name);
     for (int i = 0; i < n; i++)
         SIMPLEX_PRINTF(" %d", v[i]);
@@ -910,10 +911,8 @@ static void dense_lp_feasibility_opts_set_default(dense_lp_feasibility_opts *opt
     opts->tol_pivot = 1e-12;
 }
 
-acados_size_t dense_lp_feasibility_opts_calculate_size(void *config_, void *dims_)
+acados_size_t dense_lp_feasibility_opts_calculate_size(void *dims_)
 {
-    (void) config_;
-    (void) dims_;
 
     acados_size_t size = 0;
     size += sizeof(dense_lp_feasibility_opts);
@@ -923,10 +922,8 @@ acados_size_t dense_lp_feasibility_opts_calculate_size(void *config_, void *dims
     return size;
 }
 
-void *dense_lp_feasibility_opts_assign(void *config_, void *dims_, void *raw_memory)
+void *dense_lp_feasibility_opts_assign(void *dims_, void *raw_memory)
 {
-    (void) config_;
-    (void) dims_;
 
     char *c_ptr = (char *) raw_memory;
 
@@ -937,32 +934,26 @@ void *dense_lp_feasibility_opts_assign(void *config_, void *dims_, void *raw_mem
 
     dense_lp_feasibility_opts_set_default(opts);
 
-    assert((char *) raw_memory + dense_lp_feasibility_opts_calculate_size(config_, dims_) >= c_ptr);
+    assert((char *) raw_memory + dense_lp_feasibility_opts_calculate_size(dims_) >= c_ptr);
 
     return (void *) opts;
 }
 
-void dense_lp_feasibility_opts_initialize_default(void *config_, void *dims_, void *opts_)
+void dense_lp_feasibility_opts_initialize_default(void *dims_, void *opts_)
 {
-    (void) config_;
-    (void) dims_;
 
     dense_lp_feasibility_opts *opts = (dense_lp_feasibility_opts *) opts_;
     dense_lp_feasibility_opts_set_default(opts);
 }
 
-void dense_lp_feasibility_opts_update(void *config_, void *dims_, void *opts_)
+void dense_lp_feasibility_opts_update(void *dims_, void *opts_)
 {
-    (void) config_;
-    (void) dims_;
-    (void) opts_;
 
     return;
 }
 
-void dense_lp_feasibility_opts_set(void *config_, void *opts_, const char *field, void *value)
+void dense_lp_feasibility_opts_set(void *opts_, const char *field, void *value)
 {
-    (void) config_;
 
     dense_lp_feasibility_opts *opts = (dense_lp_feasibility_opts *) opts_;
 
@@ -993,9 +984,8 @@ void dense_lp_feasibility_opts_set(void *config_, void *opts_, const char *field
     }
 }
 
-void dense_lp_feasibility_opts_get(void *config_, void *opts_, const char *field, void *value)
+void dense_lp_feasibility_opts_get(void *opts_, const char *field, void *value)
 {
-    (void) config_;
 
     dense_lp_feasibility_opts *opts = (dense_lp_feasibility_opts *) opts_;
 
@@ -1283,10 +1273,8 @@ static void *dense_lp_feasibility_workspace_assign_internal(void *dims_,
     return c_ptr;
 }
 
-acados_size_t dense_lp_feasibility_memory_calculate_size(void *config_, void *dims_, void *opts_)
+acados_size_t dense_lp_feasibility_memory_calculate_size(void *dims_, void *opts_)
 {
-    (void) config_;
-    (void) opts_;
 
     dense_qp_dims *dims = dims_;
     acados_size_t size = 0;
@@ -1302,10 +1290,8 @@ acados_size_t dense_lp_feasibility_memory_calculate_size(void *config_, void *di
     return size;
 }
 
-void *dense_lp_feasibility_memory_assign(void *config_, void *dims_, void *opts_, void *raw_memory)
+void *dense_lp_feasibility_memory_assign(void *dims_, void *opts_, void *raw_memory)
 {
-    (void) config_;
-    (void) opts_;
 
     dense_qp_dims *dims = dims_;
 
@@ -1327,14 +1313,13 @@ void *dense_lp_feasibility_memory_assign(void *config_, void *dims_, void *opts_
     mem->iter = 0;
     mem->status = 0;
 
-    assert((char *) raw_memory + dense_lp_feasibility_memory_calculate_size(config_, dims_, opts_) >= c_ptr);
+    assert((char *) raw_memory + dense_lp_feasibility_memory_calculate_size(dims_, opts_) >= c_ptr);
 
     return (void *) mem;
 }
 
-void dense_lp_feasibility_memory_get(void *config_, void *mem_, const char *field, void *value)
+void dense_lp_feasibility_memory_get(void *mem_, const char *field, void *value)
 {
-    (void) config_;
 
     dense_lp_feasibility_memory *mem = mem_;
 
@@ -1368,103 +1353,11 @@ void dense_lp_feasibility_memory_get(void *config_, void *mem_, const char *fiel
 * misc
 ************************************************/
 
-acados_size_t dense_lp_feasibility_workspace_calculate_size(void *config_, void *dims_, void *opts_)
+acados_size_t dense_lp_feasibility_workspace_calculate_size(void *dims_, void *opts_)
 {
-    (void) config_;
-    (void) dims_;
-    (void) opts_;
 
     /* no separate work object needed for now */
     return 0;
-}
-
-void dense_lp_feasibility_memory_reset(void *config, void *qp_in, void *qp_out, void *opts, void *mem, void *work)
-{
-    (void) config;
-    (void) qp_in;
-    (void) qp_out;
-    (void) opts;
-    (void) work;
-
-    dense_lp_feasibility_memory *memory = mem;
-
-    memory->time_lp_solver_call = 0.0;
-    memory->time_lp_setup = 0.0;
-    memory->iter = 0;
-    memory->status = 0;
-}
-
-void dense_lp_feasibility_solver_get(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_,
-                                     const char *field, int stage, void *value, int size1, int size2)
-{
-    (void) config_;
-    (void) qp_in_;
-    (void) qp_out_;
-    (void) opts_;
-    (void) stage;
-    (void) size1;
-    (void) size2;
-
-    dense_lp_feasibility_memory *mem = mem_;
-
-    if (!strcmp(field, "status"))
-    {
-        *(int *) value = mem->status;
-    }
-    else if (!strcmp(field, "iter"))
-    {
-        *(int *) value = mem->iter;
-    }
-    else if (!strcmp(field, "time_lp_solver_call"))
-    {
-        *(double *) value = mem->time_lp_solver_call;
-    }
-    else if (!strcmp(field, "time_lp_setup"))
-    {
-        *(double *) value = mem->time_lp_setup;
-    }
-    else
-    {
-        printf("\nerror: dense_lp_feasibility_solver_get: field %s not available\n", field);
-        exit(1);
-    }
-}
-
-void dense_lp_feasibility_terminate(void *config_, void *mem_, void *work_)
-{
-    (void) config_;
-    (void) mem_;
-    (void) work_;
-    return;
-}
-
-void dense_lp_feasibility_config_initialize_default(void *config_)
-{
-    qp_solver_config *config = config_;
-
-    config->dims_set = &dense_qp_dims_set;
-
-    config->opts_calculate_size = &dense_lp_feasibility_opts_calculate_size;
-    config->opts_assign = &dense_lp_feasibility_opts_assign;
-    config->opts_initialize_default = &dense_lp_feasibility_opts_initialize_default;
-    config->opts_update = &dense_lp_feasibility_opts_update;
-    config->opts_set = &dense_lp_feasibility_opts_set;
-    config->opts_get = &dense_lp_feasibility_opts_get;
-
-    config->memory_calculate_size = &dense_lp_feasibility_memory_calculate_size;
-    config->memory_assign = &dense_lp_feasibility_memory_assign;
-    config->memory_get = &dense_lp_feasibility_memory_get;
-
-    config->workspace_calculate_size = &dense_lp_feasibility_workspace_calculate_size;
-    config->evaluate = &dense_lp_feasibility;
-
-    /* no sensitivities for this solver */
-    config->eval_forw_sens = NULL;
-    config->eval_adj_sens = NULL;
-
-    config->memory_reset = &dense_lp_feasibility_memory_reset;
-    config->solver_get = &dense_lp_feasibility_solver_get;
-    config->terminate = &dense_lp_feasibility_terminate;
 }
 
 
@@ -2450,9 +2343,7 @@ static int d_simplex_reduced_update_type0(
     int *lu_status_out)
 {
     int k = ws->nreduced;
-    int ns = ws->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
-    (void) k; (void) ns; (void) entering_idx; (void) leaving_idx; (void) lu_was_valid; (void) tol_pivot;
 
     int entering_row = ws->singleton_row[entering_idx];
     int leaving_row = ws->singleton_row[leaving_idx];
@@ -2508,7 +2399,6 @@ static int d_simplex_reduced_update_type1(
     int k = ws->nreduced;
     int ns = ws->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
-    (void) k; (void) ns; (void) entering_idx; (void) leaving_idx; (void) lu_was_valid; (void) tol_pivot;
 
     int leaving_row = ws->singleton_row[leaving_idx];
     int singleton_pos = leaving_row >= 0 ? ws->row_to_singleton[leaving_row] : -1;
@@ -2563,7 +2453,6 @@ static int d_simplex_reduced_update_type2(
     int k = ws->nreduced;
     int ns = ws->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
-    (void) k; (void) ns; (void) entering_idx; (void) leaving_idx; (void) lu_was_valid; (void) tol_pivot;
 
     /* the auxiliary of reduced row e enters, the structural at reduced
      * position p leaves: T loses row p and column row_to_reduced[e] */
@@ -2634,10 +2523,8 @@ static int d_simplex_reduced_update_type3(
     double tol_pivot,
     int *lu_status_out)
 {
-    int k = ws->nreduced;
     int ns = ws->nsingleton;
     int lu_status = ACADOS_QP_FAILURE;
-    (void) k; (void) ns; (void) entering_idx; (void) leaving_idx; (void) lu_was_valid; (void) tol_pivot;
 
     int reduced_col_pos = ws->var_to_reduced[leaving_idx];
     if (entering_idx >= ws->nv || reduced_col_pos < 0 ||
@@ -3405,6 +3292,7 @@ enum d_simplex_dual_result
     D_SIMPLEX_DUAL_NAN
 };
 
+#ifndef ACADOS_SILENT
 static const char *d_simplex_dual_fallback_name(int reason)
 {
     switch (reason)
@@ -3419,6 +3307,7 @@ static const char *d_simplex_dual_fallback_name(int reason)
     }
     return "unknown";
 }
+#endif
 
 /*
  * One dual simplex iteration with leaving basic variable at position r
@@ -3640,7 +3529,6 @@ static inline double d_simplex_pricing_measure(const struct d_simplex_workspace 
 #if SIMPLEX_DEVEX
     return score * score / ws->devex_w[j];
 #else
-    (void) ws; (void) j;
     return score * score;
 #endif
 }
@@ -4769,16 +4657,11 @@ static void d_simplex_print_report(
     SIMPLEX_PRINTF("\nLP primal solution: \n");
     blasfeo_print_tran_dvec(qp_in->dim->nv + 2 * qp_in->dim->ns, qp_out->v, 0);
     SIMPLEX_PRINTF("===============================\n");
-#else
-    (void) opts; (void) qp_in; (void) qp_out; (void) sws;
-    (void) st_lp; (void) lp_time_setup; (void) lp_time;
 #endif
 }
 
-int dense_lp_feasibility(void *config, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
+int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
 {
-    (void) config;
-    (void) work_;
 
     dense_qp_in *qp_in = (dense_qp_in *) qp_in_;
     dense_qp_out *qp_out = (dense_qp_out *) qp_out_;

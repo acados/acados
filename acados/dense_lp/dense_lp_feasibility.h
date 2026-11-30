@@ -44,32 +44,23 @@ typedef struct dense_lp_feasibility_memory_
 } dense_lp_feasibility_memory;
 
 // opts
-acados_size_t dense_lp_feasibility_opts_calculate_size(void *config, void *dims);
-void *dense_lp_feasibility_opts_assign(void *config, void *dims, void *raw_memory);
-void dense_lp_feasibility_opts_initialize_default(void *config, void *dims, void *opts_);
-void dense_lp_feasibility_opts_update(void *config, void *dims, void *opts_);
-void dense_lp_feasibility_opts_set(void *config, void *opts_, const char *field, void *value);
-void dense_lp_feasibility_opts_get(void *config, void *opts_, const char *field, void *value);
+acados_size_t dense_lp_feasibility_opts_calculate_size(void *dims);
+void *dense_lp_feasibility_opts_assign(void *dims, void *raw_memory);
+void dense_lp_feasibility_opts_initialize_default(void *dims, void *opts_);
+void dense_lp_feasibility_opts_update(void *dims, void *opts_);
+void dense_lp_feasibility_opts_set(void *opts_, const char *field, void *value);
+void dense_lp_feasibility_opts_get(void *opts_, const char *field, void *value);
 
 // memory
-acados_size_t dense_lp_feasibility_memory_calculate_size(void *config_, void *dims_, void *opts_);
-void *dense_lp_feasibility_memory_assign(void *config_, void *dims_, void *opts_, void *raw_memory);
-void dense_lp_feasibility_memory_get(void *config_, void *mem_, const char *field, void *value);
+acados_size_t dense_lp_feasibility_memory_calculate_size(void *dims_, void *opts_);
+void *dense_lp_feasibility_memory_assign(void *dims_, void *opts_, void *raw_memory);
+void dense_lp_feasibility_memory_get(void *mem_, const char *field, void *value);
 
 // workspace
-acados_size_t dense_lp_feasibility_workspace_calculate_size(void *config_, void *dims_, void *opts_);
+acados_size_t dense_lp_feasibility_workspace_calculate_size(void *dims_, void *opts_);
 
 // solver
-int dense_lp_feasibility(void *config, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_);
-
-// solver config
-void dense_lp_feasibility_config_initialize_default(void *config_);
-
-// misc
-void dense_lp_feasibility_memory_reset(void *config, void *qp_in, void *qp_out, void *opts, void *mem, void *work);
-void dense_lp_feasibility_solver_get(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_,
-                                     const char *field, int stage, void *value, int size1, int size2);
-void dense_lp_feasibility_terminate(void *config_, void *mem_, void *work_);
+int dense_lp_feasibility(void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_);
 
 #ifdef __cplusplus
 } /* extern "C" */
