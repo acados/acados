@@ -8,7 +8,7 @@
 
 from test_paths import add_example_paths
 
-add_example_paths()
+add_example_paths(prefer_chain_utils=True)
 
 import pytest
 
