@@ -403,7 +403,11 @@ int dense_qp_hpipm(void *config, void *qp_in_, void *qp_out_, void *opts_, void 
             mem->time_qp_solver_call = 0.0;
             mem->iter = 0;
 
-            return feas_status;
+            /* the detailed status of the feasibility stage (e.g. ACADOS_MAXITER)
+             * is available as simplex_status */
+            if (feas_status == ACADOS_INFEASIBLE)
+                return ACADOS_INFEASIBLE;
+            return ACADOS_INFEASIBILITY_DETECTION_FAILED;
         }
     }
 

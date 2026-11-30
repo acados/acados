@@ -390,6 +390,8 @@ class AcadosOcpQpSolver:
 
         The simplex_* fields are statistics of the feasibility stage of FULL_CONDENSING_HPIPM
         (with_simplex_feas_detect = 1); simplex_time includes simplex_setup_time.
+        If the feasibility stage neither proves feasibility nor infeasibility, the QP solver returns
+        ACADOS_INFEASIBILITY_DETECTION_FAILED (10) and simplex_status holds the detailed status (e.g. 2: ACADOS_MAXITER).
 
         The index of each column in the statistics array for HPIPM is as follows:
         0: alpha_prim_aff
