@@ -20,7 +20,13 @@
 // acados
 #include "acados/utils/mem.h"
 
-
+/************************************************
+ * mixed continuous-discrete dynamics of the form:
+ * x = (y, z)
+ * dot z = f(z, y_k, u_k) on [t_k, t_{k+1}]
+ * y_{k+1} = g(z_k, y_k, u_k)
+ * NOTE: discrete states are first such that ux = (u, y, z) as the integrator treats (u,y) as controls
+ ************************************************/
 
 /************************************************
  * dims
@@ -74,12 +80,13 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
     if (!strcmp(field, "nx"))
     {
         dims->nx = *value;
-        sim_config_->dims_set(sim_config_, dims->sim, "nx", value);
     }
     if (!strcmp(field, "nx_cont"))
     {
-        dims->nx = *value;
-        sim_config_->dims_set(sim_config_, dims->sim, "nx_cont", value);
+        dims->nx_cont = *value;
+        int nu_sim = dims->nu + dims->nx - dims->nx_cont;
+        sim_config_->dims_set(sim_config_, dims->sim, "nx", value);
+        sim_config_->dims_set(sim_config_, dims->sim, "nu", &nu_sim);
     }
     else if (!strcmp(field, "nx1"))
     {
@@ -93,7 +100,6 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
     else if (!strcmp(field, "nu"))
     {
         dims->nu = *value;
-        sim_config_->dims_set(sim_config_, dims->sim, "nu", value);
     }
     else if (!strcmp(field, "nu1"))
     {
@@ -668,13 +674,16 @@ void ocp_nlp_dynamics_mixed_update_qp_matrices(void *config_, void *dims_, void 
     int nx1 = dims->nx1;
     int nu1 = dims->nu1;
 
+    int nx_cont = dims->nx_cont;
+    int nx_discr = nx - nx_cont;
+
     // setup model
     work->sim_in->model = model->sim_model;
     work->sim_in->T = model->T;
 
     // pass state and control to integrator
     blasfeo_unpack_dvec(nu, mem->ux, 0, work->sim_in->u, 1);
-    blasfeo_unpack_dvec(nx, mem->ux, nu, work->sim_in->x, 1);
+    blasfeo_unpack_dvec(nx, mem->ux, nu+nx_discr, work->sim_in->x, 1);
 
     // printf("sim_guess, bool %d\n", mem->set_sim_guess[0]);
     // blasfeo_print_exp_dvec(nx + nz, mem->sim_guess, 0);

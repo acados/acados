@@ -215,8 +215,8 @@ classdef AcadosModel < handle
             end
 
             % mixed dynamics not implemented in MATLAB, still need dimensions for templates
-            dims.nx_cont = nx;
-            dims.nx_discr = nx;
+            dims.nx_cont = dims.nx;
+            dims.nx_discr = dims.nx;
 
             if isempty(obj.p)
                 dims.np = 0;
