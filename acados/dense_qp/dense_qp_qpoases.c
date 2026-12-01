@@ -506,6 +506,24 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
     }
     nc2 = ng2 + ne;
 
+    // qpOASES_e works on statically sized arrays: larger QPs overflow its internal buffers.
+    if (nv2 > QPOASES_NVMAX || nc2 > QPOASES_NCMAX)
+    {
+        printf("\ndense_qp_qpoases: QP dimensions nv = %d, nc = %d exceed the qpOASES limits "
+               "QPOASES_NVMAX = %d, QPOASES_NCMAX = %d.\n"
+               "Use a partial condensing QP solver or a smaller problem, or rebuild acados with larger "
+               "limits, e.g. CMAKE_C_FLAGS=\"-D__EXTERNAL_DIMENSIONS__ -DQPOASES_NVMAX=%d -DQPOASES_NCMAX=%d\".\n",
+               nv2, nc2, QPOASES_NVMAX, QPOASES_NCMAX,
+               nv2 > QPOASES_NVMAX ? nv2 : QPOASES_NVMAX, nc2 > QPOASES_NCMAX ? nc2 : QPOASES_NCMAX);
+        info->interface_time = acados_toc(&interface_timer);
+        info->solve_QP_time = 0.0;
+        info->total_time = acados_toc(&tot_timer);
+        info->num_iter = 0;
+        memory->time_qp_solver_call = 0.0;
+        memory->iter = 0;
+        return ACADOS_QP_FAILURE;
+    }
+
     // reorder box constraints bounds
     for (int ii = 0; ii < nv2; ii++)
     {
