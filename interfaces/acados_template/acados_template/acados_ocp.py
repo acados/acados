@@ -1380,6 +1380,9 @@ class AcadosOcp:
                 opts.qp_solver_cond_ric_alg = 0
                 warnings.warn("For regularize_method PROJECT_REDUC_HESS, qp_solver_cond_ric_alg should be 0, option was changed automatically.")
 
+        if opts.with_simplex_feas_detect and opts.qp_solver != "FULL_CONDENSING_HPIPM":
+            raise ValueError("with_simplex_feas_detect is only supported for FULL_CONDENSING_HPIPM.")
+
         # Set default parameters for globalization
         ddp_with_merit_or_funnel = opts.globalization == 'FUNNEL_L1PEN_LINESEARCH' or (opts.nlp_solver_type == "DDP" and opts.globalization == 'MERIT_BACKTRACKING')
         if opts.globalization_alpha_min is None:

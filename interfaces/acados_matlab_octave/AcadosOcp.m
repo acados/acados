@@ -1420,6 +1420,10 @@ classdef AcadosOcp < handle
                 end
             end
 
+            if opts.with_simplex_feas_detect && ~strcmp(opts.qp_solver, "FULL_CONDENSING_HPIPM")
+                error("with_simplex_feas_detect is only supported for FULL_CONDENSING_HPIPM.")
+            end
+
             % check if qp_solver_cond_N is set
             if isempty(opts.qp_solver_cond_N)
                 opts.qp_solver_cond_N = opts.N_horizon;
