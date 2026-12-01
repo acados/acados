@@ -94,6 +94,7 @@ jobs:
         python sparse_param_test.py
         python regularization_test.py
         python one_sided_constraints_test.py
+        python test_qpoases_max_dims.py
 
     - name: time varying examples
       working-directory: ${{ github.workspace }}/examples/acados_python/time_varying
