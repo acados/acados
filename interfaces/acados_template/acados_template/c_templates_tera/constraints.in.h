@@ -104,7 +104,7 @@ int {{ model.name }}_constr_h_adj_p_n_in(void);
 int {{ model.name }}_constr_h_adj_p_n_out(void);
 {% endif %}
 
-{% if solver_options.hessian_approx == "EXACT" -%}
+{% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 -%}
 int {{ model.name }}_constr_h_fun_jac_uxt_zt_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_constr_h_fun_jac_uxt_zt_hess_work(int *, int *, int *, int *);
 const int *{{ model.name }}_constr_h_fun_jac_uxt_zt_hess_sparsity_in(int);
@@ -157,7 +157,7 @@ int {{ model.name }}_constr_h_0_adj_p_n_in(void);
 int {{ model.name }}_constr_h_0_adj_p_n_out(void);
 {% endif %}
 
-{% if solver_options.hessian_approx == "EXACT" -%}
+{% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 -%}
 int {{ model.name }}_constr_h_0_fun_jac_uxt_zt_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_constr_h_0_fun_jac_uxt_zt_hess_work(int *, int *, int *, int *);
 const int *{{ model.name }}_constr_h_0_fun_jac_uxt_zt_hess_sparsity_in(int);
@@ -211,7 +211,7 @@ int {{ model.name }}_constr_h_e_adj_p_n_in(void);
 int {{ model.name }}_constr_h_e_adj_p_n_out(void);
 {% endif %}
 
-{% if solver_options.hessian_approx == "EXACT" -%}
+{% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 -%}
 int {{ model.name }}_constr_h_e_fun_jac_uxt_zt_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_constr_h_e_fun_jac_uxt_zt_hess_work(int *, int *, int *, int *);
 const int *{{ model.name }}_constr_h_e_fun_jac_uxt_zt_hess_sparsity_in(int);

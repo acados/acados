@@ -140,7 +140,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if constraints[jj].constr_type == "BGH" and phases_dims[jj].nh > 0 %}
         {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt.c
         {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt_hess.c
     {%- endif %}
 {%- endif %}
@@ -148,7 +148,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if cost[jj].cost_type == "NONLINEAR_LS" %}
         {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun.c
         {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun_jac_ut_xt.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_hess.c
     {%- endif %}
 {%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
@@ -182,7 +182,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if constraints_0.constr_type_0 == "BGH" and dims_0.nh_0 > 0 %}
         {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt.c
         {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt_hess.c
     {%- endif %}
 {%- endif %}
@@ -193,7 +193,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if constraints_e.constr_type_e == "BGH" and dims_e.nh_e > 0 %}
         {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt.c
         {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt_hess.c
     {%- endif %}
 {%- endif %}
@@ -201,7 +201,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if cost_0.cost_type_0 == "NONLINEAR_LS" %}
         {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun.c
         {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun_jac_ut_xt.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_hess.c
     {%- endif %}
 {%- elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -231,7 +231,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- if cost_e.cost_type_e == "NONLINEAR_LS" %}
         {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun.c
         {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun_jac_ut_xt.c
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_hess.c
     {%- endif %}
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}

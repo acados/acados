@@ -1716,11 +1716,15 @@ class AcadosOcp:
 
         for attr_nh, attr_nphi, stage_type in zip(nhs, nphis, stage_types):
             if getattr(self.dims, attr_nh) > 0 or getattr(self.dims, attr_nphi) > 0:
-                generate_c_code_constraint(context, model, self.constraints, stage_type)
+                # Hessians of h are only used with exact_hess_constr
+                generate_c_code_constraint(context, model, self.constraints, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_constr))
 
         for attr, stage_type in zip(cost_types, stage_types):
             if getattr(self.cost, attr) == 'NONLINEAR_LS':
-                generate_c_code_nls_cost(context, model, stage_type)
+                # Hessians of the residuals are only used with exact_hess_cost
+                generate_c_code_nls_cost(context, model, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_cost))
             elif getattr(self.cost, attr) == 'CONVEX_OVER_NONLINEAR':
                 generate_c_code_conl_cost(context, model, stage_type)
             elif getattr(self.cost, attr) == 'EXTERNAL':
