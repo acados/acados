@@ -433,6 +433,11 @@ void ocp_qp_xcond_solver_memory_get(void *config_, void *mem_, const char *field
     {
         xcond->memory_get(xcond, mem->xcond_memory, field, value);
     }
+    else if (!strncmp(field, "simplex_", 8))
+    {
+        // statistics of the feasibility stage of FULL_CONDENSING_HPIPM
+        qp_solver->memory_get(qp_solver, mem->solver_memory, field, value);
+    }
     else
     {
         printf("\nerror: ocp_qp_xcond_solver_memory_get: field %s not available\n", field);

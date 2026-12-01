@@ -62,7 +62,20 @@ typedef enum
     ACADOS_TIMEOUT = 7,
     ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED = 8,
     ACADOS_INFEASIBLE = 9,
+    ACADOS_INFEASIBILITY_DETECTION_FAILED = 10,
 } return_values_t;
+
+
+/// Struct containing metrics of the qp solver, shared by the ocp_qp and dense_qp solvers.
+typedef struct
+{
+    double solve_QP_time;
+    double condensing_time;
+    double interface_time;
+    double total_time;
+    int num_iter;
+    int t_computed;
+} qp_info;
 
 
 /// Types of the cost function.
