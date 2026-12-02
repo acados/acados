@@ -1230,6 +1230,10 @@ class AcadosOcpConstraints:
         self.idxbxe_0 = np.array([])
 
     @property
+    def has_binaries(self):
+        return self.idxbinx.size + self.idxbinu.size + self.idxbing.size != 0
+
+    @property
     def idxbinu(self):
         """Indices of binary inputs u at stages (0 to N-1): each is at its lower or upper bound (in :py:attr:`idxbu`).
         Only supported by PARTIAL_CONDENSING_DAQP.
