@@ -53,6 +53,8 @@ acados_size_t ocp_nlp_dynamics_mixed_dims_calculate_size(void *config);
 void *ocp_nlp_dynamics_mixed_dims_assign(void *config, void *raw_memory);
 //
 void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *field, int* value);
+//
+void ocp_nlp_dynamics_mixed_dims_get(void *config_, void *dims_, const char *field, int* value);
 
 /************************************************
  * options
@@ -121,6 +123,7 @@ struct blasfeo_dvec *ocp_nlp_dynamics_mixed_memory_get_adj_ptr(void *memory);
 typedef struct
 {
     struct blasfeo_dmat hess;
+    struct blasfeo_dmat hess_cont;
     sim_in *sim_in;
     sim_out *sim_out;
     void *sim_solver;  // sim solver workspace

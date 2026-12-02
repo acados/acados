@@ -193,6 +193,9 @@ def generate_c_code_discrete_dynamics(context: GenerateContext, model: AcadosMod
     pi = model.pi
     p_global = model.p_global
     phi = model.disc_dyn_expr
+    if casadi_length(pi) > casadi_length(phi):
+        # Mixed dynamics apply this discrete map only to the discrete state subset.
+        pi = pi[:casadi_length(phi)]
 
     ux = ca.vertcat(u, x)
 

@@ -284,7 +284,9 @@ class AcadosModel():
     def disc_dyn_expr(self):
         r"""
         CasADi expression for the discrete dynamics :math:`x_{+} = f_\text{disc}(x, u, p)`.
-        Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` == 'DISCRETE'.
+        Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` is
+        'DISCRETE' or 'IRK_WITH_DISCRETE'. For mixed dynamics, this expression maps only the
+        discrete states; the continuous states are integrated.
         Default: :code:`[]`
         """
         return self.__disc_dyn_expr
@@ -297,8 +299,10 @@ class AcadosModel():
     def disc_dyn_custom_jac_ux_expr(self):
         r"""
         Optional CasADi expression for an (approximate) Jacobian of disc_dyn_expr wrt [u, x].
-        Shape should be (nx_next, nu+nx).
-        Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` == 'DISCRETE'.
+        Shape should be (length of disc_dyn_expr, nu+nx); this equals nx_next for DISCRETE
+        dynamics and the number of discrete states for IRK_WITH_DISCRETE.
+        Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` is
+        'DISCRETE' or 'IRK_WITH_DISCRETE'.
         Use with care, this changes the solution of the OCP!
         Default: :code:`[]`
         """
@@ -312,10 +316,12 @@ class AcadosModel():
     @property
     def disc_dyn_custom_hess_ux_expr(self):
         r"""
-        Optional CasADi expression for an (approximate) Hessian of :math:`\sum_{i=1}^{n{x,+}}(\pi_i * \phi_i(x,u))` wrt :math:`[u, x]`
+        Optional CasADi expression for an (approximate) Hessian of :math:`\sum_i(\pi_i * \phi_i(x,u))` wrt :math:`[u, x]`
         Shape should be (nu+nx, nu+nx).
-        Note: :math:`\pi` are the multipliers of the dynamics constraints: :py:attr:`acados_template.acados_model.AcadosModel.pi`, :math:`\phi` is the discrete dynamics :py:attr:`acados_template.acados_model.AcadosModel.disc_dyn_expr` and :math:`n_{x,+}` is the dimension of the next state, :py:attr:`acados_template.acados_dims.AcadosOcpDims.nx_next`.
-        Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` == 'DISCRETE' and algorithm uses Hessian of dynamics.
+        Note: :math:`\pi` are the multipliers of the discrete dynamics outputs and :math:`\phi`
+        is :py:attr:`acados_template.AcadosModel.disc_dyn_expr`.
+        Used if the integrator is 'DISCRETE' or 'IRK_WITH_DISCRETE' and the algorithm uses
+        the Hessian of dynamics.
 
         Default: :code:`[]`
         """
@@ -1030,7 +1036,11 @@ class AcadosModel():
             dims.nx = casadi_length(self.x)
 
         if is_empty(self.xdot):
-            self.xdot = casadi_symbol('xdot', dims.nx, 1)
+            if mixed_dynamics and not is_empty(self.disc_dyn_expr) and \
+                    casadi_length(self.disc_dyn_expr) == dims.nx:
+                self.xdot = casadi_symbol('xdot', 0, 1)
+            else:
+                self.xdot = casadi_symbol('xdot', dims.nx, 1)
         else:
             if casadi_length(self.xdot) != dims.nx and not mixed_dynamics:
                 raise ValueError(f"model.xdot must have length nx = {dims.nx}, got {casadi_length(self.xdot)}")
@@ -1068,12 +1078,14 @@ class AcadosModel():
         # model output dimension nx_next: dimension of the next state
         if isinstance(dims, AcadosOcpDims):
             if not is_empty(self.disc_dyn_expr):
-                dims.nx_next = casadi_length(self.disc_dyn_expr)
+                nx_discr = casadi_length(self.disc_dyn_expr)
+                dims.nx_next = dims.nx_cont + nx_discr if mixed_dynamics else nx_discr
             else:
                 dims.nx_next = casadi_length(self.x)
             if not is_empty(self.disc_dyn_custom_jac_ux_expr):
-                if self.disc_dyn_custom_jac_ux_expr.shape != (dims.nx_next, dims.nu + dims.nx):
-                    raise ValueError(f"model.disc_dyn_custom_jac_ux_expr must have shape (nx_next, nu + nx) = ({dims.nx_next}, {dims.nu} + {dims.nx}), got {self.disc_dyn_custom_jac_ux_expr.shape}")
+                nx_discr = casadi_length(self.disc_dyn_expr) if not is_empty(self.disc_dyn_expr) else dims.nx_next
+                if self.disc_dyn_custom_jac_ux_expr.shape != (nx_discr, dims.nu + dims.nx):
+                    raise ValueError(f"model.disc_dyn_custom_jac_ux_expr must have shape (nx_discr, nu + nx) = ({nx_discr}, {dims.nu} + {dims.nx}), got {self.disc_dyn_custom_jac_ux_expr.shape}")
             nx_next = dims.nx_next
         else:
             nx_next = dims.nx
