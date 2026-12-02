@@ -138,7 +138,7 @@ def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
 def solve_open_loop(solver: AcadosOcpSolver):
 
     # solve relaxed problem without minimum uptime constraints
-    solver.options_set("qp_relax_binaries", True)
+    solver.options_set("qp_binary_horizon", 0)
     set_uptime_constraint(solver, False)
 
     num_iter_relaxed = 10
@@ -148,7 +148,7 @@ def solve_open_loop(solver: AcadosOcpSolver):
     iterate_relaxed = solver.get_iterate()
 
     # solve MIQP
-    solver.options_set("qp_relax_binaries", False)
+    solver.options_set("qp_binary_horizon", -1)
     set_uptime_constraint(solver, True)
 
     solver.solve()
@@ -198,7 +198,7 @@ def run_closed_loop(solver: AcadosOcpSolver):
         for n in range(N+1):
             solver.set(n, "yref", x_ref_traj[n])
 
-        solver.options_set("qp_relax_binaries", True)
+        solver.options_set("qp_binary_horizon", 0)
 
         set_uptime_constraint(solver, False)
 
@@ -209,7 +209,6 @@ def run_closed_loop(solver: AcadosOcpSolver):
         solver.options_set("qp_binary_horizon", N_bin)
 
         # closed-loop simulation: solve one MIQP per time step
-        solver.options_set("qp_relax_binaries", False)
         set_uptime_constraint(solver, True, N_bin=N_bin)
 
         for k in range(N_SIM):
