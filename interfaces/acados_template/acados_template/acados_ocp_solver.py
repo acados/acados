@@ -33,7 +33,7 @@ from .gnsf import detect_gnsf_structure
 from .utils import (get_shared_lib_ext, get_shared_lib_prefix, get_shared_lib_dir, get_shared_lib,
                     make_object_json_dumpable, verbose_system_call,
                     acados_lib_is_compiled_with_openmp, set_directory, status_to_str, hash_class_instance,
-                    compare_ocp_formulations)
+                    compare_ocp_formulations, AcadosOcpQpDiagnostics)
 from .acados_ocp_iterate import AcadosOcpIterate, AcadosOcpIterates, AcadosOcpFlattenedIterate
 
 
@@ -84,6 +84,7 @@ class AcadosOcpSolver:
             - 7: Solver timeout (ACADOS_TIMEOUT)
             - 8: QP scaling could not satisfy bounds (ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED); NOTE: this status is typically not returned by the solver, but can be checked via `get_stats('qpscaling_status')`
             - 9: Problem is infeasible (ACADOS_INFEASIBLE)
+            - 10: Infeasibility detection failed, i.e. the feasibility stage could neither prove feasibility nor infeasibility (ACADOS_INFEASIBILITY_DETECTION_FAILED)
 
         See `return_values` in https://github.com/acados/acados/blob/main/acados/utils/types.h
         """
@@ -1267,19 +1268,29 @@ class AcadosOcpSolver:
             - qp_res_eq: residual wrt equality constraints (dynamics) of the last QP solution
             - qp_res_ineq: residual wrt inequality constraints (constraints)  of the last QP solution
             - qp_res_comp: residual wrt complementarity conditions of the last QP solution
+            - lq: number of HPIPM iterations using LQ factorization
+            - itref_c: number of HPIPM iterative refinement iterations for corrector steps
         """
         stat = self.get_stats("statistics")
 
         if self.ocp.solver_options.nlp_solver_type == 'SQP':
-            print('\niter\tres_stat\tres_eq\t\tres_ineq\tres_comp\tqp_stat\tqp_iter\talpha')
-            if stat.shape[0]>8:
-                print('\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp')
+            header = '\niter\tres_stat\tres_eq\t\tres_ineq\tres_comp\tqp_stat\tqp_iter\talpha\t'
+            if self.ocp.solver_options.nlp_solver_ext_qp_res == 1:
+                header += '\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp'
+            if 'HPIPM' in self.ocp.solver_options.qp_solver:
+                header += '\tlq\titref_c'
+            print(header)
             for jj in range(stat.shape[1]):
-                print(f'{int(stat[0][jj]):d}\t{stat[1][jj]:e}\t{stat[2][jj]:e}\t{stat[3][jj]:e}\t' +
-                      f'{stat[4][jj]:e}\t{int(stat[5][jj]):d}\t{int(stat[6][jj]):d}\t{stat[7][jj]:e}\t')
-                if stat.shape[0]>8:
-                    print('\t{:e}\t{:e}\t{:e}\t{:e}'.format( \
-                        stat[8][jj], stat[9][jj], stat[10][jj], stat[11][jj]))
+                line = (f'{int(stat[0][jj]):d}\t{stat[1][jj]:e}\t{stat[2][jj]:e}\t{stat[3][jj]:e}\t' +
+                        f'{stat[4][jj]:e}\t{int(stat[5][jj]):d}\t{int(stat[6][jj]):d}\t{stat[7][jj]:.2e}')
+                offset = 8
+                if self.ocp.solver_options.nlp_solver_ext_qp_res == 1:
+                    line += '\t{:e}\t{:e}\t{:e}\t{:e}'.format( \
+                        stat[offset][jj], stat[offset+1][jj], stat[offset+2][jj], stat[offset+3][jj])
+                    offset += 4
+                if 'HPIPM' in self.ocp.solver_options.qp_solver:
+                    line += '\t{:g}\t{:g}'.format(stat[offset][jj], stat[offset+1][jj])
+                print(line)
             print('\n')
         elif self.ocp.solver_options.nlp_solver_type == 'SQP_RTI':
             header = '\niter\tqp_stat\tqp_iter'
@@ -1406,30 +1417,32 @@ class AcadosOcpSolver:
             print("stored current iterate in ", os.path.join(os.getcwd(), filename))
 
 
-    def qp_diagnostics(self, hessian_type: str = 'FULL_HESSIAN'):
+    def qp_diagnostics(self, hessian_type: str = 'FULL_HESSIAN') -> AcadosOcpQpDiagnostics:
         """
         Compute some diagnostic values for the last QP.
         result = ocp_solver.qp_diagnostics(hessian_type).
         Possible values are 'FULL_HESSIAN' or 'PROJECTED_HESSIAN'.
         The Hessian is considered before condensing.
 
-        returns a dictionary with the following fields:
-        - min_eigv_stage: dict with minimum eigenvalue for each Hessian block.
-        - max_eigv_stage: dict with maximum eigenvalue for each Hessian block.
-        - condition_number_stage: dict with condition number for each Hessian block.
+        Returns an AcadosOcpQpDiagnostics dataclass with the following fields:
+        - min_eigv_stage: minimum eigenvalue for each Hessian block.
+        - max_eigv_stage: maximum eigenvalue for each Hessian block.
+        - condition_number_stage: condition number for each Hessian block.
         - condition_number_global: condition number for the full Hessian.
         - min_eigv_global: minimum eigenvalue for the full Hessian.
         - min_abs_eigv_global: minimum absolute eigenvalue for the full Hessian.
         - max_eigv_global: maximum eigenvalue for the full Hessian.
 
-        for the 'PROJECTED_HESSIAN' it also includes
+        For 'PROJECTED_HESSIAN' it also includes:
         - min_eigv_P_global: minimum eigenvalue of P matrices
         - min_abs_eigv_P_global: minimum absolute eigenvalue of P matrices
+
+        Metrics are available as attributes. Dictionary-style indexing is also
+        supported for compatibility with existing code.
         """
         if hessian_type not in ['FULL_HESSIAN', 'PROJECTED_HESSIAN']:
             raise TypeError("Input should be string with value FULL_HESSIAN, PROJECTED_HESSIAN")
 
-        qp_diagnostic = {}
         N_horizon = self.N
 
         min_eigv_global = np.inf
@@ -1484,21 +1497,28 @@ class AcadosOcpSolver:
 
         condition_number_global = max_abs_eigv/min_abs_eigv
 
-        qp_diagnostic['max_eigv_global'] = max_eigv_global
-        qp_diagnostic['min_eigv_global'] = min_eigv_global
-        qp_diagnostic['min_abs_eigv_global'] = min_abs_eigv
-        qp_diagnostic['condition_number_global'] = condition_number_global
-        qp_diagnostic['max_eigv_stage'] = max_eigv_stage
-        qp_diagnostic['min_eigv_stage'] = min_eigv_stage
-        qp_diagnostic['condition_number_stage'] = condition_number_stage
-
         if hessian_type == "PROJECTED_HESSIAN":
-            qp_diagnostic['min_eigv_P_global'] = min_eig_P_global
-            qp_diagnostic['min_abs_eigv_P_global'] = min_abs_eig_P_global
+            return AcadosOcpQpDiagnostics(
+                max_eigv_global=max_eigv_global,
+                min_eigv_global=min_eigv_global,
+                min_abs_eigv_global=min_abs_eigv,
+                condition_number_global=condition_number_global,
+                max_eigv_stage=max_eigv_stage,
+                min_eigv_stage=min_eigv_stage,
+                condition_number_stage=condition_number_stage,
+                min_eigv_P_global=min_eig_P_global,
+                min_abs_eigv_P_global=min_abs_eig_P_global,
+            )
 
-        return qp_diagnostic
-
-
+        return AcadosOcpQpDiagnostics(
+            max_eigv_global=max_eigv_global,
+            min_eigv_global=min_eigv_global,
+            min_abs_eigv_global=min_abs_eigv,
+            condition_number_global=condition_number_global,
+            max_eigv_stage=max_eigv_stage,
+            min_eigv_stage=min_eigv_stage,
+            condition_number_stage=condition_number_stage,
+        )
     def dump_last_qp_to_json(self, filename: str = '', overwrite=False, backend: str = 'C'):
         """
         Dumps the latest QP data into a json file
@@ -1629,7 +1649,7 @@ class AcadosOcpSolver:
         """
         Get the information of the last solver call.
 
-        :param field: string in ['statistics', 'time_tot', 'time_lin', 'time_sim', 'time_sim_ad', 'time_sim_la', 'time_qp', 'time_qp_solver_call', 'time_reg',  'time_qpscaling', 'nlp_iter', 'sqp_iter', 'residuals', 'qp_iter', 'alpha']
+        :param field: string in ['statistics', 'time_tot', 'time_lin', 'time_sim', 'time_sim_ad', 'time_sim_la', 'time_qp', 'time_qp_solver_call', 'time_reg',  'time_qpscaling', 'nlp_iter', 'sqp_iter', 'residuals', 'qp_iter', 'alpha', 'lq', 'itref_c', 'hpipm_lq_sum', 'hpipm_itref_c_sum']
 
         Available fields:
             - time_tot: total CPU time previous call
@@ -1654,6 +1674,10 @@ class AcadosOcpSolver:
             - qp_iter: vector of QP iterations for last NLP solver call
             - qpscaling_status: status of last call to qpscaling module
             - qp_residuals: residuals of last QP solve [res_stat, res_eq, res_ineq, res_comp], only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
+            - lq: number of HPIPM IPM iterations using LQ factorization, only available for SQP with HPIPM
+            - itref_c: number of HPIPM iterative refinement corrector steps, only available for SQP with HPIPM
+            - hpipm_lq_sum: total number of HPIPM IPM iterations using LQ factorization in the last SQP iteration, only available for SQP with HPIPM
+            - hpipm_itref_c_sum: total number of HPIPM iterative refinement corrector steps in the last SQP iteration, only available for SQP with HPIPM
             - statistics: table with info about last iteration
             - stat_m: number of rows in statistics matrix
             - stat_n: number of columns in statistics matrix
@@ -1681,6 +1705,8 @@ class AcadosOcpSolver:
                   'time_preparation',
                   'time_feedback',
                   'qp_tau_iter',
+                  'hpipm_lq_sum',
+                  'hpipm_itref_c_sum',
         ]
         int_fields = ['ddp_iter', 'sqp_iter', 'nlp_iter', 'stat_m', 'stat_n', 'qpscaling_status']
         fields = double_fields + int_fields + [
@@ -1701,6 +1727,11 @@ class AcadosOcpSolver:
             return out.value
 
         elif field_ in double_fields:
+            if field_ in ['hpipm_lq_sum', 'hpipm_itref_c_sum'] and (
+                self.ocp.solver_options.nlp_solver_type != 'SQP' or
+                'HPIPM' not in self.ocp.solver_options.qp_solver
+            ):
+                raise ValueError(f"{field_} is only available for SQP with HPIPM.")
             out = c_double(0)
             self.__acados_lib.ocp_nlp_get(self.nlp_solver, field, byref(out))
             return out.value
@@ -1770,6 +1801,15 @@ class AcadosOcpSolver:
                 res_ineq = full_stats[10, -1]
                 res_comp = full_stats[11, -1]
                 return np.array([res_stat, res_eq, res_ineq, res_comp])
+
+        elif field_ in ['lq', 'itref_c']:
+            if self.ocp.solver_options.nlp_solver_type != 'SQP' or 'HPIPM' not in self.ocp.solver_options.qp_solver:
+                raise ValueError(f"{field_} is only available for SQP with HPIPM.")
+            full_stats = self.get_stats('statistics')
+            stat_idx = {'lq': 8, 'itref_c': 9}[field_]
+            if self.ocp.solver_options.nlp_solver_ext_qp_res == 1:
+                stat_idx += 4
+            return full_stats[stat_idx, :]
 
         elif field_ == 'res_eq_all':
             full_stats = self.get_stats('statistics')

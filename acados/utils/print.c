@@ -942,6 +942,7 @@ const char* status_to_string(return_values_t status) {
         case ACADOS_TIMEOUT: return  "ACADOS_TIMEOUT";
         case ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED: return  "ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED";
         case ACADOS_INFEASIBLE: return  "ACADOS_INFEASIBLE";
+        case ACADOS_INFEASIBILITY_DETECTION_FAILED: return  "ACADOS_INFEASIBILITY_DETECTION_FAILED";
         default:    return "UNKNOWN STATUS";
     }
 }

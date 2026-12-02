@@ -46,6 +46,9 @@ acados_size_t ocp_qp_partial_condensing_dims_calculate_size(void *config_, int N
     size += sizeof(ocp_qp_dims);
     size += d_ocp_qp_dim_memsize(N);  // worst-case size of new QP
 
+    // qp_dims_info
+    size += 3*sizeof(qp_dims_info);
+
     // block_size
     size += (N + 1) * sizeof(int);
 
@@ -88,6 +91,19 @@ void *ocp_qp_partial_condensing_dims_assign(void *config_, int N, void *raw_memo
     d_ocp_qp_dim_create(N, dims->pcond_dims, c_ptr);
     c_ptr += d_ocp_qp_dim_memsize(N);
 
+    // qp_dims_info
+    dims->orig_dims->misc = (void *) c_ptr;
+    c_ptr += sizeof(qp_dims_info);
+    dims->red_dims->misc = (void *) c_ptr;
+    c_ptr += sizeof(qp_dims_info);
+    dims->pcond_dims->misc = (void *) c_ptr;
+    c_ptr += sizeof(qp_dims_info);
+
+    // default: no sparsity pattern
+    ((qp_dims_info *) dims->orig_dims->misc)->with_sparsity = 0;
+    ((qp_dims_info *) dims->red_dims->misc)->with_sparsity = 0;
+    ((qp_dims_info *) dims->pcond_dims->misc)->with_sparsity = 0;
+
     // block_size
     assign_and_advance_int(N + 1, &dims->block_size, &c_ptr);
 
@@ -105,6 +121,7 @@ void ocp_qp_partial_condensing_dims_set(void *config_, void *dims_, int stage, c
     ocp_qp_partial_condensing_dims *dims = dims_;
 
     ocp_qp_dims_set(config_, dims->orig_dims, stage, field, value);
+    
 
     // TODO later in mem do the pcond_dims
 
@@ -312,6 +329,7 @@ acados_size_t ocp_qp_partial_condensing_memory_calculate_size(void *dims_, void 
 
     // populate dimensions of reduced qp
     d_ocp_qp_dim_reduce_eq_dof(dims->orig_dims, dims->red_dims);
+    ((qp_dims_info *) dims->red_dims->misc)->with_sparsity = ((qp_dims_info *) dims->orig_dims->misc)->with_sparsity;
 
     // populate dimensions from options: N2, block_size
     dims->pcond_dims->N = opts->N2;
@@ -348,6 +366,7 @@ acados_size_t ocp_qp_partial_condensing_memory_calculate_size(void *dims_, void 
     // printf("\ntotal %d\n", tmp_sum);
 
     d_part_cond_qp_compute_dim(dims->red_dims, dims->block_size, dims->pcond_dims);
+    ((qp_dims_info *) dims->pcond_dims->misc)->with_sparsity = ((qp_dims_info *) dims->red_dims->misc)->with_sparsity;
 
     // printf("\n\ndimensions of partially condensed QP:\n");
     // print_ocp_qp_dims(dims->pcond_dims);
@@ -431,6 +450,21 @@ void *ocp_qp_partial_condensing_memory_assign(void *dims_, void *opts_, void *ra
     mem->red_seed = ocp_qp_seed_assign(dims->red_dims, c_ptr);
     c_ptr += ocp_qp_seed_calculate_size(dims->red_dims);
 
+    // if no stages are condensed (N2 == N, all block sizes 1), the partially
+    // condensed QP equals the reduced QP: alias it and skip condensing/expansion
+    int pcond_is_identity = (opts->N2 == dims->red_dims->N);
+    for (int i = 0; i < opts->N2; i++)
+    {
+        if (dims->block_size[i] != 1)
+            pcond_is_identity = 0;
+    }
+    if (pcond_is_identity)
+    {
+        mem->pcond_qp_in = mem->red_qp;
+        mem->pcond_qp_out = mem->red_sol;
+        mem->pcond_qp_seed = mem->red_seed;
+    }
+
     mem->qp_out_info = (qp_info *) mem->pcond_qp_out->misc;
 
     mem->dims = dims;
@@ -498,6 +532,49 @@ acados_size_t ocp_qp_partial_condensing_workspace_calculate_size(void *dims_, vo
  * functions
  ************************************************/
 
+// Reduces and condenses the sparsity pattern of qp_in into the sparsity pattern of pcond_qp_in.
+static void ocp_qp_partial_condensing_sparsity_pattern(ocp_qp_in *qp_in, ocp_qp_in *pcond_qp_in,
+        ocp_qp_partial_condensing_opts *opts, ocp_qp_partial_condensing_memory *mem)
+{
+    qp_in_info *in_info = (qp_in_info *) qp_in->misc;
+    qp_in_info *pcond_info = (qp_in_info *) pcond_qp_in->misc;
+
+    // no pattern in the QP or in the solver, or pattern unchanged
+    if (in_info == NULL || pcond_info == NULL || !in_info->sparsity_pattern_updated)
+    {
+        return;
+    }
+
+    ocp_qp_in *sparsity_qp = in_info->sparsity_pattern;
+    ocp_qp_in *red_sparsity_qp = ((qp_in_info *) mem->red_qp->misc)->sparsity_pattern;
+    ocp_qp_in *pcond_sparsity_qp = pcond_info->sparsity_pattern;
+
+    // the sparsity QP needs the index sets of the QP
+    for (int i = 0; i <= qp_in->dim->N; i++)
+    {
+        sparsity_qp->idxb[i] = qp_in->idxb[i];
+        sparsity_qp->idxs_rev[i] = qp_in->idxs_rev[i];
+        sparsity_qp->idxe[i] = qp_in->idxe[i];
+        sparsity_qp->diag_H_flag[i] = qp_in->diag_H_flag[i];
+    }
+
+    // classical Riccati uses sums of products only
+    d_part_cond_qp_arg_set_ric_alg(0, opts->hpipm_pcond_opts);
+    d_ocp_qp_reduce_eq_dof_lhs(sparsity_qp, red_sparsity_qp, opts->hpipm_red_opts, mem->hpipm_red_work);
+    // without condensing, the partially condensed QP is the reduced QP
+    if(mem->pcond_qp_in != mem->red_qp)
+    {
+        d_part_cond_qp_cond_lhs(red_sparsity_qp, pcond_sparsity_qp, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    }
+    // set opts back to user value 
+    d_part_cond_qp_arg_set_ric_alg(opts->ric_alg, opts->hpipm_pcond_opts);
+
+    in_info->sparsity_pattern_updated = 0;
+    pcond_info->sparsity_pattern_updated = 1;
+}
+
+
+
 int ocp_qp_partial_condensing(void *qp_in_, void *pcond_qp_in_, void *opts_, void *mem_, void *work)
 {
     ocp_qp_in *qp_in = qp_in_;
@@ -516,6 +593,9 @@ int ocp_qp_partial_condensing(void *qp_in_, void *pcond_qp_in_, void *opts_, voi
     // start timer
     acados_tic(&timer);
 
+    // compute sparsity pattern of partially condensed QP; checks internally if it has changed since last call
+    ocp_qp_partial_condensing_sparsity_pattern(qp_in, pcond_qp_in, opts, mem);
+
     // reduce eq constr DOF
     d_ocp_qp_reduce_eq_dof(qp_in, mem->red_qp, opts->hpipm_red_opts, mem->hpipm_red_work);
 
@@ -525,7 +605,8 @@ int ocp_qp_partial_condensing(void *qp_in_, void *pcond_qp_in_, void *opts_, voi
     // d_ocp_qp_print(pcond_qp_in->dim, pcond_qp_in);
 
     // convert to partially condensed qp structure
-    d_part_cond_qp_cond(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_cond(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     // stop timer
     mem->time_qp_xcond = acados_toc(&timer);
@@ -544,7 +625,8 @@ int ocp_qp_partial_condensing_condense_qp_out(void *qp_in_, void *pcond_qp_in_, 
     ocp_qp_partial_condensing_memory *mem = mem_;
 
     d_ocp_qp_reduce_eq_dof_sol(qp_in, qp_out, mem->red_sol, opts->hpipm_red_opts, mem->hpipm_red_work);
-    d_part_cond_qp_cond_sol(mem->red_qp, pcond_qp_in, mem->red_sol, pcond_qp_out, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_cond_sol(mem->red_qp, pcond_qp_in, mem->red_sol, pcond_qp_out, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     return ACADOS_SUCCESS;
 }
@@ -567,8 +649,12 @@ int ocp_qp_partial_condensing_condense_lhs(void *qp_in_, void *pcond_qp_in_, voi
 
     acados_tic(&timer);
 
+    // compute sparsity pattern of partially condensed QP; checks internally if it has changed since last call
+    ocp_qp_partial_condensing_sparsity_pattern(qp_in, pcond_qp_in, opts, mem);
+
     d_ocp_qp_reduce_eq_dof_lhs(qp_in, mem->red_qp, opts->hpipm_red_opts, mem->hpipm_red_work);
-    d_part_cond_qp_cond_lhs(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_cond_lhs(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     mem->time_qp_xcond = acados_toc(&timer);
 
@@ -599,7 +685,8 @@ int ocp_qp_partial_condensing_condense_rhs(void *qp_in_, void *pcond_qp_in_, voi
     d_ocp_qp_reduce_eq_dof_rhs(qp_in, mem->red_qp, opts->hpipm_red_opts, mem->hpipm_red_work);
 
     // convert to partially condensed qp structure
-    d_part_cond_qp_cond_rhs(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_cond_rhs(mem->red_qp, pcond_qp_in, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     // stop timer
     mem->time_qp_xcond += acados_toc(&timer);
@@ -630,7 +717,8 @@ int ocp_qp_partial_condensing_condense_rhs_seed(void *qp_in_, void *qp_seed, voi
     d_ocp_qp_reduce_eq_dof_seed(qp_in, qp_seed, mem->red_seed, opts->hpipm_red_opts, mem->hpipm_red_work);
 
     // convert to partially condensed qp structure
-    d_part_cond_qp_cond_seed(mem->red_qp, mem->red_seed, pcond_seed, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_cond_seed(mem->red_qp, mem->red_seed, pcond_seed, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     // stop timer
     mem->time_qp_xcond += acados_toc(&timer);
@@ -654,11 +742,15 @@ int ocp_qp_partial_expansion(void *pcond_qp_out_, void *qp_out_, void *opts_, vo
     acados_tic(&timer);
 
     // expand solution
-    // TODO only if N2<N
-    d_part_cond_qp_expand_sol(mem->red_qp, pcond_qp_out, mem->red_sol, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_expand_sol(mem->red_qp, pcond_qp_out, mem->red_sol, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     // restore solution
     d_ocp_qp_restore_eq_dof(mem->ptr_qp_in, mem->red_sol, qp_out, opts->hpipm_red_opts, mem->hpipm_red_work);
+
+    // the expansion copies t from the condensed solution (t_min for removed equalities),
+    // so t of qp_out is valid iff the QP solver computed t of pcond_qp_out
+    ((qp_info *) qp_out->misc)->t_computed = ((qp_info *) pcond_qp_out->misc)->t_computed;
 
     // stop timer
     mem->time_qp_xcond += acados_toc(&timer);
@@ -681,7 +773,8 @@ int ocp_qp_partial_condensing_expand_sol_seed(void *pcond_qp_out_, void *qp_out_
     acados_tic(&timer);
 
     // expand solution
-    d_part_cond_qp_expand_sol_seed(mem->red_qp, mem->red_seed, pcond_qp_out, mem->red_sol, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
+    if (mem->pcond_qp_in != mem->red_qp)
+        d_part_cond_qp_expand_sol_seed(mem->red_qp, mem->red_seed, pcond_qp_out, mem->red_sol, opts->hpipm_pcond_opts, mem->hpipm_pcond_work);
 
     // restore solution
     d_ocp_qp_restore_eq_dof_seed(mem->ptr_qp_in, mem->ptr_qp_seed, mem->red_sol, qp_out, opts->hpipm_red_opts, mem->hpipm_red_work);

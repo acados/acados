@@ -33,6 +33,7 @@ classdef AcadosOcpOptions < handle
         sim_method_newton_iter
         sim_method_newton_tol
         sim_method_jac_reuse
+        sim_method_exploit_singly_implicit
         sim_method_detect_gnsf
         time_steps
         shooting_nodes
@@ -51,6 +52,8 @@ classdef AcadosOcpOptions < handle
         qp_solver_ric_alg
         qp_solver_mu0
         qp_solver_t0_init
+        qp_solver_itref_corr_max
+        qp_solver_lq_fact
         tau_min
         rti_log_residuals
         rti_log_only_available_residuals
@@ -98,6 +101,9 @@ classdef AcadosOcpOptions < handle
         allow_direction_mode_switch_to_nominal
         hpipm_mode
         solution_sens_qp_t_lam_min
+        with_simplex_feas_detect
+        simplex_print_level
+        simplex_max_iter
         as_rti_iter
         as_rti_level
         with_adaptive_levenberg_marquardt
@@ -164,6 +170,7 @@ classdef AcadosOcpOptions < handle
             obj.sim_method_newton_iter = 3;
             obj.sim_method_newton_tol = 0.0;
             obj.sim_method_jac_reuse = 0;
+            obj.sim_method_exploit_singly_implicit = true;
             obj.time_steps = [];
             obj.Tsim = [];
             obj.qp_solver = 'PARTIAL_CONDENSING_HPIPM';
@@ -178,6 +185,8 @@ classdef AcadosOcpOptions < handle
             obj.qp_solver_ric_alg = 1;
             obj.qp_solver_mu0 = 0;
             obj.qp_solver_t0_init = 2;
+            obj.qp_solver_itref_corr_max = -1;
+            obj.qp_solver_lq_fact = -1;
             obj.tau_min = 0;
             obj.rti_log_residuals = 0;
             obj.rti_log_only_available_residuals = 0;
@@ -230,6 +239,10 @@ classdef AcadosOcpOptions < handle
 
             obj.hpipm_mode = 'BALANCE';
             obj.solution_sens_qp_t_lam_min = 1e-9;
+            % FLEX-E simplex feasibility stage of FULL_CONDENSING_HPIPM
+            obj.with_simplex_feas_detect = 0;
+            obj.simplex_print_level = 0;
+            obj.simplex_max_iter = 2000;
             obj.as_rti_iter = 1;
             obj.as_rti_level = 4;
             obj.with_adaptive_levenberg_marquardt = 0;
@@ -287,7 +300,7 @@ classdef AcadosOcpOptions < handle
 
         function s = convert_to_struct_for_json_dump(self)
             s = self.to_struct();
-            s = prepare_struct_for_json_dump(s, {'time_steps', 'shooting_nodes', 'cost_scaling', 'sim_method_num_stages', 'sim_method_num_steps', 'sim_method_jac_reuse', 'custom_templates'}, {});
+            s = prepare_struct_for_json_dump(s, {'time_steps', 'shooting_nodes', 'cost_scaling', 'sim_method_num_stages', 'sim_method_num_steps', 'sim_method_jac_reuse', 'sim_method_exploit_singly_implicit', 'custom_templates'}, {});
         end
     end
     methods (Static)

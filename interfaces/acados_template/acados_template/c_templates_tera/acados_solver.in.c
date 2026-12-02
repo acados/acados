@@ -2708,6 +2708,7 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     for (int i = 0; i < N; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_newton_tol", &newton_tol_val);
 
+    bool tmp_bool;
     // set up sim_method_jac_reuse
     {%- set all_equal = true %}
     {%- set val = solver_options.sim_method_jac_reuse[0] %}
@@ -2718,7 +2719,7 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
         {%- endif %}
     {%- endfor %}
   {%- if all_equal == true %}
-    bool tmp_bool = (bool) {{ solver_options.sim_method_jac_reuse[0] }};
+    tmp_bool = (bool) {{ solver_options.sim_method_jac_reuse[0] }};
     for (int i = 0; i < N; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse", &tmp_bool);
   {%- else %}
@@ -2730,6 +2731,30 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     for (int i = 0; i < N; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse", &sim_method_jac_reuse[i]);
     free(sim_method_jac_reuse);
+  {%- endif %}
+
+    // set up sim_method_exploit_singly_implicit
+    {%- set all_equal = true %}
+    {%- set val = solver_options.sim_method_exploit_singly_implicit[0] %}
+    {%- for j in range(start=1, end=solver_options.N_horizon) %}
+        {%- if val != solver_options.sim_method_exploit_singly_implicit[j] %}
+            {%- set_global all_equal = false %}
+            {%- break %}
+        {%- endif %}
+    {%- endfor %}
+  {%- if all_equal == true %}
+    tmp_bool = (bool) {{ solver_options.sim_method_exploit_singly_implicit[0] }};
+    for (int i = 0; i < N; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_exploit_singly_implicit", &tmp_bool);
+  {%- else %}
+    bool* sim_method_exploit_singly_implicit = malloc(N*sizeof(bool));
+    {%- for j in range(end=solver_options.N_horizon) %}
+    sim_method_exploit_singly_implicit[{{ j }}] = (bool){{ solver_options.sim_method_exploit_singly_implicit[j] }};
+    {%- endfor %}
+
+    for (int i = 0; i < N; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_exploit_singly_implicit", &sim_method_exploit_singly_implicit[i]);
+    free(sim_method_exploit_singly_implicit);
   {%- endif %}
 
 {%- if code_gen_options.sens_forw_p %}
@@ -2823,6 +2848,15 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_min_step_norm", &nlp_solver_tol_min_step_norm);
 {%- endif %}
 
+{%- if solver_options.qp_solver == "FULL_CONDENSING_HPIPM" %}
+    int qp_with_simplex_feas_detect = {{ solver_options.with_simplex_feas_detect }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_with_simplex_feas_detect", &qp_with_simplex_feas_detect);
+    int qp_simplex_print_level = {{ solver_options.simplex_print_level }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_print_level", &qp_simplex_print_level);
+    int qp_simplex_max_iter = {{ solver_options.simplex_max_iter }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_max_iter", &qp_simplex_max_iter);
+{%- endif %}
+
 {%- if solver_options.qp_solver is containing("HPIPM") %}
     // set HPIPM mode: should be done before setting other QP solver options
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");
@@ -2834,6 +2868,16 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
 
     int qp_solver_t0_init = {{ solver_options.qp_solver_t0_init }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_t0_init", &qp_solver_t0_init);
+
+{% if solver_options.qp_solver_itref_corr_max >= 0 %}
+    int qp_solver_itref_corr_max = {{ solver_options.qp_solver_itref_corr_max }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_itref_corr_max", &qp_solver_itref_corr_max);
+{%- endif %}
+
+{% if solver_options.qp_solver_lq_fact >= 0 %}
+    int qp_solver_lq_fact = {{ solver_options.qp_solver_lq_fact }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_lq_fact", &qp_solver_lq_fact);
+{%- endif %}
 {%- endif %}
 
 {% if solver_options.tau_min > 0 %}
@@ -4117,8 +4161,12 @@ void {{ name }}_acados_print_stats({{ name }}_solver_capsule* capsule)
 
 {% if solver_options.nlp_solver_type == "SQP" %}
     printf("iter\tres_stat\tres_eq\t\tres_ineq\tres_comp\tqp_stat\tqp_iter\talpha");
-    if (stat_n > 8)
-        printf("\t\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp");
+    {%- if solver_options.nlp_solver_ext_qp_res %}
+    printf("\t\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp");
+    {%- endif %}
+    {%- if solver_options.qp_solver is containing('HPIPM') %}
+    printf("\tlq\titref_c");
+    {%- endif %}
     printf("\n");
     for (int i = 0; i < nrow; i++)
     {

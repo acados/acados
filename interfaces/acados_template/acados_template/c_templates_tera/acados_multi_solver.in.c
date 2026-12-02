@@ -2521,6 +2521,15 @@ void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_min_step_norm", &nlp_solver_tol_min_step_norm);
 {%- endif %}
 
+{%- if solver_options.qp_solver == "FULL_CONDENSING_HPIPM" %}
+    int qp_with_simplex_feas_detect = {{ solver_options.with_simplex_feas_detect }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_with_simplex_feas_detect", &qp_with_simplex_feas_detect);
+    int qp_simplex_print_level = {{ solver_options.simplex_print_level }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_print_level", &qp_simplex_print_level);
+    int qp_simplex_max_iter = {{ solver_options.simplex_max_iter }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_max_iter", &qp_simplex_max_iter);
+{%- endif %}
+
 {%- if solver_options.qp_solver is containing("HPIPM") %}
     // set HPIPM mode: should be done before setting other QP solver options
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");
@@ -2532,6 +2541,16 @@ void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
 
     int qp_solver_t0_init = {{ solver_options.qp_solver_t0_init }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_t0_init", &qp_solver_t0_init);
+
+{% if solver_options.qp_solver_itref_corr_max >= 0 %}
+    int qp_solver_itref_corr_max = {{ solver_options.qp_solver_itref_corr_max }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_itref_corr_max", &qp_solver_itref_corr_max);
+{%- endif %}
+
+{% if solver_options.qp_solver_lq_fact >= 0 %}
+    int qp_solver_lq_fact = {{ solver_options.qp_solver_lq_fact }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_lq_fact", &qp_solver_lq_fact);
+{%- endif %}
 {%- endif %}
 
 {% if solver_options.tau_min > 0 %}
@@ -2719,6 +2738,12 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     sim_method_jac_reuse[{{ j }}] = (bool){{ solver_options.sim_method_jac_reuse[j] }};
     {%- endfor %}
 
+    // set up sim_method_exploit_singly_implicit
+    bool* sim_method_exploit_singly_implicit = malloc(N*sizeof(bool));
+    {%- for j in range(end=N_horizon) %}
+    sim_method_exploit_singly_implicit[{{ j }}] = (bool){{ solver_options.sim_method_exploit_singly_implicit[j] }};
+    {%- endfor %}
+
     {%- for jj in range(end=n_phases) %}{# phases loop !#}
 
 {%- if phases_dims[jj].nz > 0 %}
@@ -2747,7 +2772,7 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_newton_tol", &newton_tol_val);
 
-    // possibly varying: sim_method_num_steps, sim_method_num_stages, sim_method_jac_reuse
+    // possibly varying: sim_method_num_steps, sim_method_num_stages, sim_method_jac_reuse, sim_method_exploit_singly_implicit
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_num_steps", &sim_method_num_steps[i]);
 
@@ -2756,6 +2781,9 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
 
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse", &sim_method_jac_reuse[i]);
+
+    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_exploit_singly_implicit", &sim_method_exploit_singly_implicit[i]);
 
 {%- if mocp_opts.cost_discretization[jj] == "INTEGRATOR" %}
     tmp_bool = true;

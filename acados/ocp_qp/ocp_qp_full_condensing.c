@@ -82,6 +82,10 @@ void *ocp_qp_full_condensing_dims_assign(void *config, int N, void *raw_memory)
     d_ocp_qp_dim_create(N, dims->red_dims, c_ptr);
     c_ptr += d_ocp_qp_dim_memsize(N);
 
+    // no qp_dims_info, i.e. no sparsity pattern
+    dims->orig_dims->misc = NULL;
+    dims->red_dims->misc = NULL;
+
     assert((char *) raw_memory + ocp_qp_full_condensing_dims_calculate_size(config, N) >= c_ptr);
 
     return dims;
@@ -92,6 +96,16 @@ void *ocp_qp_full_condensing_dims_assign(void *config, int N, void *raw_memory)
 void ocp_qp_full_condensing_dims_set(void *config_, void *dims_, int stage, const char *field, int *value)
 {
     ocp_qp_full_condensing_dims *dims = dims_;
+
+    // orig_dims has no qp_dims_info, and dense solvers do not use a sparsity pattern
+    if (!strcmp(field, "with_sparsity"))
+    {
+        if (*value != 0)
+        {
+            printf("\nWARNING: ocp_qp_full_condensing_dims_set: with_sparsity has no effect with full condensing, the sparsity pattern is ignored.\n");
+        }
+        return;
+    }
 
     ocp_qp_dims_set(config_, dims->orig_dims, stage, field, value);
 
@@ -587,6 +601,10 @@ int ocp_qp_full_expansion(void *fcond_qp_out_, void *qp_out_, void *opts_, void 
 
     // restore solution
     d_ocp_qp_restore_eq_dof(mem->ptr_qp_in, mem->red_sol, qp_out, opts->hpipm_red_opts, mem->hpipm_red_work);
+
+    // the expansion copies t from the condensed solution (t_min for removed equalities),
+    // so t of qp_out is valid iff the QP solver computed t of fcond_qp_out
+    ((qp_info *) qp_out->misc)->t_computed = ((qp_info *) fcond_qp_out->misc)->t_computed;
 
     // stop timer
     mem->time_qp_xcond += acados_toc(&timer);

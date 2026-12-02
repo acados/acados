@@ -12,7 +12,7 @@ from deprecated.sphinx import deprecated
 from .utils import check_if_nparray_and_flatten, use_int_or_cast_to_1d_nparray
 
 INTEGRATOR_TYPES = ('ERK', 'ERK_WITH_COST', 'IRK', 'GNSF', 'DISCRETE', 'LIFTED_IRK')
-COLLOCATION_TYPES = ('GAUSS_RADAU_IIA', 'GAUSS_LEGENDRE', 'EXPLICIT_RUNGE_KUTTA')
+COLLOCATION_TYPES = ('GAUSS_RADAU_IIA', 'GAUSS_LEGENDRE', 'EXPLICIT_RUNGE_KUTTA', 'SDIRK', 'ESDIRK', 'DIRK')
 COST_DISCRETIZATION_TYPES = ('EULER', 'INTEGRATOR')
 
 class AcadosOcpOptions:
@@ -42,6 +42,7 @@ class AcadosOcpOptions:
         self.__sim_method_newton_iter = 3
         self.__sim_method_newton_tol = 0.0
         self.__sim_method_jac_reuse = 0
+        self.__sim_method_exploit_singly_implicit = True
         self.__shooting_nodes = None
         self.__time_steps = None
         self.__cost_scaling = None
@@ -59,6 +60,8 @@ class AcadosOcpOptions:
         self.__qp_solver_ric_alg = 1
         self.__qp_solver_mu0 = 0.0
         self.__qp_solver_t0_init = 2
+        self.__qp_solver_itref_corr_max = -1
+        self.__qp_solver_lq_fact = -1
         self.__tau_min = 0.0
         self.__qp_solver_binary_horizon = -1
         self.__qp_solver_rel_subopt = 0.0
@@ -111,6 +114,9 @@ class AcadosOcpOptions:
         self.__globalization_full_step_dual = None
         self.__globalization_eps_sufficient_descent = None
         self.__hpipm_mode = 'BALANCE'
+        self.__with_simplex_feas_detect = 0
+        self.__simplex_print_level = 0
+        self.__simplex_max_iter = 2000
         self.__as_rti_iter = 1
         self.__as_rti_level = 4
         self.__with_adaptive_levenberg_marquardt = False
@@ -408,6 +414,55 @@ class AcadosOcpOptions:
             raise TypeError('Invalid custom_update_copy, expected a bool.\n')
 
     @property
+    def with_simplex_feas_detect(self):
+        """
+        Toggle feasibility detection for the HPIPM dense QP (FULL_CONDENSING_HPIPM) using a feasibility LP solved with simplex.
+        0: off, 1: on.
+        If the LP proves the QP infeasible, the QP solver returns ACADOS_INFEASIBLE (9); if it can neither prove
+        feasibility nor infeasibility, ACADOS_INFEASIBILITY_DETECTION_FAILED (10).
+
+        Default: 0
+        """
+        return self.__with_simplex_feas_detect
+
+    @with_simplex_feas_detect.setter
+    def with_simplex_feas_detect(self, with_simplex_feas_detect):
+        if not isinstance(with_simplex_feas_detect, int):
+            raise ValueError(f'Invalid with_simplex_feas_detect value. with_simplex_feas_detect must be an integer, got {type(with_simplex_feas_detect)}.')
+        self.__with_simplex_feas_detect = with_simplex_feas_detect
+
+    @property
+    def simplex_print_level(self):
+        """
+        Print level of the simplex feasibility LP, requires with_simplex_feas_detect = 1.
+        0: no printing, 1: print warning & final report, 2: print LP, simplex iterations and basis.
+
+        Default: 0
+        """
+        return self.__simplex_print_level
+
+    @simplex_print_level.setter
+    def simplex_print_level(self, simplex_print_level):
+        if not isinstance(simplex_print_level, int):
+            raise ValueError(f'Invalid simplex_print_level value. simplex_print_level must be an integer, got {type(simplex_print_level)}.')
+        self.__simplex_print_level = simplex_print_level
+
+    @property
+    def simplex_max_iter(self):
+        """
+        Maximum number of simplex iterations of the feasibility LP, requires with_simplex_feas_detect = 1.
+
+        Default: 2000
+        """
+        return self.__simplex_max_iter
+
+    @simplex_max_iter.setter
+    def simplex_max_iter(self, simplex_max_iter):
+        if not isinstance(simplex_max_iter, int):
+            raise ValueError(f'Invalid simplex_max_iter value. simplex_max_iter must be an integer, got {type(simplex_max_iter)}.')
+        self.__simplex_max_iter = simplex_max_iter
+
+    @property
     def hpipm_mode(self):
         """
         Mode of HPIPM to be used,
@@ -429,6 +484,36 @@ class AcadosOcpOptions:
             raise ValueError('Invalid hpipm_mode value. Possible values are:\n\n' \
                     + ',\n'.join(hpipm_modes) + '.\n\nYou have: ' + hpipm_mode + '.\n\n')
         self.__hpipm_mode = hpipm_mode
+
+    @property
+    def qp_solver_itref_corr_max(self):
+        """Maximum HPIPM iterative refinement steps for the corrector.
+
+        Default: -1, which uses the value selected by hpipm_mode.
+        """
+        return self.__qp_solver_itref_corr_max
+
+    @qp_solver_itref_corr_max.setter
+    def qp_solver_itref_corr_max(self, value):
+        if type(value) is int and value >= -1:
+            self.__qp_solver_itref_corr_max = value
+        else:
+            raise ValueError('Invalid qp_solver_itref_corr_max value. Expected -1 or a nonnegative integer.')
+
+    @property
+    def qp_solver_lq_fact(self):
+        """HPIPM factorization strategy: 0 syrk+potrf, 1 mixed, 2 LQ.
+
+        Default: -1, which uses the value selected by hpipm_mode.
+        """
+        return self.__qp_solver_lq_fact
+
+    @qp_solver_lq_fact.setter
+    def qp_solver_lq_fact(self, value):
+        if type(value) is int and value in (-1, 0, 1, 2):
+            self.__qp_solver_lq_fact = value
+        else:
+            raise ValueError('Invalid qp_solver_lq_fact value. Expected one of -1, 0, 1, or 2.')
 
     @property
     def hessian_approx(self):
@@ -509,7 +594,7 @@ class AcadosOcpOptions:
     def collocation_type(self):
         """Collocation type (only relevant for implicit integrators).
 
-        Valid values are: ('GAUSS_RADAU_IIA', 'GAUSS_LEGENDRE', 'EXPLICIT_RUNGE_KUTTA').
+        Valid values are: ('GAUSS_RADAU_IIA', 'GAUSS_LEGENDRE', 'EXPLICIT_RUNGE_KUTTA', 'SDIRK', 'ESDIRK', 'DIRK').
 
         Default: GAUSS_LEGENDRE.
 
@@ -898,6 +983,20 @@ class AcadosOcpOptions:
     @sim_method_jac_reuse.setter
     def sim_method_jac_reuse(self, sim_method_jac_reuse):
         self.__sim_method_jac_reuse = use_int_or_cast_to_1d_nparray(sim_method_jac_reuse, 'sim_method_jac_reuse')
+
+    @property
+    def sim_method_exploit_singly_implicit(self):
+        """
+        Boolean determining if jacobians are reused, exploiting singly explicit structure in SDIRK methods.
+        False (no reuse); True (reuse).
+        Turning this off can be more efficient in edge cases, particularly for high stage count methods in concert with small systems.
+        Default: True
+        """
+        return self.__sim_method_exploit_singly_implicit
+
+    @sim_method_exploit_singly_implicit.setter
+    def sim_method_exploit_singly_implicit(self, sim_method_exploit_singly_implicit):
+        self.__sim_method_exploit_singly_implicit = use_int_or_cast_to_1d_nparray(sim_method_exploit_singly_implicit, 'sim_method_exploit_singly_implicit')
 
     @property
     def qp_solver_tol_stat(self):
@@ -2429,9 +2528,10 @@ class AcadosOcpQpOptions:
                    'FULL_CONDENSING_QPOASES', 'FULL_CONDENSING_HPIPM',
                    'PARTIAL_CONDENSING_QPDUNES', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL',
                    'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP')
-    _fields = ['tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp', 'iter_max', 
+    _fields = ['tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp', 'iter_max',
                'warm_start', 'print_level', 'cond_ric_alg']
     _pcond_fields = ['cond_N', 'cond_block_size']
+    _fcond_fields = ['with_simplex_feas_detect', 'simplex_print_level', 'simplex_max_iter']
     _double_fields = ['tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp']
 
     def __init__(self):
@@ -2445,7 +2545,11 @@ class AcadosOcpQpOptions:
         self.__print_level = None
         self.__cond_N = None
         self.__cond_block_size = None
+        self.__with_simplex_feas_detect = 0
+        self.__simplex_print_level = 0
+        self.__simplex_max_iter = 2000
         self.__cond_ric_alg = None
+        self.__with_sparsity = False
 
     @classmethod
     def _supported_fields(cls, qp_solver: str) -> list:
@@ -2455,6 +2559,8 @@ class AcadosOcpQpOptions:
         fields = list(cls._fields)
         if 'PARTIAL_CONDENSING' in qp_solver:
             fields += cls._pcond_fields
+        if 'FULL_CONDENSING_HPIPM' in qp_solver:
+            fields += cls._fcond_fields
         return fields
 
     @property
@@ -2625,7 +2731,7 @@ class AcadosOcpQpOptions:
 
         For HPIPM:
         - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
-        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option. NOTE: this is the same as 0, as acados resets the initial guess of primal variables to zero, as QPs have primal variables in delta space.
+        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
         - 2: t and lam are clipped with 0.1 from below, otherwise QP initialization is exactly what is in qp_out before
         - 3: QP initialization is exactly what is in qp_out before
 
@@ -2714,6 +2820,67 @@ class AcadosOcpQpOptions:
         else:
             raise ValueError(f'Invalid cond_ric_alg value. cond_ric_alg must be in [0, 1], got {cond_ric_alg}.')
 
+    @property
+    def with_simplex_feas_detect(self):
+        """
+        Toggling feasibility detection for HPIPM dense QP using feasibility LP based on simplex.
+        """
+        return self.__with_simplex_feas_detect
+
+    @with_simplex_feas_detect.setter
+    def with_simplex_feas_detect(self, with_simplex_feas_detect):
+        if not isinstance(with_simplex_feas_detect, int):
+            raise ValueError(f'Invalid with_simplex_feas_detect value. with_simplex_feas_detect must be an integer, got {type(with_simplex_feas_detect)}.')
+        self.__with_simplex_feas_detect = with_simplex_feas_detect
+
+    @property
+    def simplex_print_level(self):
+        """
+        Setting print level of feasibility LP based on simplex, set with_simplex_feas_detect = 1.
+        Print levels:
+            - 0: no printing,
+            - 1: print warning & final report,
+            - 2: print LP in, print simplex iterations and basis
+        """
+        return self.__simplex_print_level
+
+    @simplex_print_level.setter
+    def simplex_print_level(self, simplex_print_level):
+        if not isinstance(simplex_print_level, int):
+            raise ValueError(f'Invalid simplex_print_level value. simplex_print_level must be an integer, got {type(simplex_print_level)}.')
+        self.__simplex_print_level = simplex_print_level
+
+    @property
+    def simplex_max_iter(self):
+        """
+        Maximum number of simplex iterations of the feasibility LP, requires with_simplex_feas_detect = 1.
+        """
+        return self.__simplex_max_iter
+
+    @simplex_max_iter.setter
+    def simplex_max_iter(self, simplex_max_iter):
+        if not isinstance(simplex_max_iter, int):
+            raise ValueError(f'Invalid simplex_max_iter value. simplex_max_iter must be an integer, got {type(simplex_max_iter)}.')
+        self.__simplex_max_iter = simplex_max_iter
+
+    @property
+    def with_sparsity(self):
+        """
+        If True, the QP is created with sparsity patterns for the matrices A, B, Q, S, R, C, D.
+        The patterns are all ones by default, i.e. dense.
+        Entries that are zero in a pattern are treated as zero by the QP solver.
+        Currently only supported for PARTIAL_CONDENSING_OSQP.
+        Default: :code:`False`
+        """
+        return self.__with_sparsity
+
+    @with_sparsity.setter
+    def with_sparsity(self, with_sparsity):
+        if isinstance(with_sparsity, bool):
+            self.__with_sparsity = with_sparsity
+        else:
+            raise ValueError(f'Invalid with_sparsity value. with_sparsity must be a bool, got {with_sparsity}.')
+
     def make_consistent(self, N_horizon: int):
         """
         Make options consistent with given N_horizon.
@@ -2730,6 +2897,10 @@ class AcadosOcpQpOptions:
                 raise ValueError(f'sum(cond_block_size) = {sum(self.cond_block_size)} != N = {N_horizon}.')
             if len(self.cond_block_size) != self.cond_N+1:
                 raise ValueError(f'cond_block_size = {self.cond_block_size} should have length cond_N+1 = {self.cond_N+1}.')
+
+        # sparsity options
+        if self.with_sparsity and self.qp_solver not in ['PARTIAL_CONDENSING_OSQP']:
+            raise ValueError(f'with_sparsity is only supported for PARTIAL_CONDENSING_OSQP, but qp_solver = {self.qp_solver}.')
 
     def get(self, key, default=None):
         """
@@ -2751,14 +2922,14 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
     _qp_solvers = ('PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM')
     _fields = ['hpipm_mode'] + AcadosOcpQpOptions._fields + [
-               'mu0', 't0_init', 'alpha_min', 'tol_dual_gap', 'reg_prim', 
-               'lam_min', 't_min', 'lam0_min', 't0_min',
-               'm_safe', 'pred_corr', 'comp_res_exit', 'comp_res_pred', 'split_step', 
+               'mu0', 't0_init', 'alpha_min', 'tol_dual_gap', 'reg_prim',
+               'lam_min', 't_min', 'lam0_min', 't0_min', 'tau_min',
+               'm_safe', 'pred_corr', 'comp_res_exit', 'comp_res_pred', 'split_step',
                't_lam_min', 'update_fact_exit']
     _ocp_fields = ['ric_alg', 'comp_dual_sol_eq', 'var_init_scheme']
     _double_fields = AcadosOcpQpOptions._double_fields + [
-                     'mu0', 'alpha_min', 'tol_dual_gap', 'reg_prim', 
-                     'lam_min', 't_min', 'lam0_min', 't0_min',
+                     'mu0', 'alpha_min', 'tol_dual_gap', 'reg_prim',
+                     'lam_min', 't_min', 'lam0_min', 't0_min', 'tau_min',
                      'm_safe']
 
     def __init__(self):
@@ -2774,6 +2945,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         self.__t_min = None
         self.__lam0_min = None
         self.__t0_min = None
+        self.__tau_min = None
         self.__m_safe = None
         self.__pred_corr = None
         self.__comp_dual_sol_eq = None
@@ -3007,6 +3179,25 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
             self.__t0_min = t0_min
         else:
             raise ValueError('Invalid t0_min value. t0_min must be a nonnegative float.')
+
+    @property
+    def tau_min(self):
+        """
+        HPIPM: minimum value of the barrier parameter tau.
+        In acados this relaxes the complementarity conditions to lam * t = tau_min,
+        i.e. the QP solution is the one of the corresponding barrier problem.
+
+        Type: float >= 0
+        Default: None
+        """
+        return self.__tau_min
+
+    @tau_min.setter
+    def tau_min(self, tau_min):
+        if isinstance(tau_min, float) and tau_min >= 0:
+            self.__tau_min = tau_min
+        else:
+            raise ValueError('Invalid tau_min value. tau_min must be a nonnegative float.')
 
     @property
     def m_safe(self):
