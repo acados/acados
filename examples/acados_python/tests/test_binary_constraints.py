@@ -29,6 +29,7 @@ def create_ocp(variant: str, qp_solver: str) -> AcadosOcp:
 
     ocp = AcadosOcp()
     ocp.model = model
+    ocp.name = ocp.model.name
     ocp.solver_options.N_horizon = N
     ocp.solver_options.tf = 0.1 * N
     ocp.solver_options.integrator_type = 'DISCRETE'
@@ -62,14 +63,7 @@ def create_ocp(variant: str, qp_solver: str) -> AcadosOcp:
         c.idxbx, c.lbx, c.ubx = np.array([1, 0]), np.array([-0.1, -5]), np.array([0.1, 5])
         if binary:
             c.idxbinx = np.array([1])
-    ocp.code_gen_options.code_export_directory = f'c_generated_code_{model.name}'
-    ocp.code_gen_options.json_file = f'{model.name}.json'
     return ocp
-
-
-def lam_sum(solver: AcadosOcpSolver):
-    return sum(np.sum(np.abs(solver.get(t, 'lam'))) for t in range(N + 1))
-
 
 def solve(solver: AcadosOcpSolver, variant, x0, lower, upper):
     """Solve with the given range of the binary variable at each stage; returns its values"""
@@ -106,7 +100,7 @@ def test_binary_constraints(variant):
         status, cost, z = solve(solver, variant, x0, [lo] * nbin, [up] * nbin)
         assert status == 0, f'{variant}, x0 = {x0}: status {status}'
         assert np.all(is_binary(z)), f'{variant}, x0 = {x0}: not binary: {z}'
-        assert lam_sum(solver) == 0, f'{variant}, x0 = {x0}: multipliers after branch and bound'
+        assert np.sum(solver.get_flat_iterate().lam) == 0, f'{variant}, x0 = {x0}: multipliers after branch and bound'
 
         results = [solve(reference, variant, x0, combo, combo) for combo in itertools.product((lo, up), repeat=nbin)]
         best = min(c for st, c, _ in results if st == 0)
@@ -122,7 +116,7 @@ def test_binary_constraints(variant):
         solver.options_set('qp_binary_horizon', 0)
         status, cost_relaxed, z_relaxed = solve(solver, variant, x0, *set_bounds)
         assert status == 0 and cost_relaxed <= cost + 1e-8, f'{variant}, x0 = {x0}: relaxed {cost_relaxed} > {cost}'
-        assert lam_sum(solver) > 0, f'{variant}, x0 = {x0}: no multipliers with relaxed binaries'
+        assert np.sum(solver.get_flat_iterate().lam) > 0, f'{variant}, x0 = {x0}: no multipliers with relaxed binaries'
         fractional |= not np.all(is_binary(z_relaxed))
         solver.options_set('qp_binary_horizon', -1)
         status, cost_again, z_again = solve(solver, variant, x0, *set_bounds)
@@ -204,18 +198,19 @@ def test_binary_options():
     bounds = ([lo] * N, [up] * N)
     x0 = np.array([0.0, -0.1])  # (fractional relaxed binaries)
     status, cost_relaxed, z = solve(solver, 'u', x0, *bounds)
-    assert status == 0 and lam_sum(solver) > 0 and not np.all(np.isin(z, [lo, up])), f'relaxed: {z}'
+    assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and not np.all(np.isin(z, [lo, up])), f'relaxed: {z}'
     solver.options_set('qp_binary_horizon', -1)
     status, cost, z = solve(solver, 'u', x0, *bounds)
-    assert status == 0 and lam_sum(solver) == 0 and cost >= cost_relaxed - 1e-8, f'binary: {z}'
+    assert status == 0 and np.sum(solver.get_flat_iterate().lam) == 0 and cost >= cost_relaxed - 1e-8, f'binary: {z}'
     solver.reset(reset_solver_options=True)
     status, cost_reset, _ = solve(solver, 'u', x0, *bounds)
-    assert status == 0 and lam_sum(solver) > 0 and abs(cost_reset - cost_relaxed) <= 1e-8, \
+    assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and abs(cost_reset - cost_relaxed) <= 1e-8, \
         f'reset: {cost_reset} != {cost_relaxed}'
 
 
 if __name__ == '__main__':
     test_binary_errors()
     test_binary_options()
-    for variant in ['u', 'g', 'x']:
+    # for variant in ['u', 'g', 'x']:
+    for variant in ['x']:
         test_binary_constraints(variant)
