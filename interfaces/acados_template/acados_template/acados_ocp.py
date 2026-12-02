@@ -2789,6 +2789,10 @@ class AcadosOcp:
                         setattr(ocp, 'simulink_opts', AcadosOcpSimulinkOptions.from_dict(val))
                     elif field == 'ros_opts':
                         setattr(ocp, 'ros_opts', AcadosOcpRosOptions.from_dict(val))
+            elif isinstance(getattr(cls, field, None), RemovedAttribute):
+                # e.g. top-level code_export_directory written by the MATLAB interface,
+                # the values are contained in code_gen_options
+                continue
             else:
                 setattr(ocp, field, dict.get(field))
 
