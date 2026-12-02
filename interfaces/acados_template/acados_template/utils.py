@@ -48,6 +48,30 @@ def set_directory(path: str):
         os.chdir(origin)
 
 
+class RemovedAttribute:
+    """
+    Descriptor for an attribute that has been removed after its deprecation.
+    Reading or writing it raises an AttributeError that points to the replacement,
+    such that old code fails loudly instead of silently setting an unused attribute.
+    """
+    def __init__(self, replacement: str):
+        self.replacement = replacement
+
+    def __set_name__(self, owner, name):
+        self.name = f"{owner.__name__}.{name}"
+
+    def _raise(self):
+        raise AttributeError(f"{self.name} has been removed, use {self.replacement} instead.")
+
+    def __get__(self, obj, objtype=None):
+        if obj is None:
+            return self
+        self._raise()
+
+    def __set__(self, obj, value):
+        self._raise()
+
+
 def check_if_square(mat: np.ndarray, name: str):
     if mat.shape[0] != mat.shape[1]:
         raise ValueError(f"Matrix {name} must be square, got shape {mat.shape}.")

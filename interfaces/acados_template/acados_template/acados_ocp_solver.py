@@ -25,11 +25,11 @@ from typing import Union, Optional, List, Tuple, Sequence, Dict
 
 import numpy as np
 import scipy.linalg
-from deprecated.sphinx import deprecated
 from .builders import CMakeBuilder
 from .acados_ocp import AcadosOcp
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .gnsf import detect_gnsf_structure
+from .utils import RemovedAttribute
 from .utils import (get_shared_lib_ext, get_shared_lib_prefix, get_shared_lib_dir, get_shared_lib,
                     make_object_json_dumpable, verbose_system_call,
                     acados_lib_is_compiled_with_openmp, set_directory, status_to_str, hash_class_instance,
@@ -92,12 +92,6 @@ class AcadosOcpSolver:
 
     @property
     def ocp(self,):
-        """ The OCP description from which the solver was created."""
-        return self.__ocp
-
-    @property
-    @deprecated(version="0.5.5", reason="acados_ocp is deprecated, use ocp instead.")
-    def acados_ocp(self,):
         """ The OCP description from which the solver was created."""
         return self.__ocp
 
@@ -241,6 +235,10 @@ class AcadosOcpSolver:
     @property
     def N(self) -> int:
         return self.__N
+
+    # removed after deprecation
+    acados_ocp = RemovedAttribute("AcadosOcpSolver.ocp")
+    get_optimal_value_gradient = RemovedAttribute("AcadosOcpSolver.eval_and_get_optimal_value_gradient()")
 
     def __init__(self, ocp: Union[AcadosOcp, AcadosMultiphaseOcp, None],
                  json_file: Optional[str] = None,
@@ -842,11 +840,6 @@ class AcadosOcpSolver:
             raise NotImplementedError(f"eval_and_get_optimal_value_hessian is not implemented for {with_respect_to=}.")
 
         return hess
-
-
-    @deprecated(version="0.4.0", reason="Use eval_and_get_optimal_value_gradient() instead.")
-    def get_optimal_value_gradient(self, with_respect_to: str = "initial_state") -> np.ndarray:
-        return self.eval_and_get_optimal_value_gradient(with_respect_to)
 
 
     def _ensure_solution_sensitivities_available(self, parametric=True, forward=False) -> None:

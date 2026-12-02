@@ -139,7 +139,7 @@ def main():
         labels.append(variant)
 
         ocp_solver = create_ocp_solver(variant)
-        ocp = ocp_solver.acados_ocp
+        ocp = ocp_solver.ocp
 
         status = ocp_solver.solve()
 

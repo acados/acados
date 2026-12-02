@@ -217,7 +217,7 @@ class AcadosSimSolver:
         self.__acados_lib_uses_omp = acados_lib_is_compiled_with_openmp(self.__acados_lib, verbose)
 
         libacados_sim_solver_name = f'{lib_prefix}acados_sim_solver_{self.sim.name}{lib_ext}'
-        self.shared_lib_name = os.path.join(sim.code_export_directory, libacados_sim_solver_name)
+        self.shared_lib_name = os.path.join(sim.code_gen_options.code_export_directory, libacados_sim_solver_name)
         self.shared_lib = get_shared_lib(self.shared_lib_name, winmode=self.winmode)
 
         # create capsule
