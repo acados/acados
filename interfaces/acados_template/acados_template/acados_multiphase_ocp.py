@@ -28,7 +28,8 @@ from .utils import hash_class_instance, make_object_json_dumpable, format_class_
 
 def find_non_default_fields_of_obj(obj: Union[AcadosOcpCost, AcadosOcpConstraints, AcadosOcpOptions], stage_type='all') -> list:
 
-    all_fields = [field for field in dir(obj) if not field.startswith("_")]
+    all_fields = [field for field in dir(obj) if not field.startswith("_")
+                  and not isinstance(getattr(type(obj), field, None), RemovedAttribute)]
 
     # remove special properties which are translated to other fields
     if isinstance(obj, AcadosOcpConstraints):
