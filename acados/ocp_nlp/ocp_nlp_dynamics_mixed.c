@@ -70,7 +70,6 @@ void *ocp_nlp_dynamics_mixed_dims_assign(void *config_, void *raw_memory)
 }
 
 
-// setters
 void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *field, int* value)
 {
     ocp_nlp_dynamics_mixed_dims *dims = (ocp_nlp_dynamics_mixed_dims *) dims_;
@@ -155,7 +154,6 @@ void ocp_nlp_dynamics_mixed_dims_get(void *config_, void *dims_, const char *fie
         // get GNSF dims from integrator module
         ocp_nlp_dynamics_config *dyn_config = (ocp_nlp_dynamics_config *) config_;
         sim_config *sim_config_ = (sim_config *) dyn_config->sim_solver;
-
         sim_config_->dims_get(sim_config_, dims->sim, field, value);
     }
 }
@@ -328,7 +326,6 @@ acados_size_t ocp_nlp_dynamics_mixed_memory_calculate_size(void *config_, void *
     ocp_nlp_dynamics_mixed_dims *dims = dims_;
     ocp_nlp_dynamics_mixed_opts *opts = opts_;
 
-    // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
     int nx1 = dims->nx1;
@@ -359,7 +356,6 @@ void *ocp_nlp_dynamics_mixed_memory_assign(void *config_, void *dims_, void *opt
 
     char *c_ptr = (char *) raw_memory;
 
-    // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
     int nx1 = dims->nx1;
@@ -381,9 +377,7 @@ void *ocp_nlp_dynamics_mixed_memory_assign(void *config_, void *dims_, void *opt
     // fun
     assign_and_advance_blasfeo_dvec_mem(nx1, &memory->fun, &c_ptr);
 
-    assert((char *) raw_memory +
-               ocp_nlp_dynamics_mixed_memory_calculate_size(config_, dims, opts_) >=
-           c_ptr);
+    assert((char *) raw_memory + ocp_nlp_dynamics_mixed_memory_calculate_size(config_, dims, opts_) >= c_ptr);
 
     return memory;
 }
@@ -482,10 +476,6 @@ void ocp_nlp_dynamics_mixed_memory_get(void *config_, void *dims_, void *mem_, c
     {
         sim->memory_get(sim, dims->sim, mem->sim_solver, field, value);
     }
-    // else if (!strcmp(field, "S_p"))
-    // {
-    //     sim->memory_get(sim, dims->sim, mem->sim_solver, "S_p", value);
-    // }
     else
     {
         printf("\nerror: ocp_nlp_dynamics_mixed_memory_get: field %s not available\n", field);
@@ -505,7 +495,6 @@ acados_size_t ocp_nlp_dynamics_mixed_workspace_calculate_size(void *config_, voi
     ocp_nlp_dynamics_mixed_dims *dims = dims_;
     ocp_nlp_dynamics_mixed_opts *opts = opts_;
 
-    // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
 
@@ -539,7 +528,6 @@ static void ocp_nlp_dynamics_mixed_cast_workspace(void *config_, void *dims_, vo
     char *c_ptr = (char *) work_;
     c_ptr += sizeof(ocp_nlp_dynamics_mixed_workspace);
 
-    // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
 
@@ -654,12 +642,6 @@ void ocp_nlp_dynamics_mixed_model_set(void *config_, void *dims_, void *model_, 
  * functions
  ************************************************/
 
-static int ocp_nlp_dynamics_mixed_num_discrete_states(ocp_nlp_dynamics_mixed_dims *dims)
-{
-    return dims->nx - dims->nx_cont;
-}
-
-
 static void ocp_nlp_dynamics_mixed_prepare_sim_input(ocp_nlp_dynamics_config *config,
         ocp_nlp_dynamics_mixed_dims *dims, ocp_nlp_dynamics_mixed_model *model,
         ocp_nlp_dynamics_mixed_memory *mem, ocp_nlp_dynamics_mixed_workspace *work)
@@ -667,7 +649,7 @@ static void ocp_nlp_dynamics_mixed_prepare_sim_input(ocp_nlp_dynamics_config *co
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = ocp_nlp_dynamics_mixed_num_discrete_states(dims);
+    int nx_discr = dims->nx - dims->nx_cont;
     work->sim_in->model = model->sim_model;
     work->sim_in->T = model->T;
     blasfeo_unpack_dvec(dims->nu, mem->ux, 0, work->sim_in->u, 1);
@@ -812,7 +794,7 @@ static void ocp_nlp_dynamics_mixed_store_sim_jac(ocp_nlp_dynamics_mixed_dims *di
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = ocp_nlp_dynamics_mixed_num_discrete_states(dims);
+    int nx_discr = dims->nx - dims->nx_cont;
     blasfeo_pack_tran_dmat(dims->nx_cont, dims->nx_cont, work->sim_out->S_forw,
             dims->nx_cont, mem->BAbt, dims->nu + nx_discr, nx_discr);
     blasfeo_pack_tran_dmat(dims->nx_cont, dims->nu,
@@ -830,7 +812,7 @@ static void ocp_nlp_dynamics_mixed_store_sim_hess(ocp_nlp_dynamics_mixed_dims *d
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = ocp_nlp_dynamics_mixed_num_discrete_states(dims);
+    int nx_discr = dims->nx - dims->nx_cont;
     int nx_cont = dims->nx_cont;
     int nu = dims->nu;
     int nvar = dims->nx + nu;
@@ -867,7 +849,7 @@ static void ocp_nlp_dynamics_mixed_store_sim_algebraic_sens(ocp_nlp_dynamics_mix
     if (dims->nz == 0 || dims->nx_cont == 0)
         return;
 
-    int nx_discr = ocp_nlp_dynamics_mixed_num_discrete_states(dims);
+    int nx_discr = dims->nx - dims->nx_cont;
     blasfeo_pack_tran_dmat(dims->nz, dims->nx_cont, work->sim_out->S_algebraic,
             dims->nz, mem->dzduxt, dims->nu + nx_discr, 0);
     blasfeo_pack_tran_dmat(dims->nz, dims->nu,
@@ -882,7 +864,7 @@ static void ocp_nlp_dynamics_mixed_store_sim_algebraic_sens(ocp_nlp_dynamics_mix
 static void ocp_nlp_dynamics_mixed_store_fun_residual(ocp_nlp_dynamics_mixed_dims *dims,
         ocp_nlp_dynamics_mixed_memory *mem, ocp_nlp_dynamics_mixed_workspace *work)
 {
-    int nx_discr = ocp_nlp_dynamics_mixed_num_discrete_states(dims);
+    int nx_discr = dims->nx - dims->nx_cont;
     if (dims->nx_cont > 0)
         blasfeo_pack_dvec(dims->nx_cont, work->sim_out->xn, 1, &mem->fun, nx_discr);
     blasfeo_daxpy(dims->nx1, -1.0, mem->ux1, dims->nu1, &mem->fun, 0, &mem->fun, 0);
@@ -942,7 +924,7 @@ void ocp_nlp_dynamics_mixed_update_qp_matrices(void *config_, void *dims_, void 
     sim_opts_get(config->sim_solver, opts->sim_solver, "cost_computation", &cost_computation);
     if (cost_computation > 0)
     {
-        // NOTE: add cost hessian here; fun and gradient need slack component added in cost module
+        // NOTE: add cost hessian here. fun and gradient need slack component added in cost module
         struct blasfeo_dmat *cost_hess;
         config->sim_solver->memory_get(config->sim_solver, work->sim_in->dims,
                             mem->sim_solver, "cost_hess", &cost_hess);

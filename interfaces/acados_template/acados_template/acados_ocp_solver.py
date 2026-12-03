@@ -1505,9 +1505,6 @@ class AcadosOcpSolver:
                     R_ric = Lr @ Lr.T
                     hess_block = R_ric + B_mat.T @ P_mat @ B_mat
 
-                    print(f"R_block eigvals: {np.min(np.linalg.eigvalsh(R_ric))}")
-                    print(f"BtPB block eigvals: {np.min(np.linalg.eigvalsh(B_mat.T @ P_mat @ B_mat))}")
-
                     # P
                     eigv = np.linalg.eigvals(P_mat)
                     min_eig_P_global = min(min_eig_P_global, np.min(eigv))

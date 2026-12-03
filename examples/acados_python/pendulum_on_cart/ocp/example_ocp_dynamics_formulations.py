@@ -110,10 +110,13 @@ def run_ocp(integrator_type, build_system, qp_solver, mixed_partition=None):
     simX[:] = iterate.x
     simU[:] = iterate.u
 
+    # test getting step norms
     primal_step_norms = ocp_solver.get_stats('primal_step_norm')
     dual_step_norms = ocp_solver.get_stats('dual_step_norm')
     print(f"primal step norms: {primal_step_norms}")
     print(f"dual step norms: {dual_step_norms}")
+
+    # Assert that step norms are decreasing
     assert np.all(np.diff(primal_step_norms)[1:] <= 0), "Primal step norms are not decreasing."
     assert np.all(np.diff(dual_step_norms) <= 0), "Dual step norms are not decreasing."
 
