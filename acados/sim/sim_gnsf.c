@@ -585,23 +585,23 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
         opts->num_steps < 1)
     {
         printf("sim_gnsf error: invalid number of stages or Butcher tableau size.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     if (opts->sens_algebraic && !opts->sens_forw)
     {
         printf("sim_gnsf error: algebraic sensitivities require forward sensitivities.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     if (opts->exact_z_output)
     {
         printf("sim_gnsf error: exact_z_output is not supported.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
 
     if (model->get_gnsf_matrices == NULL && model->auto_import_gnsf)
     {
         printf("sim_gnsf error: get_gnsf_matrices function seems to be unset!\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
 
     if (model->auto_import_gnsf)
@@ -643,7 +643,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     if (dt == 0.0)
     {
         printf("sim_gnsf error: simulation time = 0; seems to be unset!\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     mem->dt = dt;
 
@@ -755,7 +755,6 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     blasfeo_dgese(nZ1, nK1, 0.0, &DD2, 0, 0);
     blasfeo_dgese(nK1, nK1, 0.0, &EE1, 0, 0);
     blasfeo_dgese(nZ1, nZ1, 0.0, &EE2, 0, 0);
-    blasfeo_dgese(nyy, nZ1, 0.0, &LLZ, 0, 0);
     blasfeo_dgese(nyy, nK1, 0.0, &LLK, 0, 0);
     blasfeo_dgese(nK2, nK2, 0.0, M2_LU, 0, 0);
 
@@ -993,8 +992,8 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
         blasfeo_dtrsm_lunn(nK2, nu, 1.0, M2_LU, 0, 0, dK2_du, 0, 0, dK2_du, 0, 0);
 
         // precompute dx2f_dx2u
-        blasfeo_dgese(nx2, nx2 + nu, 0.0, dx2f_dx2u, 0, 0);
-        blasfeo_ddiare(nx2, 1.0, dx2f_dx2u, 0, 0);
+        for (int ii = 0; ii < nx2; ii++)
+            blasfeo_dgein1(1.0, dx2f_dx2u, ii, ii);
         for (int ii = 0; ii < num_stages; ii++)
         {
             blasfeo_dgead(nx2, nx2, b_dt[ii], dK2_dx2, ii * nxz2, 0, dx2f_dx2u, 0, 0);
@@ -1134,14 +1133,10 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     {
         sim_in precompute_in = *in;
         sim_opts precompute_opts = *opts;
-        double *identity_seed = calloc((size_t) nx * (nx + nu), sizeof(double));
-        if (identity_seed == NULL)
-            return ACADOS_UNKNOWN;
-
+        memset(in->S_forw, 0, (size_t) nx * (nx + nu) * sizeof(double));
         for (int jj = 0; jj < nx; jj++)
-            identity_seed[jj * (nx + 1)] = 1.0;
+            in->S_forw[jj * (nx + 1)] = 1.0;
 
-        precompute_in.S_forw = identity_seed;
         precompute_in.identity_seed = true;
         precompute_opts.sens_forw = true;
         if (nz > 0)
@@ -1150,7 +1145,6 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
             precompute_opts.output_z = true;
         }
         status = sim_gnsf(config_, &precompute_in, out, &precompute_opts, mem_, work_);
-        free(identity_seed);
         if (status != ACADOS_SUCCESS)
             return status;
     }
@@ -2154,22 +2148,22 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     if ( opts->ns != opts->tableau_size )
     {
         printf("sim_gnsf error: the Butcher tableau size does not match ns.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     if (opts->ns < 1 || opts->ns > NS_MAX || opts->num_steps < 1)
     {
         printf("sim_gnsf error: invalid number of stages or integration steps.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     if (opts->sens_algebraic && !opts->sens_forw)
     {
         printf("sim_gnsf error: algebraic sensitivities require forward sensitivities.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
     if (opts->exact_z_output)
     {
         printf("sim_gnsf error: exact_z_output is not supported.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
 
     gnsf_workspace *workspace =
@@ -2205,7 +2199,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     if (mem->dt != in->T / opts->num_steps)
     {
         printf("sim_gnsf error: simulation time changed after precomputation.\n");
-        return ACADOS_UNKNOWN;
+        exit(1);
     }
 
     // assign variables from workspace
