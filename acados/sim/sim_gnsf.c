@@ -136,9 +136,25 @@ void sim_gnsf_dims_get(void *config_, void *dims_, const char *field, int *value
     {
         *value = dims->nz;
     }
+    else if (!strcmp(field, "nx1") || !strcmp(field, "gnsf_nx1"))
+    {
+        *value = dims->nx1;
+    }
+    else if (!strcmp(field, "nz1") || !strcmp(field, "gnsf_nz1"))
+    {
+        *value = dims->nz1;
+    }
     else if (!strcmp(field, "nout") || !strcmp(field, "gnsf_nout"))
     {
         *value = dims->n_out;
+    }
+    else if (!strcmp(field, "ny") || !strcmp(field, "gnsf_ny"))
+    {
+        *value = dims->ny;
+    }
+    else if (!strcmp(field, "nuhat") || !strcmp(field, "gnsf_nuhat"))
+    {
+        *value = dims->nuhat;
     }
     else
     {
@@ -247,7 +263,6 @@ void sim_gnsf_opts_initialize_default(void *config_, void *dims_, void *opts_)
     // default options
     opts->newton_iter = 3;
     opts->newton_tol = 0.0;
-    // opts->scheme = NULL;
     opts->num_steps = 2;
     opts->num_forw_sens = dims->nx + dims->nu;
     opts->sens_forw = true;
@@ -258,7 +273,12 @@ void sim_gnsf_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->ns = 3;
     opts->collocation_type = GAUSS_LEGENDRE;
 
-    assert(opts->ns <= NS_MAX && "ns > NS_MAX!");
+    if (opts->ns < 1 || opts->ns > NS_MAX)
+    {
+        printf("sim_gnsf error: number of stages must be between 1 and %d.\n", NS_MAX);
+        opts->tableau_size = 0;
+        return;
+    }
 
     // butcher tableau
     calculate_butcher_tableau(opts->ns, opts->collocation_type, opts->c_vec, opts->b_vec, opts->A_mat, opts->work);
@@ -286,7 +306,12 @@ void sim_gnsf_opts_update(void *config_, void *dims, void *opts_)
 {
     sim_opts *opts = opts_;
 
-    assert(opts->ns <= NS_MAX && "ns > NS_MAX!");
+    if (opts->ns < 1 || opts->ns > NS_MAX)
+    {
+        printf("sim_gnsf error: number of stages must be between 1 and %d.\n", NS_MAX);
+        opts->tableau_size = 0;
+        return;
+    }
 
     calculate_butcher_tableau(opts->ns, opts->collocation_type, opts->c_vec, opts->b_vec, opts->A_mat, opts->work);
 
@@ -387,6 +412,13 @@ void *sim_gnsf_model_assign(void *config, void *dims_, void *raw_memory)
 
     // set default
     model->auto_import_gnsf = true;
+    model->phi_fun = NULL;
+    model->phi_fun_jac_y = NULL;
+    model->phi_jac_y_uhat = NULL;
+    model->f_lo_fun_jac_x1_x1dot_u_z = NULL;
+    model->get_gnsf_matrices = NULL;
+    model->nontrivial_f_LO = false;
+    model->fully_linear = false;
 
     // assign model matrices
     assign_and_advance_double((nx1 + nz1) * nx1, &model->A, &c_ptr);
@@ -469,23 +501,17 @@ static void *gnsf_cast_pre_workspace(void *config_, sim_gnsf_dims *dims_, void *
     sim_gnsf_dims *dims = (sim_gnsf_dims *) dims_;
     sim_opts *opts = (sim_opts *) opts_;
 
-    // int nx      = dims->nx;
     int nu      = dims->nu;
-    // int nz      = dims->nz;
     int nx1     = dims->nx1;
     int nz1     = dims->nz1;
     int n_out   = dims->n_out;
     int ny      = dims->ny;
-    // int nuhat   = dims->nuhat;
-    // int nx2     = nx - nx1;
-    // int nz2     = nz - nz1;
 
     int num_stages = opts->ns;
 
     int nvv = num_stages * n_out;
     int nyy = num_stages * ny;
     int nK1 = num_stages * nx1;
-    // int nK2 = num_stages * (nx2 + nz2);
     int nZ1 = num_stages * nz1;
 
     char *c_ptr = (char *) raw_memory;
@@ -549,20 +575,33 @@ static void *gnsf_cast_pre_workspace(void *config_, sim_gnsf_dims *dims_, void *
 int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_,
                        void *work_)
 {
-    acados_timer atimer;
-    acados_tic(&atimer);
-
     int status = ACADOS_SUCCESS;
 
     sim_gnsf_dims *dims = (sim_gnsf_dims *) in->dims;
     sim_opts *opts = opts_;
     gnsf_model *model = in->model;
 
+    if (opts->ns < 1 || opts->ns > NS_MAX || opts->ns != opts->tableau_size ||
+        opts->num_steps < 1)
+    {
+        printf("sim_gnsf error: invalid number of stages or Butcher tableau size.\n");
+        return ACADOS_UNKNOWN;
+    }
+    if (opts->sens_algebraic && !opts->sens_forw)
+    {
+        printf("sim_gnsf error: algebraic sensitivities require forward sensitivities.\n");
+        return ACADOS_UNKNOWN;
+    }
+    if (opts->exact_z_output)
+    {
+        printf("sim_gnsf error: exact_z_output is not supported.\n");
+        return ACADOS_UNKNOWN;
+    }
 
     if (model->get_gnsf_matrices == NULL && model->auto_import_gnsf)
     {
         printf("sim_gnsf error: get_gnsf_matrices function seems to be unset!\n");
-        exit(1);
+        return ACADOS_UNKNOWN;
     }
 
     if (model->auto_import_gnsf)
@@ -604,7 +643,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     if (dt == 0.0)
     {
         printf("sim_gnsf error: simulation time = 0; seems to be unset!\n");
-        exit(1);
+        return ACADOS_UNKNOWN;
     }
     mem->dt = dt;
 
@@ -716,6 +755,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     blasfeo_dgese(nZ1, nK1, 0.0, &DD2, 0, 0);
     blasfeo_dgese(nK1, nK1, 0.0, &EE1, 0, 0);
     blasfeo_dgese(nZ1, nZ1, 0.0, &EE2, 0, 0);
+    blasfeo_dgese(nyy, nZ1, 0.0, &LLZ, 0, 0);
     blasfeo_dgese(nyy, nK1, 0.0, &LLK, 0, 0);
     blasfeo_dgese(nK2, nK2, 0.0, M2_LU, 0, 0);
 
@@ -953,9 +993,8 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
         blasfeo_dtrsm_lunn(nK2, nu, 1.0, M2_LU, 0, 0, dK2_du, 0, 0, dK2_du, 0, 0);
 
         // precompute dx2f_dx2u
-        for (int ii = 0; ii < nx2; ii++)
-            blasfeo_dgein1(1.0, dx2f_dx2u, ii, ii);
-
+        blasfeo_dgese(nx2, nx2 + nu, 0.0, dx2f_dx2u, 0, 0);
+        blasfeo_ddiare(nx2, 1.0, dx2f_dx2u, 0, 0);
         for (int ii = 0; ii < num_stages; ii++)
         {
             blasfeo_dgead(nx2, nx2, b_dt[ii], dK2_dx2, ii * nxz2, 0, dx2f_dx2u, 0, 0);
@@ -1093,20 +1132,54 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     mem->first_call = true;
     if (model->fully_linear)
     {
-        // set identity seed
-        for (int jj = 0; jj < nx * (nx + nu); jj++)
-            in->S_forw[jj] = 0.0;
+        sim_in precompute_in = *in;
+        sim_opts precompute_opts = *opts;
+        double *identity_seed = calloc((size_t) nx * (nx + nu), sizeof(double));
+        if (identity_seed == NULL)
+            return ACADOS_UNKNOWN;
+
         for (int jj = 0; jj < nx; jj++)
-            in->S_forw[jj * (nx + 1)] = 1.0;
-        in->identity_seed = true;
-        sim_gnsf(config_, in, out, opts_, mem_, work_);
+            identity_seed[jj * (nx + 1)] = 1.0;
+
+        precompute_in.S_forw = identity_seed;
+        precompute_in.identity_seed = true;
+        precompute_opts.sens_forw = true;
+        if (nz > 0)
+        {
+            precompute_opts.sens_algebraic = true;
+            precompute_opts.output_z = true;
+        }
+        status = sim_gnsf(config_, &precompute_in, out, &precompute_opts, mem_, work_);
+        free(identity_seed);
+        if (status != ACADOS_SUCCESS)
+            return status;
     }
     mem->first_call = false;
 
     return status;
-    // double precomputation_time = acados_toc(&atimer) * 1000;
-    // printf("time 2 precompute = %f [ms]\n", precomputation_time);
 } // sim_gnsf_precompute
+
+
+static bool sim_gnsf_fully_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
+                                                     const gnsf_model *model)
+{
+    int nx1 = dims->nx1;
+    int nz1 = dims->nz1;
+    int nx2 = dims->nx - nx1;
+    int nz2 = dims->nz - nz1;
+
+    for (int ii = 0; ii < nx1 + nz1; ii++)
+    {
+        if (model->c[ii] != 0.0)
+            return false;
+    }
+    for (int ii = 0; ii < nx2 + nz2; ii++)
+    {
+        if (model->c_LO[ii] != 0.0)
+            return false;
+    }
+    return model->fully_linear;
+}
 
 
 
@@ -1150,15 +1223,6 @@ acados_size_t sim_gnsf_memory_calculate_size(void *config, void *dims_, void *op
     size += n_out * sizeof(double); // phi_guess
 
     size += nK2 * sizeof(int);      // ipivM2
-
-    if (opts->sens_algebraic)
-    {
-        size += nxz2 * sizeof(int); // ipiv_ELO
-
-        size += 9 * sizeof(struct blasfeo_dmat);  // Z0*, K0*, Y0*, *in {x,u,v}
-        size += 2 * sizeof(struct blasfeo_dmat); // ELO_LU, ELO_inv_ALO
-        size += 3 * sizeof(struct blasfeo_dmat); // Lx, Lxdot, Lz
-    }
 
     // precomputed matrices
     size += blasfeo_memsize_dmat(nK1, nvv);  // KKv
@@ -1629,6 +1693,7 @@ static void *sim_gnsf_cast_workspace(void *config, void *dims_, void *opts_, voi
     int nxz2 = nx2 + nz2;
 
     char *c_ptr = (char *) raw_memory;
+    align_char_to(8, &c_ptr);
     gnsf_workspace *workspace = (gnsf_workspace *) c_ptr;
     c_ptr += sizeof(gnsf_workspace);
     align_char_to(8, &c_ptr);
@@ -1708,7 +1773,6 @@ static void *sim_gnsf_cast_workspace(void *config, void *dims_, void *opts_, voi
     assign_and_advance_blasfeo_dmat_mem(nvv, ny + nuhat, &workspace->dPHI_dyuhat, &c_ptr);
 
     assign_and_advance_blasfeo_dmat_mem(nK2, nx1, &workspace->dK2_dx1, &c_ptr);
-    blasfeo_dgese(nK2, nx1, 0.0, &workspace->dK2_dx1, 0, 0);
 
     assign_and_advance_blasfeo_dmat_mem(nK2, nvv, &workspace->dK2_dvv, &c_ptr);
     assign_and_advance_blasfeo_dmat_mem(nx, nx + nu, &workspace->dxf_dwn, &c_ptr);
@@ -1727,12 +1791,6 @@ static void *sim_gnsf_cast_workspace(void *config, void *dims_, void *opts_, voi
 
 void sim_gnsf_compute_z_and_algebraic_sens(sim_gnsf_dims *dims, sim_opts *opts, sim_in *in, sim_out *out, sim_gnsf_memory *mem, gnsf_workspace *workspace, gnsf_model *model)
 {
-    if (opts->exact_z_output)
-    {
-        printf("Error in sim_gnsf: option exact_z_output = true not supported.");
-        exit(1);
-    }
-
     // necessary integers
     int nx      = dims->nx;
     int nu      = dims->nu;
@@ -1753,8 +1811,6 @@ void sim_gnsf_compute_z_and_algebraic_sens(sim_gnsf_dims *dims, sim_opts *opts, 
     struct blasfeo_dmat *dZ_du = &workspace->dZ_du;
     struct blasfeo_dmat *dK2_dx1 = &workspace->dK2_dx1;
     struct blasfeo_dmat *S_algebraic = &mem->S_algebraic; // to store
-    struct blasfeo_dmat *S_algebraic_aux = &workspace->S_algebraic_aux; // to perform permutation
-
     struct blasfeo_dvec *Z1_val = &workspace->Z1_val;
 
     struct blasfeo_dvec *K2_val = &workspace->K2_val;
@@ -1802,13 +1858,6 @@ void sim_gnsf_compute_z_and_algebraic_sens(sim_gnsf_dims *dims, sim_opts *opts, 
 
     if (opts->sens_algebraic)
     {
-        if (!opts->sens_forw)
-        {
-            printf("\nsim_gnsf: algebraic sensitivities only supported with forward sensitivities\
-                \nplease set sens_forw to true");
-            exit(1);
-        }
-
         // dz1_du
         for (int jj = 0; jj < nu; jj++)
         {
@@ -1890,8 +1939,8 @@ void sim_gnsf_compute_z_and_algebraic_sens(sim_gnsf_dims *dims, sim_opts *opts, 
             }
         }
     }
-    blasfeo_pack_dmat(nz, nx + nu, out->S_algebraic, nz, S_algebraic, 0, 0);
-    blasfeo_dgecp(nz, nx+nu, S_algebraic, 0, 0, S_algebraic_aux, 0, 0);
+    if (opts->sens_algebraic)
+        blasfeo_pack_dmat(nz, nx + nu, out->S_algebraic, nz, S_algebraic, 0, 0);
 
     // /* propagate sensitivities of z1 */
     //     if (opts->sens_algebraic)
@@ -2092,25 +2141,39 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 {
     acados_timer tot_timer, casadi_timer, la_timer;
     acados_tic(&tot_timer);
+    out->info->ADtime = 0.0;
+    out->info->LAtime = 0.0;
+    out->info->CPUtime = 0.0;
 
     // typecast
     sim_gnsf_memory *mem = (sim_gnsf_memory *) mem_;
     sim_opts *opts = (sim_opts *) args;
     sim_gnsf_dims *dims = (sim_gnsf_dims *) in->dims;
     gnsf_model *model = in->model;
-    gnsf_workspace *workspace =
-        (gnsf_workspace *) sim_gnsf_cast_workspace(config, dims, opts, work_);
 
     if ( opts->ns != opts->tableau_size )
     {
-        printf("Error in sim_gnsf: the Butcher tableau size does not match ns.");
-        exit(1);
+        printf("sim_gnsf error: the Butcher tableau size does not match ns.\n");
+        return ACADOS_UNKNOWN;
+    }
+    if (opts->ns < 1 || opts->ns > NS_MAX || opts->num_steps < 1)
+    {
+        printf("sim_gnsf error: invalid number of stages or integration steps.\n");
+        return ACADOS_UNKNOWN;
+    }
+    if (opts->sens_algebraic && !opts->sens_forw)
+    {
+        printf("sim_gnsf error: algebraic sensitivities require forward sensitivities.\n");
+        return ACADOS_UNKNOWN;
     }
     if (opts->exact_z_output)
     {
-        printf("Error in sim_gnsf: option exact_z_output = true not supported.");
-        exit(1);
+        printf("sim_gnsf error: exact_z_output is not supported.\n");
+        return ACADOS_UNKNOWN;
     }
+
+    gnsf_workspace *workspace =
+        (gnsf_workspace *) sim_gnsf_cast_workspace(config, dims, opts, work_);
 
     // necessary integers
     int nx      = dims->nx;
@@ -2135,12 +2198,14 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     int nZ1 = num_stages * nz1;
 
     int nxz2 = nx2 + nz2;
+    if (!model->nontrivial_f_LO)
+        blasfeo_dgese(nK2, nx1, 0.0, &workspace->dK2_dx1, 0, 0);
 
     // assert - only use supported features
     if (mem->dt != in->T / opts->num_steps)
     {
-        printf("ERROR sim_gnsf: mem->dt n!= in->T/opts->num_steps, check initialization\n");
-        exit(1);
+        printf("sim_gnsf error: simulation time changed after precomputation.\n");
+        return ACADOS_UNKNOWN;
     }
 
     // assign variables from workspace
@@ -2265,13 +2330,15 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     blasfeo_pack_dvec(nu, in->u, 1, u0, 0);
     blasfeo_pack_dvec(nx, &in->x[0], 1, x0_traj, 0);
     blasfeo_dvecpe(nx, ipiv_x, x0_traj, 0);
-    blasfeo_pack_dvec(nx + nu, &in->S_adj[0], 1, lambda, 0);
-    blasfeo_pack_dvec(nx + nu, &in->S_adj[0], 1, lambda_old, 0);
-    blasfeo_dvecpe(nx, ipiv_x, lambda, 0);
-    blasfeo_dvecpe(nx, ipiv_x, lambda_old, 0);
+    if (opts->sens_adj)
+    {
+        blasfeo_pack_dvec(nx + nu, &in->S_adj[0], 1, lambda, 0);
+        blasfeo_dvecpe(nx, ipiv_x, lambda, 0);
+        blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
+    }
 
 
-    if (model->fully_linear && !mem->first_call)
+    if (sim_gnsf_fully_linear_shortcut_is_valid(dims, model) && !mem->first_call)
     {
         // xf = x_0 + S_forw_x * x0 + S_forw_u * u0;
         blasfeo_dgemv_n(nx, nx, 1.0, S_forw, 0, 0, x0_traj, 0, 0.0,
@@ -2279,45 +2346,51 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
         blasfeo_dgemv_n(nx, nu, 1.0, S_forw, 0, nx, u0, 0, 1.0,
                         x0_traj, nx * num_steps, x0_traj, nx * num_steps);
 
-        // sensitivities are constant and already computed - only multiply with seed
-        // dont change S_forw!
-        if (!in->identity_seed)
+        if (opts->sens_forw)
         {
-            // pack seed into dxf_dwn, permute
-            blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, dxf_dwn, 0, 0);
-            blasfeo_drowpe(nx, ipiv_x, nx + nu, dxf_dwn, 0, 0);
-            blasfeo_dcolpe(nx, ipiv_x, nx, dxf_dwn, 0, 0);
+            if (!in->identity_seed)
+            {
+                // pack seed into dxf_dwn, permute
+                blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, dxf_dwn, 0, 0);
+                blasfeo_drowpe(nx, ipiv_x, nx + nu, dxf_dwn, 0, 0);
+                blasfeo_dcolpe(nx, ipiv_x, nx, dxf_dwn, 0, 0);
 
-
-            // S_forw_new_x = S_forw_x * dxf_dx
-            blasfeo_dgemm_nn(nx, nx, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, 0, 0.0, S_forw_new, 0, 0,
-                                    S_forw_new, 0, 0);
-            // S_forw_new_u = S_forw_x * S_forw_new_u + dxf_du
-            blasfeo_dgemm_nn(nx, nu, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, nx, 1.0, S_forw_new, 0, nx,
-                                S_forw_new, 0, nx);
+                // S_forw_new_x = S_forw_x * dxf_dx
+                blasfeo_dgemm_nn(nx, nx, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, 0, 0.0, S_forw_new, 0, 0,
+                                        S_forw_new, 0, 0);
+                // S_forw_new_u = S_forw_x * S_forw_new_u + dxf_du
+                blasfeo_dgemm_nn(nx, nu, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, nx, 1.0, S_forw_new, 0, nx,
+                                    S_forw_new, 0, nx);
+            }
+            else
+            {
+                blasfeo_dgecp(nx, nx + nu, S_forw, 0, 0, S_forw_new, 0, 0);
+            }
         }
-        else
+
+        if (opts->sens_adj)
         {
-            // copy into S_forw_new and unpack from there later
-            blasfeo_dgecp(nx, nx + nu, S_forw, 0, 0, S_forw_new, 0, 0);
+            blasfeo_dvecsc(nx, 0.0, lambda, 0);
+            blasfeo_dgemv_t(nx, nx + nu, 1.0, S_forw, 0, 0, lambda_old, 0, 1.0, lambda, 0, lambda, 0);
         }
 
-        // adjoint
-        blasfeo_dgemv_t(nx, nx+nu, 1.0, S_forw, 0, 0, lambda_old, 0, 0.0, lambda_old, 0, lambda, 0);
-
-        // z0 = S_algebraic_x * x0
-        blasfeo_dgemv_n(nz, nx, 1.0, S_algebraic, 0, 0, x0_traj, 0, 0.0, z0, 0, z0, 0);
-        // z0 += S_algebraic_u * u;
-        blasfeo_dgemv_n(nz, nu, 1.0, S_algebraic, 0, nx, u0, 0, 1.0, z0, 0 , z0, 0);
+        if (opts->output_z || opts->sens_algebraic)
+        {
+            blasfeo_dgemv_n(nz, nx, 1.0, S_algebraic, 0, 0, x0_traj, 0, 0.0, z0, 0, z0, 0);
+            blasfeo_dgemv_n(nz, nu, 1.0, S_algebraic, 0, nx, u0, 0, 1.0, z0, 0, z0, 0);
+        }
 
         // S_algebraic available already..
     }
     else
     {
         // pack seed into S_forw, permute
-        blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, S_forw, 0, 0);
-        blasfeo_drowpe(nx, ipiv_x, nx + nu, S_forw, 0, 0);
-        blasfeo_dcolpe(nx, ipiv_x, nx, S_forw, 0, 0);
+        if (opts->sens_forw)
+        {
+            blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, S_forw, 0, 0);
+            blasfeo_drowpe(nx, ipiv_x, nx + nu, S_forw, 0, 0);
+            blasfeo_dcolpe(nx, ipiv_x, nx, S_forw, 0, 0);
+        }
 
         // initialize vv for first step, for further steps initialize with last vv value in step loop
         for (int i = 0; i < num_stages; i++)
@@ -2458,14 +2531,12 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                                     &yy_traj[ss], 0);
                     // printf("yy =  \n");
                     // blasfeo_print_exp_dvec(nyy, &yy_traj[ss], 0);
-                    if ((opts->jac_reuse && (ss == 0) && (iter == 0)) || (!opts->jac_reuse))
+                    bool update_jac = !opts->jac_reuse || (ss == 0 && iter == 0);
+                    if (update_jac)
                     {
                         // set J_r_vv to unit matrix
                         blasfeo_dgese(nvv, nvv, 0.0, J_r_vv, 0, 0);
-                        for (int ii = 0; ii < nvv; ii++)
-                        {
-                            blasfeo_dgein1(1.0, J_r_vv, ii, ii);
-                        }
+                        blasfeo_ddiare(nvv, 1.0, J_r_vv, 0, 0);
                     }
 
                     for (int ii = 0; ii < num_stages; ii++)
@@ -2473,7 +2544,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                         y_in.xi = ii * ny;
                         phi_fun_val_arg.xi = ii * n_out;
                         phi_jac_y_arg.ai = ii * n_out;
-                        if ((opts->jac_reuse && (ss == 0) && (iter == 0)) || (!opts->jac_reuse))
+                        if (update_jac)
                         {
                             // evaluate
                             acados_tic(&casadi_timer);
@@ -2497,14 +2568,10 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     }
 
                     // set up res_val
-                    blasfeo_dveccpsc(nvv, -1.0, res_val, 0, res_val,
-                                    0);  // set res_val = - res_val; NOW: res_val = -PHI_val;
-                    blasfeo_dvecad(nvv, 1.0, &vv_traj[ss], 0, res_val, 0);
-                            // set res_val = res_val + vv_traj;
-                            // this is the actual value of the residual function!
+                    blasfeo_daxpy(nvv, -1.0, res_val, 0, &vv_traj[ss], 0, res_val, 0);
                     acados_tic(&la_timer);
                     // factorize J_r_vv
-                    if ((opts->jac_reuse && (ss == 0) & (iter == 0)) || (!opts->jac_reuse))
+                    if (update_jac)
                     {
                         blasfeo_dgetrf_rp(nvv, nvv, J_r_vv, 0, 0, J_r_vv, 0, 0, ipiv);
                     }
@@ -2717,7 +2784,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 
                         // dK2_du
                         blasfeo_dgemm_nn(nK2, nu, nK1, -1.0, J_G2_K1, 0, 0, dK1_du, 0, 0, 1.0, dK2_du,
-                                        0, 0, dK2_du, 0, 0);  // dK2_du += J_G2_K1 * dK1_du;
+                                        0, 0, dK2_du, 0, 0);  // dK2_du -= J_G2_K1 * dK1_du;
 
                         // BUILD dK2_du
                         blasfeo_dgead(nK2, nu, 1.0, &f_LO_jac_traj[ss], 0, 2 * nx1, dK2_du, 0, 0);
@@ -2731,11 +2798,8 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     }
                 }
                 // BUILD dxf_dwn
-                blasfeo_dgese(nx, nx + nu, 0.0, dxf_dwn, 0, 0);  // Initialize as unit matrix
-                for (int ii = 0; ii < nx; ii++)
-                {
-                    blasfeo_dgein1(1.0, dxf_dwn, ii, ii);
-                }
+                blasfeo_dgese(nx, nx + nu, 0.0, dxf_dwn, 0, 0);
+                blasfeo_ddiare(nx, 1.0, dxf_dwn, 0, 0);
                 for (int ii = 0; ii < num_stages; ii++)
                 {
                     // dK1_dw
@@ -2774,7 +2838,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
             }
 
     /* output z and propagate corresponding sensitivities */
-            if (ss == 0 && nz > 0)
+            if (ss == 0 && nz > 0 && (opts->output_z || opts->sens_algebraic))
             {
                 sim_gnsf_compute_z_and_algebraic_sens(dims, opts, in, out, mem, workspace, model);
             } // if ss == 0;
@@ -2833,6 +2897,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     blasfeo_dgead(nK2, nu,  1.0, &f_LO_jac_traj[ss], 0, 2 * nx1, dK2_du, 0, 0);
 
                     // solve dK2_du = M2 \ dK2_du
+                    acados_tic(&la_timer);
                     blasfeo_drowpe(nK2, ipivM2, nu, dK2_du, 0, 0);  // permute also rhs
                     blasfeo_dtrsm_llnu(nK2, nu, 1.0, M2_LU, 0, 0, dK2_du, 0, 0, dK2_du, 0, 0);
                     blasfeo_dtrsm_lunn(nK2, nu, 1.0, M2_LU, 0, 0, dK2_du, 0, 0, dK2_du, 0, 0);
@@ -2841,16 +2906,20 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 
 
                 /*  SOLVE LINEAR SYSTEMS  */
-                acados_tic(&la_timer);
-                // solve dK2_dvv = M2 \ dK2_dvv
-                blasfeo_drowpe(nK2, ipivM2, nvv, dK2_dvv, 0, 0);  // permute also rhs
-                blasfeo_dtrsm_llnu(nK2, nvv, 1.0, M2_LU, 0, 0, dK2_dvv, 0, 0, dK2_dvv, 0, 0);
-                blasfeo_dtrsm_lunn(nK2, nvv, 1.0, M2_LU, 0, 0, dK2_dvv, 0, 0, dK2_dvv, 0, 0);
+                if (model->nontrivial_f_LO)
+                {
+                    acados_tic(&la_timer);
+                    // solve dK2_dvv = M2 \ dK2_dvv
+                    blasfeo_drowpe(nK2, ipivM2, nvv, dK2_dvv, 0, 0);  // permute also rhs
+                    blasfeo_dtrsm_llnu(nK2, nvv, 1.0, M2_LU, 0, 0, dK2_dvv, 0, 0, dK2_dvv, 0, 0);
+                    blasfeo_dtrsm_lunn(nK2, nvv, 1.0, M2_LU, 0, 0, dK2_dvv, 0, 0, dK2_dvv, 0, 0);
 
-                // solve dK2_dx1 = M2 \ dK2_dx1
-                blasfeo_drowpe(nK2, ipivM2, nx1, dK2_dx1, 0, 0);  // permute also rhs
-                blasfeo_dtrsm_llnu(nK2, nx1, 1.0, M2_LU, 0, 0, dK2_dx1, 0, 0, dK2_dx1, 0, 0);
-                blasfeo_dtrsm_lunn(nK2, nx1, 1.0, M2_LU, 0, 0, dK2_dx1, 0, 0, dK2_dx1, 0, 0);
+                    // solve dK2_dx1 = M2 \ dK2_dx1
+                    blasfeo_drowpe(nK2, ipivM2, nx1, dK2_dx1, 0, 0);  // permute also rhs
+                    blasfeo_dtrsm_llnu(nK2, nx1, 1.0, M2_LU, 0, 0, dK2_dx1, 0, 0, dK2_dx1, 0, 0);
+                    blasfeo_dtrsm_lunn(nK2, nx1, 1.0, M2_LU, 0, 0, dK2_dx1, 0, 0, dK2_dx1, 0, 0);
+                    out->info->LAtime += acados_toc(&la_timer);
+                }
 
 
                 blasfeo_dgese(nx, nvv, 0.0, dPsi_dvv, 0, 0);  // initialize dPsi_d..
@@ -2865,8 +2934,11 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     blasfeo_dgead(nx1, nx1, b_dt[ii], KKx, ii * nx1, 0, dPsi_dx, 0, 0);
                     blasfeo_dgead(nx1, nu, b_dt[ii], KKu, ii * nx1, 0, dPsi_du, 0, 0);
 
-                    blasfeo_dgead(nx2, nvv, b_dt[ii], dK2_dvv, ii * nxz2, 0, dPsi_dvv, nx1, 0);
-                    blasfeo_dgead(nx2, nx1, b_dt[ii], dK2_dx1, ii * nxz2, 0, dPsi_dx, nx1, 0);
+                    if (model->nontrivial_f_LO)
+                    {
+                        blasfeo_dgead(nx2, nvv, b_dt[ii], dK2_dvv, ii * nxz2, 0, dPsi_dvv, nx1, 0);
+                        blasfeo_dgead(nx2, nx1, b_dt[ii], dK2_dx1, ii * nxz2, 0, dPsi_dx, nx1, 0);
+                    }
                     blasfeo_dgead(nx2, nx2, b_dt[ii], dK2_dx2, ii * nxz2, 0, dPsi_dx, nx1, nx1);
                     blasfeo_dgead(nx2, nu, b_dt[ii], dK2_du, ii * nxz2, 0, dPsi_du, nx1, 0);
                 }
@@ -2927,8 +2999,9 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                 blasfeo_dgemv_t(nx, nu, 1.0, dPsi_du, 0, 0, lambda_old, 0, 1.0, lambda_old, nx,
                                 lambda, nx);  // update lambda_u
 
-                blasfeo_dgemv_t(nx, nx, 1.0, dPsi_dx, 0, 0, lambda_old, 0, 0.0, res_val, 0,
-                            lambda, 0);
+                blasfeo_dvecsc(nx, 0.0, lambda, 0);
+                blasfeo_dgemv_t(nx, nx, 1.0, dPsi_dx, 0, 0, lambda_old, 0, 1.0, lambda, 0,
+                                lambda, 0);
                 blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
                 blasfeo_dgemv_t(nvv, nx1, -1.0, J_r_x1u, 0, 0, res_val, 0, 1.0, lambda_old, 0,
                                 lambda, 0);
