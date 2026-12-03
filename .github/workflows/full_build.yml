@@ -191,6 +191,8 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         # static fatrop, built against the BLASFEO of acados
+        # the build artifacts lack share/, so install the BLASFEO CMake config from the build tree
+        cmake --install ${{ github.workspace }}/build/external/blasfeo --prefix ${{ github.workspace }}
         PREFIX=${{ runner.temp }}/fatrop-install
         git clone --depth 1 https://github.com/meco-group/fatrop.git ${{ runner.temp }}/fatrop
         cmake -S ${{ runner.temp }}/fatrop -B ${{ runner.temp }}/fatrop/build -DCMAKE_BUILD_TYPE=Release \
