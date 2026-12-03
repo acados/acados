@@ -18,7 +18,7 @@ from utils import plot_pendulum
 import argparse
 
 
-INTEGRATOR_TYPES = ['ERK', 'IRK', 'GNSF', 'DISCRETE', 'IRK_WITH_DISCRETE']
+INTEGRATOR_TYPES = ['ERK', 'IRK', 'GNSF', 'DISCRETE', 'IRK_WITH_DISCRETE', 'GNSF_WITH_DISCRETE']
 BUILD_SYSTEMS = ['cmake', 'make']
 QP_SOLVERS = ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_QPOASES', 'FULL_CONDENSING_HPIPM', \
                 'PARTIAL_CONDENSING_QPDUNES', 'PARTIAL_CONDENSING_OSQP', \
@@ -36,6 +36,11 @@ def run_ocp(integrator_type, build_system, qp_solver, mixed_partition=None):
         model.xdot = ca.SX.sym('xdot', 0, 1)
         model.f_impl_expr = []
         model.f_expl_expr = []
+    elif mixed_partition == 'mixed':
+        model = export_pendulum_ode_model()
+        model.disc_dyn_expr = model.x[0] + Tf/N * model.x[2]
+        model.xdot = model.xdot[1:]
+        model.f_impl_expr = model.f_impl_expr[1:]
     else:
         model = export_pendulum_ode_model()
 
@@ -145,8 +150,13 @@ if __name__ == "__main__":
               f' {QP_SOLVERS}, got {qp_solver}.'
         raise Exception(msg)
 
-    mixed_partitions = ['continuous', 'discrete'] if integrator_type == 'IRK_WITH_DISCRETE' else [None]
+    if integrator_type == 'IRK_WITH_DISCRETE':
+        mixed_partitions = ['continuous', 'discrete']
+    elif integrator_type == 'GNSF_WITH_DISCRETE':
+        mixed_partitions = ['continuous', 'mixed']
+    else:
+        mixed_partitions = [None]
     for mixed_partition in mixed_partitions:
         if mixed_partition is not None:
-            print(f"\nTesting mixed dynamics with all states {mixed_partition}.")
+            print(f"\nTesting mixed dynamics partition: {mixed_partition}.")
         run_ocp(integrator_type, build_system, qp_solver, mixed_partition)
