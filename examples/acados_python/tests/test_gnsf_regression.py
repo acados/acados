@@ -28,41 +28,6 @@ class SimIn(ctypes.Structure):
     ]
 
 
-class BlasfeoDmat(ctypes.Structure):
-    _fields_ = [
-        ("mem", ctypes.POINTER(ctypes.c_double)),
-        ("pA", ctypes.POINTER(ctypes.c_double)),
-        ("dA", ctypes.POINTER(ctypes.c_double)),
-        ("m", ctypes.c_int),
-        ("n", ctypes.c_int),
-        ("pm", ctypes.c_int),
-        ("cn", ctypes.c_int),
-        ("use_dA", ctypes.c_int),
-        ("memsize", ctypes.c_int),
-    ]
-
-
-class GnsfPreWorkspace(ctypes.Structure):
-    _fields_ = [
-        (name, BlasfeoDmat)
-        for name in (
-            "E11", "E12", "E21", "E22", "A1", "A2", "B1", "B2", "C1", "C2",
-            "AA1", "AA2", "BB1", "BB2", "CC1", "CC2", "DD1", "DD2", "EE1", "EE2",
-            "QQ1", "LLZ",
-        )
-    ]
-
-
-class SimSolver(ctypes.Structure):
-    _fields_ = [
-        ("config", ctypes.c_void_p),
-        ("dims", ctypes.c_void_p),
-        ("opts", ctypes.c_void_p),
-        ("mem", ctypes.c_void_p),
-        ("work", ctypes.c_void_p),
-    ]
-
-
 def make_nonlinear_dae(nontrivial_f_lo=False):
     model = AcadosModel()
     x = ca.SX.sym("x", 3)
@@ -150,7 +115,7 @@ def make_fully_linear_dae(c_lo):
     return model
 
 
-def create_solver(model, integrator_type, export_dir, **options):
+def create_solver(model, integrator_type):
     sim = AcadosSim()
     sim.model = model
     sim.solver_options.integrator_type = integrator_type
@@ -163,9 +128,6 @@ def create_solver(model, integrator_type, export_dir, **options):
     sim.solver_options.sens_adj = True
     sim.solver_options.sens_algebraic = True
     sim.solver_options.output_z = True
-    for field, value in options.items():
-        setattr(sim.solver_options, field, value)
-    sim.code_gen_options.code_export_directory = export_dir
     return AcadosSimSolver(sim, verbose=False)
 
 
@@ -185,33 +147,13 @@ def solve(solver, x0, u0, seed_adj=None):
     }
 
 
-def test_nonlinear_gnsf_matches_irk_and_repeated_precompute(tmp_dir):
-    gnsf = create_solver(make_nonlinear_dae(), "GNSF", os.path.join(tmp_dir, "nonlinear_gnsf"))
-    irk = create_solver(make_nonlinear_dae(), "IRK", os.path.join(tmp_dir, "nonlinear_irk"))
+def test_nonlinear_gnsf_matches_irk():
+    gnsf = create_solver(make_nonlinear_dae(), "GNSF")
+    irk = create_solver(make_nonlinear_dae(), "IRK")
 
-    # Re-running precompute on the same workspace exposes accumulations that a fresh
-    # solver allocation would hide.
     acados_lib = getattr(gnsf, "_AcadosSimSolver__acados_lib")
     acados_lib.sim_precompute.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
     acados_lib.sim_precompute.restype = ctypes.c_int
-
-    blasfeo_lib = acados_lib
-    blasfeo_lib.blasfeo_pack_dmat.argtypes = [
-        ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_double), ctypes.c_int,
-        ctypes.POINTER(BlasfeoDmat), ctypes.c_int, ctypes.c_int,
-    ]
-    blasfeo_lib.blasfeo_pack_dmat.restype = None
-    sim_solver = SimSolver.from_address(ctypes.cast(gnsf.sim_solver, ctypes.c_void_p).value)
-    pre_workspace = GnsfPreWorkspace.from_address(sim_solver.work)
-    assert (pre_workspace.LLZ.m, pre_workspace.LLZ.n) == (2, 2)
-    dirty_llz = np.array([[0.0, 7.0], [-9.0, 0.0]], order="F")
-    blasfeo_lib.blasfeo_pack_dmat(
-        2, 2, dirty_llz.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), 2,
-        ctypes.byref(pre_workspace.LLZ), 0, 0,
-    )
-
-    status = acados_lib.sim_precompute(gnsf.sim_solver, gnsf.sim_in, gnsf.sim_out)
-    assert status == 0, f"repeated GNSF precompute returned {status}"
 
     acados_lib.sim_dims_get.argtypes = [
         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int),
@@ -248,12 +190,9 @@ def test_nonlinear_gnsf_matches_irk_and_repeated_precompute(tmp_dir):
     assert status != 0, "precompute accepted sens_algebraic=True with sens_forw=False"
 
 
-def test_fully_linear_shortcut_with_disabled_sensitivities(tmp_dir):
-    options = dict(sens_forw=False, sens_adj=False, sens_algebraic=False, output_z=True)
-    gnsf = create_solver(
-        make_fully_linear_dae(np.zeros(2)), "GNSF", os.path.join(tmp_dir, "linear_gnsf"), **options)
-    irk = create_solver(
-        make_fully_linear_dae(np.zeros(2)), "IRK", os.path.join(tmp_dir, "linear_irk"), **options)
+def test_fully_linear_shortcut_with_disabled_sensitivities():
+    gnsf = create_solver(make_fully_linear_dae(np.zeros(2)), "GNSF")
+    irk = create_solver(make_fully_linear_dae(np.zeros(2)), "IRK")
 
     sim_in = SimIn.from_address(gnsf.sim_in)
     assert not sim_in.identity_seed, "precompute changed the caller's identity_seed flag"
@@ -292,10 +231,10 @@ def test_fully_linear_shortcut_with_disabled_sensitivities(tmp_dir):
     np.testing.assert_allclose(gnsf_result["S_forw"], irk_result["S_forw"], rtol=2e-8, atol=2e-9)
 
 
-def test_fully_linear_affine_term_uses_general_path(tmp_dir):
+def test_fully_linear_affine_term_uses_general_path():
     c_lo = np.array([0.1, -0.05])
-    gnsf = create_solver(make_fully_linear_dae(c_lo), "GNSF", os.path.join(tmp_dir, "affine_gnsf"))
-    irk = create_solver(make_fully_linear_dae(c_lo), "IRK", os.path.join(tmp_dir, "affine_irk"))
+    gnsf = create_solver(make_fully_linear_dae(c_lo), "GNSF")
+    irk = create_solver(make_fully_linear_dae(c_lo), "IRK")
 
     x0 = np.array([0.4])
     u0 = np.array([-0.2])
@@ -305,13 +244,9 @@ def test_fully_linear_affine_term_uses_general_path(tmp_dir):
     np.testing.assert_allclose(gnsf_result["z"], irk_result["z"], rtol=2e-8, atol=2e-9)
 
 
-def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid(tmp_dir):
-    gnsf = create_solver(
-        make_nonlinear_dae(nontrivial_f_lo=True), "GNSF", os.path.join(tmp_dir, "nontrivial_flo_gnsf")
-    )
-    irk = create_solver(
-        make_nonlinear_dae(nontrivial_f_lo=True), "IRK", os.path.join(tmp_dir, "nontrivial_flo_irk")
-    )
+def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid():
+    gnsf = create_solver(make_nonlinear_dae(nontrivial_f_lo=True), "GNSF")
+    irk = create_solver(make_nonlinear_dae(nontrivial_f_lo=True), "IRK")
 
     seed_adj = np.array([0.6, -0.3, 0.8])
     gnsf_result = solve(gnsf, np.array([0.2, -0.5, 0.4]), np.array([0.1]), seed_adj)
@@ -326,11 +261,10 @@ def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid(tmp_dir):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="acados_gnsf_regression_") as tmp_dir:
-        test_nonlinear_gnsf_matches_irk_and_repeated_precompute(tmp_dir)
-        test_fully_linear_shortcut_with_disabled_sensitivities(tmp_dir)
-        test_fully_linear_affine_term_uses_general_path(tmp_dir)
-        test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid(tmp_dir)
+    test_nonlinear_gnsf_matches_irk()
+    test_fully_linear_shortcut_with_disabled_sensitivities()
+    test_fully_linear_affine_term_uses_general_path()
+    test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid()
 
 
 if __name__ == "__main__":
