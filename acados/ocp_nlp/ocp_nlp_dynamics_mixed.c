@@ -121,7 +121,7 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
 
 void ocp_nlp_dynamics_mixed_dims_get(void *config_, void *dims_, const char *field, int* value)
 {
-    ocp_nlp_dynamics_mixed_dims *dims = dims_;
+    ocp_nlp_dynamics_mixed_dims *dims = (ocp_nlp_dynamics_mixed_dims *) dims_;
     if (!strcmp(field, "nx"))
     {
         *value = dims->nx;
@@ -154,13 +154,10 @@ void ocp_nlp_dynamics_mixed_dims_get(void *config_, void *dims_, const char *fie
     {
         // get GNSF dims from integrator module
         ocp_nlp_dynamics_config *dyn_config = (ocp_nlp_dynamics_config *) config_;
-        ocp_nlp_dynamics_mixed_dims *dims = (ocp_nlp_dynamics_mixed_dims *) dims_;
         sim_config *sim_config_ = (sim_config *) dyn_config->sim_solver;
 
         sim_config_->dims_get(sim_config_, dims->sim, field, value);
     }
-// printf("\nexiting: ocp_nlp_dynamics_mixed_dims_get, %d\n", *value);
-
 }
 
 
