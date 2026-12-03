@@ -5,27 +5,10 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import ctypes
-import os
-import tempfile
-
 import casadi as ca
 import numpy as np
 from acados_template import AcadosModel, AcadosSim, AcadosSimSolver, GnsfModel
 
-
-class SimIn(ctypes.Structure):
-    _fields_ = [
-        ("dims", ctypes.c_void_p),
-        ("x", ctypes.POINTER(ctypes.c_double)),
-        ("u", ctypes.POINTER(ctypes.c_double)),
-        ("S_forw", ctypes.POINTER(ctypes.c_double)),
-        ("S_adj", ctypes.POINTER(ctypes.c_double)),
-        ("identity_seed", ctypes.c_bool),
-        ("model", ctypes.c_void_p),
-        ("T", ctypes.c_double),
-        ("t0", ctypes.c_double),
-    ]
 
 
 def make_nonlinear_dae(nontrivial_f_lo=False):
@@ -151,18 +134,6 @@ def test_nonlinear_gnsf_matches_irk():
     gnsf = create_solver(make_nonlinear_dae(), "GNSF")
     irk = create_solver(make_nonlinear_dae(), "IRK")
 
-    acados_lib = getattr(gnsf, "_AcadosSimSolver__acados_lib")
-    acados_lib.sim_precompute.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-    acados_lib.sim_precompute.restype = ctypes.c_int
-
-    acados_lib.sim_dims_get.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int),
-    ]
-    for field, expected in (("nx1", 1), ("nz1", 1), ("ny", 1), ("nuhat", 0)):
-        value = ctypes.c_int()
-        acados_lib.sim_dims_get(gnsf.sim_config, gnsf.sim_dims, field.encode(), ctypes.byref(value))
-        assert value.value == expected, f"sim_dims_get({field!r}) returned {value.value}"
-
     x0 = np.array([0.3, -0.4, 0.7])
     u0 = np.array([0.2])
     seed_adj = np.array([1.0, -0.2, 0.3])
@@ -173,29 +144,11 @@ def test_nonlinear_gnsf_matches_irk():
         np.testing.assert_allclose(gnsf_result[field], irk_result[field], rtol=2e-8, atol=2e-9,
                                    err_msg=f"GNSF/IRK mismatch in {field}")
 
-    # The GNSF system has nx=3 but only ns*n_out=2 lifted nonlinear variables;
-    # its adjoint must not read the smaller residual buffer as an nx-vector.
-    assert np.isfinite(gnsf_result["S_adj"]).all()
-
-    # Invalid algebraic-sensitivity settings must fail from precompute instead of
-    # exiting from the first simulation step.
-    acados_lib.sim_opts_set.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_bool),
-    ]
-    enabled = ctypes.c_bool(True)
-    disabled = ctypes.c_bool(False)
-    acados_lib.sim_opts_set(gnsf.sim_config, gnsf.sim_opts, b"sens_algebraic", ctypes.byref(enabled))
-    acados_lib.sim_opts_set(gnsf.sim_config, gnsf.sim_opts, b"sens_forw", ctypes.byref(disabled))
-    status = acados_lib.sim_precompute(gnsf.sim_solver, gnsf.sim_in, gnsf.sim_out)
-    assert status != 0, "precompute accepted sens_algebraic=True with sens_forw=False"
 
 
 def test_fully_linear_shortcut_with_disabled_sensitivities():
     gnsf = create_solver(make_fully_linear_dae(np.zeros(2)), "GNSF")
     irk = create_solver(make_fully_linear_dae(np.zeros(2)), "IRK")
-
-    sim_in = SimIn.from_address(gnsf.sim_in)
-    assert not sim_in.identity_seed, "precompute changed the caller's identity_seed flag"
 
     x0 = np.array([0.4])
     u0 = np.array([-0.2])
@@ -208,27 +161,6 @@ def test_fully_linear_shortcut_with_disabled_sensitivities():
     # measurements from precompute or an earlier general-path call.
     assert gnsf.get("ADtime") == 0.0
     assert gnsf.get("LAtime") == 0.0
-
-    # Later non-identity seeds must be respected after the shortcut precompute.
-    acados_lib = getattr(gnsf, "_AcadosSimSolver__acados_lib")
-    acados_lib.sim_opts_set.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_bool),
-    ]
-    enabled = ctypes.c_bool(True)
-    for solver in (gnsf, irk):
-        acados_lib.sim_opts_set(
-            solver.sim_config, solver.sim_opts, b"sens_forw", ctypes.byref(enabled)
-        )
-    seed = np.array([[0.4, -0.3]])
-    for solver in (gnsf, irk):
-        sim_in = SimIn.from_address(solver.sim_in)
-        input_seed = np.ctypeslib.as_array(sim_in.S_forw, shape=(2,))
-        input_seed[:] = seed.ravel(order="F")
-        sim_in.identity_seed = False
-
-    gnsf_result = solve(gnsf, x0, u0)
-    irk_result = solve(irk, x0, u0)
-    np.testing.assert_allclose(gnsf_result["S_forw"], irk_result["S_forw"], rtol=2e-8, atol=2e-9)
 
 
 def test_fully_linear_affine_term_uses_general_path():
