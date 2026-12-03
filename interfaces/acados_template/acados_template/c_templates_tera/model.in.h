@@ -82,7 +82,7 @@ int {{ model.dyn_impl_dae_jac }}(void **, void **, void *);
 int {{ model.dyn_impl_dae_fun }}(void **, void **, void *);
   {% endif %}{# ext_fun_type #}
 
-{% elif solver_options.integrator_type == "GNSF" %}
+{% elif solver_options.integrator_type == "GNSF" or (solver_options.integrator_type == "GNSF_WITH_DISCRETE" and dims.nx_cont > 0) %}
 /* GNSF Functions */
     {% if model.gnsf_model.purely_linear != 1 %}
 // phi_fun
@@ -172,7 +172,7 @@ int {{ model.name }}_expl_ode_hess_n_out(void);
 {%- endif %}
 
 {%- endif %}
-{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE"] and dims.nx_discr > 0 %}
+{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and dims.nx_discr > 0 %}
 {% if model.dyn_ext_fun_type == "casadi" %}
 int {{ model.name }}_dyn_disc_phi_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_dyn_disc_phi_fun_work(int *, int *, int *, int *);

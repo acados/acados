@@ -1087,7 +1087,7 @@ class AcadosOcp:
         # check expression for the specified integrator type
         if opts.integrator_type == 'ERK':
             assert not is_empty(self.model.f_expl_expr), "For the ERK integrator, AcadosModel.f_expl_expr should be provided."
-        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF'}:
+        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF', 'GNSF_WITH_DISCRETE'}:
             assert not is_empty(self.model.f_impl_expr), f"For the {opts.integrator_type} integrator, AcadosModel.f_impl_expr should be provided."
         elif opts.integrator_type == 'DISCRETE':
             assert not is_empty(self.model.disc_dyn_expr), "For the DISCRETE integrator, AcadosModel.disc_dyn_expr should be provided."
@@ -1163,7 +1163,7 @@ class AcadosOcp:
         model = self.model
         opts = self.solver_options
 
-        model.make_consistent(dims, mixed_dynamics=self.solver_options.integrator_type == "IRK_WITH_DISCRETE")
+        model.make_consistent(dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"})
 
         model._ensure_semi_explicit_if_needed(opts.integrator_type, opts.collocation_type, dims.nx)
 
@@ -1782,6 +1782,11 @@ class AcadosOcp:
                     generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
                 if self.dims.nx - self.dims.nx_cont > 0:
                     generate_c_code_discrete_dynamics(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'GNSF_WITH_DISCRETE':
+                if self.dims.nx_cont > 0:
+                    generate_c_code_gnsf(context, model, model_dir)
+                if self.dims.nx_discr > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'LIFTED_IRK':
                 if model.t != []:
                     raise NotImplementedError("LIFTED_IRK with time-varying dynamics not implemented yet.")
@@ -2331,7 +2336,7 @@ class AcadosOcp:
         :param parametric_x0: if True, replace the value of the initial state constraint with a parameter that is appended to the model parameters.
         """
 
-        self.model.make_consistent(self.dims, mixed_dynamics=self.solver_options.integrator_type == "IRK_WITH_DISCRETE") # sets the correct MX/SX defaults
+        self.model.make_consistent(self.dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"}) # sets the correct MX/SX defaults
         model = self.model
         cost = self.cost
         constraints = self.constraints

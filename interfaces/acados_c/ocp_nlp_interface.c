@@ -349,9 +349,9 @@ ocp_nlp_config *ocp_nlp_config_create(ocp_nlp_plan_t plan)
                     case IRK:
                         sim_irk_config_initialize_default(config->dynamics[i]->sim_solver);
                         break;
-                    // case GNSF:
-                    //     sim_gnsf_config_initialize_default(config->dynamics[i]->sim_solver);
-                    //     break;
+                    case GNSF:
+                        sim_gnsf_config_initialize_default(config->dynamics[i]->sim_solver);
+                        break;
                     // case LIFTED_IRK:
                     //     sim_lifted_irk_config_initialize_default(config->dynamics[i]->sim_solver);
                     //     break;

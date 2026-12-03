@@ -285,8 +285,9 @@ class AcadosModel():
         r"""
         CasADi expression for the discrete dynamics :math:`x_{+} = f_\text{disc}(x, u, p)`.
         Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` is
-        'DISCRETE' or 'IRK_WITH_DISCRETE'. For mixed dynamics, this expression maps only the
-        discrete states; the continuous states are integrated.
+        'DISCRETE', 'IRK_WITH_DISCRETE' or 'GNSF_WITH_DISCRETE'. For mixed dynamics, this expression maps only the
+        discrete states; the continuous states are integrated. The discrete states must be the leading entries of
+        :py:attr:`x`.
         Default: :code:`[]`
         """
         return self.__disc_dyn_expr
@@ -300,9 +301,9 @@ class AcadosModel():
         r"""
         Optional CasADi expression for an (approximate) Jacobian of disc_dyn_expr wrt [u, x].
         Shape should be (length of disc_dyn_expr, nu+nx); this equals nx_next for DISCRETE
-        dynamics and the number of discrete states for IRK_WITH_DISCRETE.
+        dynamics and the number of discrete states for mixed integrators.
         Used if :py:attr:`acados_template.acados_ocp_options.AcadosOcpOptions.integrator_type` is
-        'DISCRETE' or 'IRK_WITH_DISCRETE'.
+        'DISCRETE', 'IRK_WITH_DISCRETE' or 'GNSF_WITH_DISCRETE'.
         Use with care, this changes the solution of the OCP!
         Default: :code:`[]`
         """
@@ -320,7 +321,7 @@ class AcadosModel():
         Shape should be (nu+nx, nu+nx).
         Note: :math:`\pi` are the multipliers of the discrete dynamics outputs and :math:`\phi`
         is :py:attr:`acados_template.AcadosModel.disc_dyn_expr`.
-        Used if the integrator is 'DISCRETE' or 'IRK_WITH_DISCRETE' and the algorithm uses
+        Used if the integrator is 'DISCRETE', 'IRK_WITH_DISCRETE' or 'GNSF_WITH_DISCRETE' and the algorithm uses
         the Hessian of dynamics.
 
         Default: :code:`[]`

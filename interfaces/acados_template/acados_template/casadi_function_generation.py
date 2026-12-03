@@ -387,7 +387,7 @@ def generate_c_code_gnsf(context: GenerateContext, model: AcadosModel, model_dir
     # if the model uses ca.MX because of cost/constraints
     # the DAE can be exported as ca.SX -> detect GNSF in MATLAB
     # -> evaluated ca.SX GNSF functions with ca.MX.
-    u = model.u
+    u = gnsf.u
     symbol = model.get_casadi_symbol()
 
     # y = symbol("y", gnsf.dims.ny, 1)

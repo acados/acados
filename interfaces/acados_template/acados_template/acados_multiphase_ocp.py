@@ -76,7 +76,7 @@ class AcadosMultiphaseOptions:
     All of the fields can be either None, then the corresponding value from ocp.solver_options is used,
     or a list of length n_phases describing the value for this option at each phase.
 
-    - integrator_type: list of strings, must be in ["ERK", "IRK", "GNSF", "DISCRETE", "LIFTED_IRK"]
+    - integrator_type: list of strings, must be in ["ERK", "IRK", "GNSF", "DISCRETE", "LIFTED_IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"]
     - collocation_type: list of strings, must be in ["GAUSS_RADAU_IIA", "GAUSS_LEGENDRE", "EXPLICIT_RUNGE_KUTTA"]
     - cost_discretization: list of strings, must be in ["EULER", "INTEGRATOR"]
     """
@@ -560,7 +560,7 @@ class AcadosMultiphaseOcp:
                     if isinstance(item, (AcadosOcpDims, AcadosOcpConstraints, AcadosOcpCost)):
                         ocp_dict[key][i] = format_class_dict(dict(item.__dict__))
                     if isinstance(item, (AcadosModel,)):
-                        ocp_dict[key][i] = item.to_dict()
+                        ocp_dict[key][i] = format_class_dict(item.to_dict())
 
         ocp_dict = format_class_dict(ocp_dict)
 
