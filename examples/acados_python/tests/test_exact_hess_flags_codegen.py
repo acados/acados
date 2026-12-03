@@ -75,34 +75,31 @@ def solve(name: str, hessian_approx: str, exact_hess_cost: int = 1, exact_hess_c
     cost_hess = [f for f in generated if '_cost_y' in f and f.endswith('_hess.c')]
     constr_hess = [f for f in generated if '_constr_h' in f and f.endswith('_hess.c')]
 
-    N = ocp.solver_options.N_horizon
-    x = np.array([solver.get(i, 'x') for i in range(N + 1)])
-    u = np.array([solver.get(i, 'u') for i in range(N)])
-    return x, u, cost_hess, constr_hess
+    return solver.get_iterate(), cost_hess, constr_hess
 
 
 def main():
     # all exact Hessian contributions: residual and constraint Hessians are generated
-    _, _, cost_hess, constr_hess = solve('hess_all', 'EXACT')
+    _, cost_hess, constr_hess = solve('hess_all', 'EXACT')
     assert len(cost_hess) == 3, f'expected Hessians of the 3 residuals, got {cost_hess}'
     assert len(constr_hess) == 3, f'expected Hessians of the 3 constraints, got {constr_hess}'
 
     # only the cost Hessian contribution is turned off
-    _, _, cost_hess, constr_hess = solve('hess_no_cost', 'EXACT', exact_hess_cost=0)
+    _, cost_hess, constr_hess = solve('hess_no_cost', 'EXACT', exact_hess_cost=0)
     assert len(cost_hess) == 0, f'unused residual Hessians were generated: {cost_hess}'
     assert len(constr_hess) == 3, f'expected Hessians of the 3 constraints, got {constr_hess}'
 
     # only the constraint Hessian contribution is turned off
-    _, _, cost_hess, constr_hess = solve('hess_no_constr', 'EXACT', exact_hess_constr=0)
+    _, cost_hess, constr_hess = solve('hess_no_constr', 'EXACT', exact_hess_constr=0)
     assert len(cost_hess) == 3, f'expected Hessians of the 3 residuals, got {cost_hess}'
     assert len(constr_hess) == 0, f'unused constraint Hessians were generated: {constr_hess}'
 
     # EXACT with all contributions turned off is the Gauss-Newton Hessian
-    x_ex, u_ex, cost_hess, constr_hess = solve('hess_none', 'EXACT', exact_hess_cost=0, exact_hess_constr=0, exact_hess_dyn=0)
+    iterate_ex, cost_hess, constr_hess = solve('hess_none', 'EXACT', exact_hess_cost=0, exact_hess_constr=0, exact_hess_dyn=0)
     assert len(cost_hess) == 0 and len(constr_hess) == 0
-    x_gn, u_gn, cost_hess, constr_hess = solve('hess_gn', 'GAUSS_NEWTON')
+    iterate_gn, cost_hess, constr_hess = solve('hess_gn', 'GAUSS_NEWTON')
     assert len(cost_hess) == 0 and len(constr_hess) == 0
-    assert np.allclose(x_ex, x_gn, atol=1e-6) and np.allclose(u_ex, u_gn, atol=1e-6), \
+    assert iterate_ex.allclose(iterate_gn, atol=1e-6), \
         'EXACT without Hessian contributions should match GAUSS_NEWTON'
 
     print('test_exact_hess_flags_codegen: passed')
