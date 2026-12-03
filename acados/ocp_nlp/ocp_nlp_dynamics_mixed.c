@@ -669,7 +669,7 @@ static void ocp_nlp_dynamics_mixed_evaluate_discrete(ocp_nlp_dynamics_mixed_dims
         ocp_nlp_dynamics_mixed_model *model, ocp_nlp_dynamics_mixed_memory *mem,
         ocp_nlp_dynamics_mixed_workspace *work, int compute_jac, int compute_hess)
 {
-    if (ocp_nlp_dynamics_mixed_num_discrete_states(dims) == 0)
+    if (dims->nx - dims->nx_cont == 0)
         return;
 
     ext_fun_arg_t ext_fun_type_in[3];
@@ -759,7 +759,7 @@ static void ocp_nlp_dynamics_mixed_evaluate_sim(ocp_nlp_dynamics_config *config,
         for (int jj = 0; jj < nvar; jj++)
             work->sim_in->S_adj[jj] = 0.0;
         blasfeo_unpack_dvec(dims->nx_cont, mem->pi,
-                ocp_nlp_dynamics_mixed_num_discrete_states(dims), work->sim_in->S_adj, 1);
+                dims->nx - dims->nx_cont, work->sim_in->S_adj, 1);
     }
 
     bool sens_forw_bkp = false;
