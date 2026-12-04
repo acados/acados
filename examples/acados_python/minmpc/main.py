@@ -111,12 +111,12 @@ def create_solver() -> AcadosOcpSolver:
 
 def set_uptime_constraint(solver: AcadosOcpSolver, active: bool, N_bin: int = N):
     """Switch the minimum-uptime constraint on / off."""
-    lh = np.zeros((1,)) if active else -ACADOS_INFTY * np.ones((1,))
+    lg = np.zeros((1,)) if active else -ACADOS_INFTY * np.ones((1,))
     for n in range(N_bin):
-        solver.constraints_set(n, "lh", lh)
+        solver.constraints_set(n, "lg", lg)
 
     for n in range(N_bin, N):
-        solver.constraints_set(n, "lh", -ACADOS_INFTY * np.ones((1,)))
+        solver.constraints_set(n, "lg", -ACADOS_INFTY * np.ones((1,)))
 
 
 def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
