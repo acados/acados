@@ -1305,6 +1305,12 @@ class AcadosModel():
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
             self.x_labels = new_labels
 
+        # remove other dynamics fields and warn if not empty
+        for f in ["f_expl_expr", "f_impl_expr", "f_expl_expr_with_cost", "xdot"]:
+            if casadi_length(getattr(self, f)) > 0:
+                setattr(self, f, [])
+                warnings.warn("Removing nonempty field {f} from model as augmented system with history requires discrete dynamics.")
+
         return (x_blocks, u_blocks)
 
 
