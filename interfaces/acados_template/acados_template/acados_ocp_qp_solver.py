@@ -385,7 +385,13 @@ class AcadosOcpQpSolver:
 
     def get_stats(self, field_: str) -> Union[int, float, np.ndarray]:
         """
-        Field supports: ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot', 'iter', 'statistics]
+        Field supports: ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot', 'iter', 'statistics',
+        'simplex_iter', 'simplex_status', 'simplex_time', 'simplex_setup_time']
+
+        The simplex_* fields are statistics of the feasibility stage of FULL_CONDENSING_HPIPM
+        (with_simplex_feas_detect = 1); simplex_time includes simplex_setup_time.
+        If the feasibility stage neither proves feasibility nor infeasibility, the QP solver returns
+        ACADOS_INFEASIBILITY_DETECTION_FAILED (10) and simplex_status holds the detailed status (e.g. 2: ACADOS_MAXITER).
 
         The index of each column in the statistics array for HPIPM is as follows:
         0: alpha_prim_aff
@@ -410,8 +416,11 @@ class AcadosOcpQpSolver:
         19: lin res comp
         20: singular
         """
-        int_fields = ['iter']
-        double_fields = ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot']
+        int_fields = ['iter', 'simplex_iter', 'simplex_status']
+        double_fields = ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot', 'simplex_time', 'simplex_setup_time']
+
+        if field_.startswith('simplex_') and self.qp_solver_name != 'FULL_CONDENSING_HPIPM':
+            raise ValueError(f'{field_} is only available for FULL_CONDENSING_HPIPM, got {self.qp_solver_name}.')
 
         if field_ in int_fields:
             value = c_int()

@@ -601,8 +601,10 @@ def generate_c_code_external_cost(context: GenerateContext, model: AcadosModel, 
     return
 
 
-def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage_type):
+def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage_type, generate_hess: Optional[bool] = None):
     opts = context.opts
+    if generate_hess is None:
+        generate_hess = opts.generate_hess
 
     x = model.x
     z = model.z
@@ -642,7 +644,7 @@ def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage
         y_hess = 0
     else:
         y_adj = ca.jtimes(y_expr, ca.vertcat(u, x), y, True)
-        if opts.generate_hess:
+        if generate_hess:
             y_hess = ca.jacobian(y_adj, ca.vertcat(u, x), {"symmetric": is_casadi_SX(x)})
 
     ## generate C code
@@ -654,7 +656,7 @@ def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage
     fun_name = model.name + middle_name + suffix_name
     context.add_function_definition(fun_name, [x, u, z, t, p], [ y_expr, cost_jac_expr, dy_dz ], cost_dir, 'cost')
 
-    if opts.generate_hess:
+    if generate_hess:
         suffix_name = '_hess'
         fun_name = model.name + middle_name + suffix_name
         context.add_function_definition(fun_name, [x, u, z, y, t, p], [ y_hess ], cost_dir, 'cost')
@@ -761,9 +763,12 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 ################
 # Constraints
 ################
-def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, constraints: AcadosOcpConstraints, stage_type: str):
+def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, constraints: AcadosOcpConstraints, stage_type: str,
+                               generate_hess: Optional[bool] = None):
 
     opts = context.opts
+    if generate_hess is None:
+        generate_hess = opts.generate_hess
 
     # load constraint variables and expression
     x = model.x
@@ -820,7 +825,7 @@ def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, con
         context.add_function_definition(fun_name, [x, u, z, p], \
                 [con_h_expr, jac_ux_t, jac_z_t], constraints_dir, 'constr')
 
-        if opts.generate_hess:
+        if generate_hess:
             if stage_type == 'terminal':
                 fun_name = model.name + '_constr_h_e_fun_jac_uxt_zt_hess'
             elif stage_type == 'initial':

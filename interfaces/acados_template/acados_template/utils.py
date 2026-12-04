@@ -613,7 +613,8 @@ def status_to_str(status):
         6: "ACADOS_UNBOUNDED",
         7: "ACADOS_TIMEOUT",
         8: "ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED",
-        9: "ACADOS_INFEASIBLE"
+        9: "ACADOS_INFEASIBLE",
+        10: "ACADOS_INFEASIBILITY_DETECTION_FAILED"
     }
     return status_dict.get(status, "UNKNOWN_STATUS")
 

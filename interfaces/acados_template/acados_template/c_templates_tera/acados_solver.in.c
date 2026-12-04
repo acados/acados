@@ -488,7 +488,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         MAP_CASADI_FNC(nl_constr_h_0_fun_jac, {{ model.name }}_constr_h_0_fun_jac_uxt_zt);
         MAP_CASADI_FNC(nl_constr_h_0_fun, {{ model.name }}_constr_h_0_fun);
 
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         MAP_CASADI_FNC(nl_constr_h_0_fun_jac_hess, {{ model.name }}_constr_h_0_fun_jac_uxt_zt_hess);
         {% endif %}
         {%- if code_gen_options.with_solution_sens_wrt_params_adj %}
@@ -518,7 +518,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         for (int i = 0; i < N-1; i++) {
             MAP_CASADI_FNC(nl_constr_h_fun[i], {{ model.name }}_constr_h_fun);
         }
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         capsule->nl_constr_h_fun_jac_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++) {
             MAP_CASADI_FNC(nl_constr_h_fun_jac_hess[i], {{ model.name }}_constr_h_fun_jac_uxt_zt_hess);
@@ -558,7 +558,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         // nonlinear least squares function
         MAP_CASADI_FNC(cost_y_0_fun, {{ model.name }}_cost_y_0_fun);
         MAP_CASADI_FNC(cost_y_0_fun_jac_ut_xt, {{ model.name }}_cost_y_0_fun_jac_ut_xt);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         MAP_CASADI_FNC(cost_y_0_hess, {{ model.name }}_cost_y_0_hess);
         {%- endif %}
 
@@ -826,7 +826,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(cost_y_fun_jac_ut_xt[i], {{ model.name }}_cost_y_fun_jac_ut_xt);
         }
 
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         capsule->cost_y_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++)
         {
@@ -945,7 +945,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     MAP_CASADI_FNC(nl_constr_h_e_fun_jac, {{ model.name }}_constr_h_e_fun_jac_uxt_zt);
     MAP_CASADI_FNC(nl_constr_h_e_fun, {{ model.name }}_constr_h_e_fun);
 
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     MAP_CASADI_FNC(nl_constr_h_e_fun_jac_hess, {{ model.name }}_constr_h_e_fun_jac_uxt_zt_hess);
     {% endif %}
     {% if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -968,7 +968,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     // nonlinear least square function
     MAP_CASADI_FNC(cost_y_e_fun, {{ model.name }}_cost_y_e_fun);
     MAP_CASADI_FNC(cost_y_e_fun_jac_ut_xt, {{ model.name }}_cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     MAP_CASADI_FNC(cost_y_e_hess, {{ model.name }}_cost_y_e_hess);
     {%- endif %}
 
@@ -2308,7 +2308,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- if cost.cost_type_0 == "NONLINEAR_LS" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_fun", &capsule->cost_y_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_fun_jac", &capsule->cost_y_0_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_hess", &capsule->cost_y_0_hess);
     {%- endif %}
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -2346,7 +2346,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     {
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_fun", &capsule->cost_y_fun[i-1]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_fun_jac", &capsule->cost_y_fun_jac_ut_xt[i-1]);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_hess", &capsule->cost_y_hess[i-1]);
         {%- endif %}
     }
@@ -2402,7 +2402,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- if cost.cost_type_e == "NONLINEAR_LS" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_fun", &capsule->cost_y_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_fun_jac", &capsule->cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_hess", &capsule->cost_y_e_hess);
     {%- endif %}
 
@@ -2446,7 +2446,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     // set up nonlinear constraints for initial stage
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun_jac", &capsule->nl_constr_h_0_fun_jac);
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun", &capsule->nl_constr_h_0_fun);
-    {% if solver_options.hessian_approx == "EXACT" %}
+    {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun_jac_hess",
                                   &capsule->nl_constr_h_0_fun_jac_hess);
     {% endif %}
@@ -2479,7 +2479,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
                                       &capsule->nl_constr_h_fun_jac[i-1]);
         ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nl_constr_h_fun",
                                       &capsule->nl_constr_h_fun[i-1]);
-        {% if solver_options.hessian_approx == "EXACT" %}
+        {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                       "nl_constr_h_fun_jac_hess", &capsule->nl_constr_h_fun_jac_hess[i-1]);
         {% endif %}
@@ -2516,7 +2516,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun_jac", &capsule->nl_constr_h_e_fun_jac);
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun", &capsule->nl_constr_h_e_fun);
-    {% if solver_options.hessian_approx == "EXACT" %}
+    {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun_jac_hess",
                                   &capsule->nl_constr_h_e_fun_jac_hess);
     {% endif %}
@@ -2848,6 +2848,15 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_min_step_norm", &nlp_solver_tol_min_step_norm);
 {%- endif %}
 
+{%- if solver_options.qp_solver == "FULL_CONDENSING_HPIPM" %}
+    int qp_with_simplex_feas_detect = {{ solver_options.with_simplex_feas_detect }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_with_simplex_feas_detect", &qp_with_simplex_feas_detect);
+    int qp_simplex_print_level = {{ solver_options.simplex_print_level }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_print_level", &qp_simplex_print_level);
+    int qp_simplex_max_iter = {{ solver_options.simplex_max_iter }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_max_iter", &qp_simplex_max_iter);
+{%- endif %}
+
 {%- if solver_options.qp_solver is containing("HPIPM") %}
     // set HPIPM mode: should be done before setting other QP solver options
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");
@@ -3030,6 +3039,43 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     int qp_solver_ric_alg = {{ solver_options.qp_solver_ric_alg }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_ric_alg", &qp_solver_ric_alg);
 {% endif %}
+
+{%- set idxbinu = constraints.idxbinu | default(value=[]) %}
+{%- set idxbinx = constraints.idxbinx | default(value=[]) %}
+{%- set idxbing = constraints.idxbing | default(value=[]) %}
+{%- if idxbinu | length + idxbinx | length + idxbing | length > 0 %}
+    // binary constraints: 0/1 per QP constraint, [bu, bx, g, h] at each stage
+    {
+        int m_0 = {{ dims.nbu + dims.nbx_0 + dims.ng + dims.nh_0 + dims.nphi_0 }};
+        int m = {{ dims.nbu + dims.nbx + dims.ng + dims.nh + dims.nphi }};
+        int *qp_binary = calloc(m_0 + (N-1)*m + {{ dims.nbx_e + dims.ng_e + dims.nh_e + dims.nphi_e }}, sizeof(int));
+        for (int i = 0; i < N; i++)
+        {
+            int offset = i == 0 ? 0 : m_0 + (i-1)*m;
+            int nbx = i == 0 ? {{ dims.nbx_0 }} : {{ dims.nbx }};
+            {%- for k in range(end=dims.nbu) %}{% if constraints.idxbu[k] in idxbinu %}
+            qp_binary[offset + {{ k }}] = 1;  // u[{{ constraints.idxbu[k] }}]
+            {%- endif %}{% endfor %}
+            {%- for k in range(end=dims.nbx) %}{% if constraints.idxbx[k] in idxbinx %}
+            if (i > 0) qp_binary[offset + {{ dims.nbu + k }}] = 1;  // x[{{ constraints.idxbx[k] }}]
+            {%- endif %}{% endfor %}
+            {%- for j in idxbing %}
+            qp_binary[offset + {{ dims.nbu }} + nbx + {{ j }}] = 1;  // g[{{ j }}]
+            {%- endfor %}
+        }
+        ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary", qp_binary);
+        free(qp_binary);
+    }
+{%- endif %}
+{%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
+    // binary constraints: binary horizon and suboptimality of branch and bound (also restored by a reset)
+    int qp_solver_binary_horizon = {{ solver_options.qp_solver_binary_horizon | default(value=-1) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary_horizon", &qp_solver_binary_horizon);
+    double qp_solver_rel_subopt = {{ solver_options.qp_solver_rel_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
+    double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- endif %}
 
     int ext_cost_num_hess = {{ solver_options.ext_cost_num_hess }};
 {%- if cost.cost_type == "EXTERNAL" and solver_options.N_horizon > 0 %}
@@ -3868,7 +3914,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if cost.cost_type_0 == "NONLINEAR_LS" %}
     external_function_external_param_casadi_free(&capsule->cost_y_0_fun);
     external_function_external_param_casadi_free(&capsule->cost_y_0_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi_free(&capsule->cost_y_0_hess);
     {%- endif %}
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -3905,13 +3951,13 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->cost_y_fun[i]);
         external_function_external_param_casadi_free(&capsule->cost_y_fun_jac_ut_xt[i]);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         external_function_external_param_casadi_free(&capsule->cost_y_hess[i]);
         {%- endif %}
     }
     free(capsule->cost_y_fun);
     free(capsule->cost_y_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     free(capsule->cost_y_hess);
     {%- endif %}
 {%- elif cost.cost_type == "CONVEX_OVER_NONLINEAR" %}
@@ -3976,7 +4022,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if cost.cost_type_e == "NONLINEAR_LS" %}
     external_function_external_param_casadi_free(&capsule->cost_y_e_fun);
     external_function_external_param_casadi_free(&capsule->cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi_free(&capsule->cost_y_e_hess);
     {%- endif %}
 {%- elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
@@ -4016,7 +4062,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun_jac[i]);
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun[i]);
-  {%- if solver_options.hessian_approx == "EXACT" %}
+  {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun_jac_hess[i]);
   {%- endif %}
   {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -4031,7 +4077,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     }
     free(capsule->nl_constr_h_fun_jac);
     free(capsule->nl_constr_h_fun);
-  {%- if solver_options.hessian_approx == "EXACT" %}
+  {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     free(capsule->nl_constr_h_fun_jac_hess);
   {%- endif %}
 
@@ -4048,7 +4094,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if constraints.constr_type_0 == "BGH" and dims.nh_0 > 0 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun_jac);
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun);
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun_jac_hess);
 {%- endif %}
 {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -4069,7 +4115,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if constraints.constr_type_e == "BGH" and dims.nh_e > 0 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun_jac);
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun);
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun_jac_hess);
 {%- endif %}
 {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
