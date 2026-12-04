@@ -47,7 +47,7 @@ def main_parametric(qp_solver_ric_alg: int, eigen_analysis=True, use_cython=Fals
     # create sensitivity solver
     ocp = export_parametric_ocp(x0=x0, N_horizon=N_horizon, T_horizon=T_horizon, Fmax=Fmax, hessian_approx='EXACT', qp_solver_ric_alg=qp_solver_ric_alg, with_parametric_constraint=with_parametric_constraint, with_nonlinear_constraint=with_nonlinear_constraint)
     ocp.model.name = 'sensitivity_solver'
-    ocp.code_export_directory = f'c_generated_code_{ocp.model.name}'
+    ocp.code_gen_options.code_export_directory = f'c_generated_code_{ocp.model.name}'
     if use_cython:
         sensitivity_solver = AcadosOcpSolver.create_cython_solver(ocp)
     else:

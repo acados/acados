@@ -5,10 +5,9 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import os
 import warnings, inspect
 
-from deprecated.sphinx import deprecated
+from .utils import RemovedAttribute
 from .utils import check_if_nparray_and_flatten, use_int_or_cast_to_1d_nparray
 
 INTEGRATOR_TYPES = ('ERK', 'ERK_WITH_COST', 'IRK', 'GNSF', 'DISCRETE', 'LIFTED_IRK')
@@ -19,6 +18,18 @@ class AcadosOcpOptions:
     """
     Class containing the description of the solver options.
     """
+    # removed after deprecation
+    ext_fun_compile_flags = RemovedAttribute("AcadosOcp.code_gen_options.ext_fun_compile_flags")
+    ext_fun_expand_constr = RemovedAttribute("AcadosOcp.code_gen_options.ext_fun_expand_constr")
+    ext_fun_expand_cost = RemovedAttribute("AcadosOcp.code_gen_options.ext_fun_expand_cost")
+    ext_fun_expand_dyn = RemovedAttribute("AcadosOcp.code_gen_options.ext_fun_expand_dyn")
+    ext_fun_expand_precompute = RemovedAttribute("AcadosOcp.code_gen_options.ext_fun_expand_precompute")
+    sens_forw_p = RemovedAttribute("AcadosOcp.code_gen_options.sens_forw_p")
+    model_external_shared_lib_dir = RemovedAttribute("AcadosOcp.code_gen_options.model_external_shared_lib_dir")
+    model_external_shared_lib_name = RemovedAttribute("AcadosOcp.code_gen_options.model_external_shared_lib_name")
+    with_solution_sens_wrt_params = RemovedAttribute("AcadosOcp.code_gen_options.with_solution_sens_wrt_params_forw and/or AcadosOcp.code_gen_options.with_solution_sens_wrt_params_adj")
+    with_value_sens_wrt_params = RemovedAttribute("AcadosOcp.code_gen_options.with_value_sens_wrt_params")
+
     def __init__(self):
         self.__hessian_approx = 'GAUSS_NEWTON'
         self.__integrator_type = 'ERK'
@@ -139,19 +150,6 @@ class AcadosOcpOptions:
 
         self.__with_batch_functionality: bool = False
 
-        # TODO: remove those once deprecated fields are removed
-        env = os.environ
-        self.__ext_fun_compile_flags = '-O2' if 'ACADOS_EXT_FUN_COMPILE_FLAGS' not in env else env['ACADOS_EXT_FUN_COMPILE_FLAGS']
-        self.__ext_fun_expand_constr = False
-        self.__ext_fun_expand_cost = False
-        self.__ext_fun_expand_precompute = False
-        self.__ext_fun_expand_dyn = False
-        self.__model_external_shared_lib_dir = None
-        self.__model_external_shared_lib_name = None
-        self.__sens_forw_p = False
-        self.__with_solution_sens_wrt_params = False
-        self.__with_value_sens_wrt_params = False
-
 
     @property
     def qp_solver(self):
@@ -237,82 +235,6 @@ class AcadosOcpOptions:
             raise ValueError('Invalid qp_solver value. Possible values are:\n\n' \
                     + ',\n'.join(qp_solvers) + '.\n\nYou have: ' + qp_solver + '.\n\n')
 
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.ext_fun_compile_flags instead.")
-    def ext_fun_compile_flags(self):
-        """
-        String with compiler flags for external function compilation.
-        Default: '-O2' if environment variable ACADOS_EXT_FUN_COMPILE_FLAGS is not set, else ACADOS_EXT_FUN_COMPILE_FLAGS is used as default.
-        """
-        return self.__ext_fun_compile_flags
-
-    @ext_fun_compile_flags.setter
-    def ext_fun_compile_flags(self, ext_fun_compile_flags):
-        if isinstance(ext_fun_compile_flags, str):
-            self.__ext_fun_compile_flags = ext_fun_compile_flags
-        else:
-            raise TypeError('Invalid ext_fun_compile_flags value, expected a string.\n')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.ext_fun_expand_constr instead.")
-    def ext_fun_expand_constr(self):
-        """
-        Flag indicating whether CasADi.MX should be expanded to CasADi.SX before code generation for constraint functions.
-        Default: False
-        """
-        return self.__ext_fun_expand_constr
-
-    @ext_fun_expand_constr.setter
-    def ext_fun_expand_constr(self, ext_fun_expand_constr):
-        if not isinstance(ext_fun_expand_constr, bool):
-            raise TypeError('Invalid ext_fun_expand_constr value, expected bool.\n')
-        self.__ext_fun_expand_constr = ext_fun_expand_constr
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.ext_fun_expand_cost instead.")
-    def ext_fun_expand_cost(self):
-        """
-        Flag indicating whether CasADi.MX should be expanded to CasADi.SX before code generation for cost functions.
-        Default: False
-        """
-        return self.__ext_fun_expand_cost
-
-    @ext_fun_expand_cost.setter
-    def ext_fun_expand_cost(self, ext_fun_expand_cost):
-        if not isinstance(ext_fun_expand_cost, bool):
-            raise TypeError('Invalid ext_fun_expand_cost value, expected bool.\n')
-        self.__ext_fun_expand_cost = ext_fun_expand_cost
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.ext_fun_expand_dyn instead.")
-    def ext_fun_expand_dyn(self):
-        """
-        Flag indicating whether CasADi.MX should be expanded to CasADi.SX before code generation for dynamics functions.
-        Default: False
-        """
-        return self.__ext_fun_expand_dyn
-
-    @ext_fun_expand_dyn.setter
-    def ext_fun_expand_dyn(self, ext_fun_expand_dyn):
-        if not isinstance(ext_fun_expand_dyn, bool):
-            raise TypeError('Invalid ext_fun_expand_dyn value, expected bool.\n')
-        self.__ext_fun_expand_dyn = ext_fun_expand_dyn
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.ext_fun_expand_precompute instead.")
-    def ext_fun_expand_precompute(self):
-        """
-        Flag indicating whether CasADi.MX should be expanded to CasADi.SX before code generation for the precompute function.
-        Default: False
-        """
-        return self.__ext_fun_expand_precompute
-
-    @ext_fun_expand_precompute.setter
-    def ext_fun_expand_precompute(self, ext_fun_expand_precompute):
-        if not isinstance(ext_fun_expand_precompute, bool):
-            raise TypeError('Invalid ext_fun_expand_precompute value, expected bool.\n')
-        self.__ext_fun_expand_precompute = ext_fun_expand_precompute
 
     @property
     def custom_update_filename(self):
@@ -1580,19 +1502,6 @@ class AcadosOcpOptions:
             raise ValueError('Invalid timeout_max_time value. Expected nonnegative float.')
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.sens_forw_p instead.")
-    def sens_forw_p(self):
-        """Boolean determining if forward parameter sensitivities are computed in the integrator. Default: False"""
-        return self.__sens_forw_p
-
-    @sens_forw_p.setter
-    def sens_forw_p(self, sens_forw_p):
-        if isinstance(sens_forw_p, bool):
-            self.__sens_forw_p = sens_forw_p
-        else:
-            raise TypeError('Invalid sens_forw_p value. Expected bool.')
-
-    @property
     def timeout_heuristic(self):
         """
         Heuristic to be used for predicting the runtime of the next SQP iteration, cf. `timeout_max_time`.
@@ -2308,38 +2217,6 @@ class AcadosOcpOptions:
             raise ValueError('Invalid print_level value. print_level takes one of the values >=0.')
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.model_external_shared_lib_dir instead.")
-    def model_external_shared_lib_dir(self):
-        """Path to the .so lib"""
-        return self.__model_external_shared_lib_dir
-
-    @model_external_shared_lib_dir.setter
-    def model_external_shared_lib_dir(self, model_external_shared_lib_dir):
-        if isinstance(model_external_shared_lib_dir, str) :
-            self.__model_external_shared_lib_dir = model_external_shared_lib_dir
-        else:
-            raise TypeError('Invalid model_external_shared_lib_dir value. Str expected.' \
-            + '.\n\nYou have: ' + type(model_external_shared_lib_dir) + '.\n\n')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.model_external_shared_lib_name instead.")
-    def model_external_shared_lib_name(self):
-        """Name of the .so lib"""
-        return self.__model_external_shared_lib_name
-
-    @model_external_shared_lib_name.setter
-    def model_external_shared_lib_name(self, model_external_shared_lib_name):
-        if isinstance(model_external_shared_lib_name, str) :
-            if model_external_shared_lib_name[-3:] == '.so' :
-                raise ValueError('Invalid model_external_shared_lib_name value. Remove the .so extension.' \
-            + '.\n\nYou have: ' + type(model_external_shared_lib_name) + '.\n\n')
-            else :
-                self.__model_external_shared_lib_name = model_external_shared_lib_name
-        else:
-            raise TypeError('Invalid model_external_shared_lib_name value. Str expected.'
-            + '.\n\nYou have: ' + type(model_external_shared_lib_name) + '.\n\n')
-
-    @property
     def exact_hess_constr(self):
         """
         Used in case of hessian_approx == 'EXACT'.\n
@@ -2437,36 +2314,6 @@ class AcadosOcpOptions:
         else:
             raise ValueError('Invalid cost_discretization value. Possible values are:\n\n' \
                     + ',\n'.join(COST_DISCRETIZATION_TYPES) + '.\n\nYou have: ' + cost_discretization + '.')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.with_solution_sens_wrt_params instead.")
-    def with_solution_sens_wrt_params(self):
-        """
-        Flag indicating whether solution sensitivities wrt. parameters can be computed.
-        """
-        return self.__with_solution_sens_wrt_params
-
-    @with_solution_sens_wrt_params.setter
-    def with_solution_sens_wrt_params(self, with_solution_sens_wrt_params):
-        if isinstance(with_solution_sens_wrt_params, bool):
-            self.__with_solution_sens_wrt_params = with_solution_sens_wrt_params
-        else:
-            raise TypeError('Invalid with_solution_sens_wrt_params value. Expected bool.')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.with_value_sens_wrt_params instead.")
-    def with_value_sens_wrt_params(self):
-        """
-        Flag indicating whether value function sensitivities wrt. parameters can be computed.
-        """
-        return self.__with_value_sens_wrt_params
-
-    @with_value_sens_wrt_params.setter
-    def with_value_sens_wrt_params(self, with_value_sens_wrt_params):
-        if isinstance(with_value_sens_wrt_params, bool):
-            self.__with_value_sens_wrt_params = with_value_sens_wrt_params
-        else:
-            raise TypeError('Invalid with_value_sens_wrt_params value. Expected bool.')
 
     @property
     def with_batch_functionality(self):

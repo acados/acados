@@ -123,7 +123,7 @@ def setup_ocp(x0, N_horizon, Tf, RTI=True, soft_constraints=True, aero_coeff_fil
     ocp.solver_options.levenberg_marquardt = 1e-4
     ocp.solver_options.sim_method_newton_iter = 10
 
-    ocp.code_export_directory = 'c_generated_code/ocp'
+    ocp.code_gen_options.code_export_directory = 'c_generated_code/ocp'
     return ocp
 
 
@@ -149,6 +149,6 @@ def setup_integrator(ocp):
     sim.solver_options.sens_forw = True
     sim.code_gen_options.sens_forw_p = True
 
-    sim.code_export_directory = 'c_generated_code/sim'
+    sim.code_gen_options.code_export_directory = 'c_generated_code/sim'
 
     return AcadosSimSolver(sim)

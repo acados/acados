@@ -121,7 +121,7 @@ def main(save_figures=False):
         labels.append(label)
 
         ocp_solver = create_ocp_solver(zero_order=zero_order, anderson_activation_threshold=anderson_activation)
-        ocp = ocp_solver.acados_ocp
+        ocp = ocp_solver.ocp
 
         status = ocp_solver.solve()
 

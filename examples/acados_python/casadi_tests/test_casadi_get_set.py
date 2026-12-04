@@ -9,7 +9,7 @@ from pendulum_model import export_pendulum_ode_model
 
 
 def get_x_u_traj(ocp_solver: Union[AcadosOcpSolver, AcadosCasadiOcpSolver], N_horizon: int):
-    ocp = ocp_solver.acados_ocp if isinstance(ocp_solver, AcadosOcpSolver) else ocp_solver.ocp
+    ocp = ocp_solver.ocp
     iterate = ocp_solver.get_iterate()
     simX = np.array(iterate.x)
     simU = np.array(iterate.u)

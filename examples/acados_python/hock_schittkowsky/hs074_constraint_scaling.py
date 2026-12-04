@@ -69,7 +69,7 @@ def solve_problem_with_constraint_scaling(scale_constraints, nlp_solver_type):
     if scale_constraints:
         ocp.solver_options.qpscaling_scale_constraints = 'INF_NORM'
 
-    ocp.code_export_directory = f'c_generated_code_{model.name}'
+    ocp.code_gen_options.code_export_directory = f'c_generated_code_{model.name}'
     ocp_solver = AcadosOcpSolver(ocp, verbose = False)
 
     # initialize solver

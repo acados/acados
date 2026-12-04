@@ -40,7 +40,7 @@ def simulate(
     # closed loop
     xcurrent = x0
     if controller is not None:
-        ocp = controller.acados_ocp if isinstance(controller, AcadosOcpSolver) else controller.ocp
+        ocp = controller.ocp
     X[0, :] = xcurrent
 
     for i in range(Nsim):
