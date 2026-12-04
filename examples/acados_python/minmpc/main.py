@@ -62,7 +62,7 @@ def create_plant() -> ca.Function:
 
     return AcadosSimSolver(sim, verbose=False)
 
-def create_solver() -> AcadosOcpSolver:
+def create_solver(min_uptime: int = 2) -> tuple[AcadosOcpSolver, np.ndarray]:
     ocp = AcadosOcp()
     ocp.name = "nonlinear_unstable_miocp"
     ocp.solver_options.N_horizon = N
@@ -72,9 +72,9 @@ def create_solver() -> AcadosOcpSolver:
     ocp.model.reformulate_with_discrete_dynamics(dt=TS)
     ocp.model.f_expl_expr = []
 
-    _, u_history = ocp.model.reformulate_with_history(N_u_history=2)
+    _, u_history = ocp.model.reformulate_with_history(N_u_history=min_uptime)
 
-    ocp.formulate_up_down_time_constraints(ocp.model.u, u_history, min_uptime=2)
+    idx_uptime = ocp.formulate_up_down_time_constraints(ocp.model.u, u_history, min_uptime=min_uptime)
 
     ocp.constraints.idxbinu = np.array([0])
 
@@ -87,7 +87,7 @@ def create_solver() -> AcadosOcpSolver:
     ocp.cost.yref_e = np.array([X_REF])
 
     # constraints: initial state plus augmented states
-    ocp.constraints.x0 = np.array([X0, 0, 0])
+    ocp.constraints.x0 = np.concatenate((np.array([X0]), np.zeros((min_uptime, ))))
     ocp.constraints.idxbu = np.array([0])
     ocp.constraints.lbu = np.array([0.0])
     ocp.constraints.ubu = np.array([1.0])
@@ -106,17 +106,21 @@ def create_solver() -> AcadosOcpSolver:
     ocp.solver_options.qp_solver_iter_max = 100
     ocp.solver_options.cost_scaling = np.ones((N+1,))
 
-    return AcadosOcpSolver(ocp, verbose=False)
+    return AcadosOcpSolver(ocp, verbose=False), idx_uptime
 
 
-def set_uptime_constraint(solver: AcadosOcpSolver, active: bool, N_bin: int = N):
+def set_uptime_constraint(solver: AcadosOcpSolver, idx_uptime: np.ndarray, active: bool, min_uptime: int = 2, N_bin: int = N):
     """Switch the minimum-uptime constraint on / off."""
-    lg = np.zeros((1,)) if active else -ACADOS_INFTY * np.ones((1,))
+    lg_uptime = np.zeros(len(idx_uptime)) if active else -ACADOS_INFTY * np.ones(len(idx_uptime))
     for n in range(N_bin):
+        lg = solver.constraints_get(n, "lg")
+        lg[idx_uptime] = lg_uptime
         solver.constraints_set(n, "lg", lg)
 
     for n in range(N_bin, N):
-        solver.constraints_set(n, "lg", -ACADOS_INFTY * np.ones((1,)))
+        lg = solver.constraints_get(n, "lg")
+        lg[idx_uptime] = -ACADOS_INFTY
+        solver.constraints_set(n, "lg", lg)
 
 
 def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
@@ -135,11 +139,11 @@ def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
     fig.tight_layout()
 
 
-def solve_open_loop(solver: AcadosOcpSolver):
+def solve_open_loop(solver: AcadosOcpSolver, idx_uptime: np.ndarray, min_uptime: int = 2):
 
     # solve relaxed problem without minimum uptime constraints
     solver.options_set("qp_binary_horizon", 0)
-    set_uptime_constraint(solver, False)
+    set_uptime_constraint(solver, idx_uptime, False, min_uptime)
 
     num_iter_relaxed = 10
     for _ in range(num_iter_relaxed):
@@ -149,13 +153,13 @@ def solve_open_loop(solver: AcadosOcpSolver):
 
     # solve MIQP
     solver.options_set("qp_binary_horizon", -1)
-    set_uptime_constraint(solver, True)
+    set_uptime_constraint(solver, idx_uptime, True, min_uptime)
 
     solver.solve()
 
     iterate = solver.get_iterate()
 
-    print(f"open-loop cost: {solver.get_cost():.6f} (globally optimal: 0.1765)")
+    print(f"open-loop cost for {min_uptime=}: {solver.get_cost():.6f} (globally optimal for min_uptime = 2: 0.1765)")
 
     x_traj = np.array(iterate.x)[:, :1]
     u_traj = np.array(iterate.u)
@@ -171,7 +175,7 @@ def solve_open_loop(solver: AcadosOcpSolver):
         )
 
 
-def run_closed_loop(solver: AcadosOcpSolver):
+def run_closed_loop(solver: AcadosOcpSolver, idx_uptime: np.ndarray, min_uptime: int = 2):
 
     plant = create_plant()
 
@@ -188,19 +192,19 @@ def run_closed_loop(solver: AcadosOcpSolver):
         u_cl = np.zeros((N_SIM, 1))
         x_cl[0] = X0
 
-        u_prev_prev, u_prev = 0.0, 0.0
+        u_history = np.zeros(min_uptime)
 
         solver.reset()
 
         # warm start: solve relaxed problem without minimum uptime constraints
-        x0_aug = np.array([x_cl[0, 0], u_prev, u_prev_prev])
+        x0_aug = np.concatenate(([x_cl[0, 0]], u_history))
 
         for n in range(N+1):
             solver.set(n, "yref", x_ref_traj[n])
 
         solver.options_set("qp_binary_horizon", 0)
 
-        set_uptime_constraint(solver, False)
+        set_uptime_constraint(solver, idx_uptime, False, min_uptime)
 
         num_iter_relaxed = 3
         for _ in range(num_iter_relaxed):
@@ -209,10 +213,10 @@ def run_closed_loop(solver: AcadosOcpSolver):
         solver.options_set("qp_binary_horizon", N_bin)
 
         # closed-loop simulation: solve one MIQP per time step
-        set_uptime_constraint(solver, True, N_bin=N_bin)
+        set_uptime_constraint(solver, idx_uptime, True, min_uptime, N_bin=N_bin)
 
         for k in range(N_SIM):
-            x0_aug = np.array([x_cl[k, 0], u_prev, u_prev_prev])
+            x0_aug = np.concatenate(([x_cl[k, 0]], u_history))
 
             for n in range(N+1):
                 solver.set(n, "yref", x_ref_traj[k+n])
@@ -227,7 +231,9 @@ def run_closed_loop(solver: AcadosOcpSolver):
             # simulate the plant
             x_cl[k + 1] = plant.simulate(x_cl[k], u0)
 
-            u_prev_prev, u_prev = u_prev, u0.item()
+            if min_uptime > 0:
+                u_history[1:] = u_history[:-1]
+                u_history[0] = u0.item()
 
         cl_cost = np.sum((x_cl - x_ref_traj[:N_SIM+1]) ** 2)
         print(f"{N_bin =}: closed-loop cost over {N_SIM} steps: {cl_cost:.6f}")
@@ -243,10 +249,11 @@ def run_closed_loop(solver: AcadosOcpSolver):
 
 
 def main():
-    solver = create_solver()
+    min_uptime = 2
+    solver, idx_uptime = create_solver(min_uptime)
 
-    solve_open_loop(solver)
-    run_closed_loop(solver)
+    solve_open_loop(solver, idx_uptime, min_uptime)
+    run_closed_loop(solver, idx_uptime, min_uptime)
 
     plt.show()
 
