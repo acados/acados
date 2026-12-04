@@ -1,0 +1,63 @@
+name: Check for an open pull request
+
+on:
+  workflow_call:
+    inputs:
+      event_name:
+        required: true
+        type: string
+      branch_name:
+        required: true
+        type: string
+      repository_owner:
+        required: true
+        type: string
+      repository:
+        required: true
+        type: string
+    outputs:
+      has_open_pr:
+        description: Whether the pushed branch has an open pull request in its fork or acados/acados
+        value: ${{ jobs.check_open_pr.outputs.has_open_pr }}
+
+jobs:
+  check_open_pr:
+    runs-on: ubuntu-22.04
+    permissions: {}
+    outputs:
+      has_open_pr: ${{ steps.check.outputs.has_open_pr }}
+    steps:
+    - name: Check for an open PR on this branch
+      id: check
+      shell: bash
+      env:
+        EVENT_NAME: ${{ inputs.event_name }}
+        BRANCH_NAME: ${{ inputs.branch_name }}
+        REPOSITORY_OWNER: ${{ inputs.repository_owner }}
+        REPOSITORY: ${{ inputs.repository }}
+      run: |
+        has_open_pr=false
+        if [[ "$EVENT_NAME" == "push" ]]; then
+          repositories=("$REPOSITORY")
+          if [[ "$REPOSITORY" != "acados/acados" ]]; then
+            repositories+=("acados/acados")
+          fi
+          for repository in "${repositories[@]}"; do
+            if response=$(curl --fail --silent --show-error --get \
+                --data-urlencode "state=open" \
+                --data-urlencode "head=${REPOSITORY_OWNER}:${BRANCH_NAME}" \
+                --data-urlencode "per_page=100" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${repository}/pulls"); then
+              if jq -e 'type == "array" and length > 0' <<< "$response" >/dev/null; then
+                has_open_pr=true
+                break
+              elif ! jq -e 'type == "array"' <<< "$response" >/dev/null; then
+                echo "::warning::Unexpected response checking ${repository}; running CI unless another lookup finds a PR."
+              fi
+            else
+              echo "::warning::Could not check ${repository} for an open PR; running CI unless another lookup finds a PR."
+            fi
+          done
+        fi
+        echo "has_open_pr=$has_open_pr" >> "$GITHUB_OUTPUT"

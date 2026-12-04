@@ -10,7 +10,18 @@ on:
       - '*'
 
 jobs:
+  check_open_pr:
+    uses: ./.github/workflows/check_open_pr.yml
+    permissions: {}
+    with:
+      event_name: ${{ github.event_name }}
+      branch_name: ${{ github.ref_name }}
+      repository_owner: ${{ github.repository_owner }}
+      repository: ${{ github.repository }}
+
   call_core_build:
+    needs: check_open_pr
+    if: ${{ needs.check_open_pr.outputs.has_open_pr != 'true' }}
     uses: ./.github/workflows/core_build.yml
 
 
@@ -32,15 +43,6 @@ jobs:
 
     - name: Setup Python Environment
       uses: ./.github/actions/setup-python-environment
-
-    - name: Getting started examples
-      working-directory: ${{ github.workspace }}/examples/acados_python/getting_started
-      shell: bash
-      run: |
-        source ${{ github.workspace }}/acadosenv/bin/activate
-        python minimal_example_closed_loop.py
-        python minimal_example_sim.py
-        python minimal_example_ocp.py
 
     - name: Getting started examples
       working-directory: ${{ github.workspace }}/examples/acados_python/getting_started
