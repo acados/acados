@@ -5,6 +5,7 @@
 #
 # Licensed under the 2-Clause BSD License.
 
+import copy
 import importlib
 import json
 import os
@@ -23,6 +24,7 @@ else:
 from datetime import datetime
 from typing import Union, Optional, List, Tuple, Sequence, Dict
 
+import casadi as ca
 import numpy as np
 import scipy.linalg
 from deprecated.sphinx import deprecated
@@ -119,14 +121,47 @@ class AcadosOcpSolver:
         ocp.make_consistent(verbose=verbose)
 
         # module dependent post processing
-        if ocp.solver_options.integrator_type == 'GNSF':
+        if isinstance(ocp, AcadosMultiphaseOcp):
+            integrator_types = ocp.mocp_opts.integrator_type
+            for i, integrator_type in enumerate(integrator_types):
+                if integrator_type not in {'GNSF', 'GNSF_WITH_DISCRETE'}:
+                    continue
+                model = ocp.model[i]
+                if model.gnsf_model is not None:
+                    continue
+                dims = ocp.phases_dims[i]
+                if integrator_type == 'GNSF_WITH_DISCRETE' and dims.nx_cont > 0:
+                    model_gnsf = copy.copy(model)
+                    dims_gnsf = copy.copy(dims)
+                    nx_discr = dims.nx_discr
+                    model_gnsf.x = model.x[nx_discr:]
+                    model_gnsf.u = ca.vertcat(model.u, model.x[:nx_discr])
+                    dims_gnsf.nx = dims.nx_cont
+                    dims_gnsf.nu = dims.nu + nx_discr
+                    detect_gnsf_structure(model_gnsf, dims_gnsf)
+                    model.gnsf_model = model_gnsf.gnsf_model
+                elif integrator_type == 'GNSF':
+                    detect_gnsf_structure(model, dims)
+        elif ocp.solver_options.integrator_type in {'GNSF', 'GNSF_WITH_DISCRETE'}:
             if 'gnsf_model' in ocp.__dict__:
                 raise ValueError("AcadosSim should not have gnsf_model, loading GNSF model functions from json is deprecated.")
             elif ocp.model.gnsf_model is not None:
                 # user provided GNSF model
                 pass
             else:
-                detect_gnsf_structure(ocp.model, ocp.dims)
+                model = ocp.model
+                if ocp.solver_options.integrator_type == 'GNSF_WITH_DISCRETE' and ocp.dims.nx_cont > 0:
+                    model = copy.copy(model)
+                    dims = copy.copy(ocp.dims)
+                    nx_discr = ocp.dims.nx_discr
+                    model.x = ocp.model.x[nx_discr:]
+                    model.u = ca.vertcat(ocp.model.u, ocp.model.x[:nx_discr])
+                    dims.nx = ocp.dims.nx_cont
+                    dims.nu = ocp.dims.nu + nx_discr
+                    detect_gnsf_structure(model, dims)
+                    ocp.model.gnsf_model = model.gnsf_model
+                elif ocp.solver_options.integrator_type == 'GNSF':
+                    detect_gnsf_structure(model, ocp.dims)
 
         if ocp.solver_options.qp_solver in ['PARTIAL_CONDENSING_QPDUNES']:
             print(f"NOTE: The selected QP solver {ocp.solver_options.qp_solver} does not support one-sided constraints yet.")
@@ -1482,7 +1517,7 @@ class AcadosOcpSolver:
             if hess_block is None:
                 continue
 
-            eigv = np.linalg.eigvals(hess_block)
+            eigv = np.linalg.eigvalsh(hess_block)
             min_eigv = np.min(eigv)
             max_eigv = np.max(eigv)
 

@@ -82,6 +82,10 @@ class AcadosOcpDims:
         self.__nz = 0
         self.__np = 0
         self.__nx_next = None
+
+        self.__nx_cont = None
+        self.__nx_discr = None
+
         # cost
         self.__ny = 0
         self.__ny_0 = 0
@@ -180,6 +184,28 @@ class AcadosOcpDims:
     def nx_next(self, nx_next):
         check_int_value("nx_next", nx_next, positive=True)
         self.__nx_next = nx_next
+
+    @property
+    def nx_cont(self):
+        """:math:`n_{x, \text{cont}}` - number of continuous states.
+        Type: int; default: None"""
+        return self.__nx_cont
+
+    @nx_cont.setter
+    def nx_cont(self, nx_cont):
+        check_int_value("nx_cont", nx_cont, nonnegative=True)
+        self.__nx_cont = nx_cont
+
+    @property
+    def nx_discr(self):
+        """:math:`n_{x, \text{discr}}` - number of discrete states.
+        Type: int; default: None"""
+        return self.__nx_discr
+
+    @nx_discr.setter
+    def nx_discr(self, nx_discr):
+        check_int_value("nx_discr", nx_discr, nonnegative=True)
+        self.__nx_discr = nx_discr
 
     @property
     def ny(self):
