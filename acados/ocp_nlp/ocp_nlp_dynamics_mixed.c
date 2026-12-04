@@ -66,6 +66,11 @@ void *ocp_nlp_dynamics_mixed_dims_assign(void *config_, void *raw_memory)
 
     assert((char *) raw_memory + ocp_nlp_dynamics_mixed_dims_calculate_size(config_) >= c_ptr);
 
+    // set defaults, otherwise values might be not defined when setting nx, nx_cont, nx_discr
+    dims->nx = 0;
+    dims->nx_cont = 0;
+    dims->nu = 0;
+
     return dims;
 }
 
@@ -80,12 +85,10 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
     {
         dims->nx = *value;
     }
-    if (!strcmp(field, "nx_cont"))
+    else if (!strcmp(field, "nx_cont"))
     {
         dims->nx_cont = *value;
-        int nu_sim = dims->nu + dims->nx - dims->nx_cont;
         sim_config_->dims_set(sim_config_, dims->sim, "nx", value);
-        sim_config_->dims_set(sim_config_, dims->sim, "nu", &nu_sim);
     }
     else if (!strcmp(field, "nx1"))
     {
@@ -113,6 +116,12 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
     {
         // set GNSF dims just within integrator module
         sim_config_->dims_set(sim_config_, dims->sim, field, value);
+    }
+
+    if (!strcmp(field, "nx") || !strcmp(field, "nx_cont") || !strcmp(field, "nu"))
+    {
+        int nu_sim = dims->nu + dims->nx - dims->nx_cont;
+        sim_config_->dims_set(sim_config_, dims->sim, "nu", &nu_sim);
     }
 }
 
@@ -451,11 +460,12 @@ void ocp_nlp_dynamics_mixed_memory_set(void *config_, void *dims_, void *mem_, c
     {
         return;
     }
-    else if (!strcmp(field, "cost_capsule_ptr"))
-    {
-        sim->memory_set(sim, dims->sim, mem->sim_solver, field, value);
-        mem->cost_capsule = value;
-    }
+    // NOT IMPLEMENTED
+    // else if (!strcmp(field, "cost_capsule_ptr"))
+    // {
+    //     sim->memory_set(sim, dims->sim, mem->sim_solver, field, value);
+    //     mem->cost_capsule = value;
+    // }
     else
     {
         printf("\nerror: ocp_nlp_dynamics_mixed_memory_set: field %s not available\n", field);
@@ -920,38 +930,39 @@ void ocp_nlp_dynamics_mixed_update_qp_matrices(void *config_, void *dims_, void 
         blasfeo_dtrcp_l(nvar, &work->hess, 0, 0, mem->RSQrq, 0, 0);
     }
 
-    int cost_computation;
-    sim_opts_get(config->sim_solver, opts->sim_solver, "cost_computation", &cost_computation);
-    if (cost_computation > 0)
-    {
-        // NOTE: add cost hessian here. fun and gradient need slack component added in cost module
-        struct blasfeo_dmat *cost_hess;
-        config->sim_solver->memory_get(config->sim_solver, work->sim_in->dims,
-                            mem->sim_solver, "cost_hess", &cost_hess);
-        // printf("dynamics: RSQrq before cost contribution\n");
-        // blasfeo_print_exp_dmat(nx+nu, nx+nu, mem->RSQrq, 0, 0);
+    // NOT IMPLEMENTED
+    // int cost_computation;
+    // sim_opts_get(config->sim_solver, opts->sim_solver, "cost_computation", &cost_computation);
+    // if (cost_computation > 0)
+    // {
+    //     // NOTE: add cost hessian here. fun and gradient need slack component added in cost module
+    //     struct blasfeo_dmat *cost_hess;
+    //     config->sim_solver->memory_get(config->sim_solver, work->sim_in->dims,
+    //                         mem->sim_solver, "cost_hess", &cost_hess);
+    //     // printf("dynamics: RSQrq before cost contribution\n");
+    //     // blasfeo_print_exp_dmat(nx+nu, nx+nu, mem->RSQrq, 0, 0);
 
-        ocp_nlp_cost_capsule *cost_capsule = mem->cost_capsule;
-        ocp_nlp_cost_config *cost_config = cost_capsule->config;
-        double cost_scaling;
-        cost_config->model_get(cost_capsule->config, cost_capsule->dims, cost_capsule->model, "scaling", &cost_scaling);
-        int add_cost_hess_contribution;
-        cost_config->opts_get(cost_config, cost_capsule->opts, "add_hess_contribution", &add_cost_hess_contribution);
-        if (add_cost_hess_contribution)
-        {
-            // Add hessian contribution
-            blasfeo_dgead(nvar, nvar, cost_scaling, cost_hess, 0, 0, mem->RSQrq, 0, 0);
-        }
-        else
-        {
-            blasfeo_dgecpsc(nvar, nvar, cost_scaling, cost_hess, 0, 0, mem->RSQrq, 0, 0);
-        }
+    //     ocp_nlp_cost_capsule *cost_capsule = mem->cost_capsule;
+    //     ocp_nlp_cost_config *cost_config = cost_capsule->config;
+    //     double cost_scaling;
+    //     cost_config->model_get(cost_capsule->config, cost_capsule->dims, cost_capsule->model, "scaling", &cost_scaling);
+    //     int add_cost_hess_contribution;
+    //     cost_config->opts_get(cost_config, cost_capsule->opts, "add_hess_contribution", &add_cost_hess_contribution);
+    //     if (add_cost_hess_contribution)
+    //     {
+    //         // Add hessian contribution
+    //         blasfeo_dgead(nvar, nvar, cost_scaling, cost_hess, 0, 0, mem->RSQrq, 0, 0);
+    //     }
+    //     else
+    //     {
+    //         blasfeo_dgecpsc(nvar, nvar, cost_scaling, cost_hess, 0, 0, mem->RSQrq, 0, 0);
+    //     }
 
-        // printf("dynamics: cost contribution\n");
-        // blasfeo_print_exp_dmat(nx+nu, nx+nu, cost_hess, 0, 0);
-        // printf("dynamics: RSQrq after cost contribution\n");
-        // blasfeo_print_exp_dmat(nx+nu, nx+nu, mem->RSQrq, 0, 0);
-    }
+    //     // printf("dynamics: cost contribution\n");
+    //     // blasfeo_print_exp_dmat(nx+nu, nx+nu, cost_hess, 0, 0);
+    //     // printf("dynamics: RSQrq after cost contribution\n");
+    //     // blasfeo_print_exp_dmat(nx+nu, nx+nu, mem->RSQrq, 0, 0);
+    // }
 
 
     return;
