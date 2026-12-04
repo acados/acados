@@ -1154,6 +1154,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
 } // sim_gnsf_precompute
 
 
+// TODO: this should not be needed!! Check why needed. If needed, adjust detection and rm this function.
 static bool sim_gnsf_purely_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
                                                      const gnsf_model *model)
 {
