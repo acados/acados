@@ -182,7 +182,7 @@ static void sim_gnsf_import_matrices(void *dims_, gnsf_model *model)
 
     // ensure compatibility with earlier version without B_LO, ipiv_x, ipiv_z, c_LO
     double tmp_nontriv_f_LO = 0.0;
-    double tmp_fully_linear = 0.0;
+    double tmp_purely_linear = 0.0;
     for (int ii = 0; ii < (nx2+nz2)*nu; ii++)
         model->B_LO[ii] = 0.0;
     for (int ii = 0; ii < nx2+nz2; ii++)
@@ -219,7 +219,7 @@ static void sim_gnsf_import_matrices(void *dims_, gnsf_model *model)
     ext_fun_out[10] = model->E_LO;
     ext_fun_out[11] = model->B_LO;
     ext_fun_out[12] = &tmp_nontriv_f_LO;
-    ext_fun_out[13] = &tmp_fully_linear;
+    ext_fun_out[13] = &tmp_purely_linear;
     ext_fun_out[14] = model->ipiv_x_double;
     ext_fun_out[15] = model->ipiv_z_double;
     ext_fun_out[16] = model->c_LO;
@@ -227,7 +227,7 @@ static void sim_gnsf_import_matrices(void *dims_, gnsf_model *model)
     get_matrices_fun->evaluate(get_matrices_fun, ext_fun_type_in, ext_fun_in, ext_fun_type_out, ext_fun_out);
 
     model->nontrivial_f_LO = (tmp_nontriv_f_LO > 0);
-    model->fully_linear = (tmp_fully_linear > 0);
+    model->purely_linear = (tmp_purely_linear > 0);
     for (int ii = 0; ii < nx; ii++)
         model->ipiv_x[ii] = (int) model->ipiv_x_double[ii];
     for (int ii = 0; ii < nz; ii++)
@@ -418,7 +418,7 @@ void *sim_gnsf_model_assign(void *config, void *dims_, void *raw_memory)
     model->f_lo_fun_jac_x1_x1dot_u_z = NULL;
     model->get_gnsf_matrices = NULL;
     model->nontrivial_f_LO = false;
-    model->fully_linear = false;
+    model->purely_linear = false;
 
     // assign model matrices
     assign_and_advance_double((nx1 + nz1) * nx1, &model->A, &c_ptr);
@@ -1129,7 +1129,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
 
     // generate sensitivities
     mem->first_call = true;
-    if (model->fully_linear)
+    if (model->purely_linear)
     {
         sim_in precompute_in = *in;
         sim_opts precompute_opts = *opts;
@@ -1154,7 +1154,7 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
 } // sim_gnsf_precompute
 
 
-static bool sim_gnsf_fully_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
+static bool sim_gnsf_purely_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
                                                      const gnsf_model *model)
 {
     int nx1 = dims->nx1;
@@ -1172,7 +1172,7 @@ static bool sim_gnsf_fully_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
         if (model->c_LO[ii] != 0.0)
             return false;
     }
-    return model->fully_linear;
+    return model->purely_linear;
 }
 
 
@@ -2332,7 +2332,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     }
 
 
-    if (sim_gnsf_fully_linear_shortcut_is_valid(dims, model) && !mem->first_call)
+    if (sim_gnsf_purely_linear_shortcut_is_valid(dims, model) && !mem->first_call)
     {
         // xf = x_0 + S_forw_x * x0 + S_forw_u * u0;
         blasfeo_dgemv_n(nx, nx, 1.0, S_forw, 0, 0, x0_traj, 0, 0.0,
