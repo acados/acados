@@ -2146,16 +2146,6 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     sim_gnsf_dims *dims = (sim_gnsf_dims *) in->dims;
     gnsf_model *model = in->model;
 
-    if ( opts->ns != opts->tableau_size )
-    {
-        printf("sim_gnsf error: the Butcher tableau size does not match ns.\n");
-        exit(1);
-    }
-    if (opts->ns < 1 || opts->ns > NS_MAX || opts->num_steps < 1)
-    {
-        printf("sim_gnsf error: invalid number of stages or integration steps.\n");
-        exit(1);
-    }
     if (opts->sens_algebraic && !opts->sens_forw)
     {
         printf("sim_gnsf error: algebraic sensitivities require forward sensitivities.\n");
