@@ -105,7 +105,7 @@ OCP_SRC=
 {%- if cost[jj].cost_type == "NONLINEAR_LS" %}
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun.c
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_hess.c
 {%- endif %}
 {%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
@@ -133,7 +133,7 @@ OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_slack_penalty_fun_
 {%- if constraints[jj].constr_type == "BGH" and phases_dims[jj].nh > 0 %}
 OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt.c
 OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" %}
+	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
 OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt_hess.c
 	{%- endif %}
 {%- elif constraints[jj].constr_type == "BGP" and phases_dims[jj].nphi > 0 %}
@@ -150,7 +150,7 @@ OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_phi_constraint_f
 {%- if cost_0.cost_type_0 == "NONLINEAR_LS" %}
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun.c
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_hess.c
 {%- endif %}
 {%- elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -179,7 +179,7 @@ OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_slack_penalty_fun_zZ_0
 {%- if constraints_0.constr_type_0 == "BGH" and dims_0.nh_0 > 0 %}
 OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt.c
 OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" %}
+	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
 OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt_hess.c
 	{%- endif %}
 {%- elif constraints_0.constr_type_0 == "BGP" and dims_0.nphi_0 > 0 %}
@@ -193,7 +193,7 @@ OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_phi_0_constraint_fun
 {%- if constraints_e.constr_type_e == "BGH" and dims_e.nh_e > 0 %}
 OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt.c
 OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" %}
+	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
 OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt_hess.c
 	{%- endif %}
 {%- elif constraints_e.constr_type_e == "BGP" and dims_e.nphi_e > 0 %}
@@ -204,7 +204,7 @@ OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_phi_e_constraint_fun
 {%- if cost_e.cost_type_e == "NONLINEAR_LS" %}
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun.c
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_hess.c
 {%- endif %}
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}

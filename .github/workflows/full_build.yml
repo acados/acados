@@ -81,6 +81,7 @@ jobs:
         python test_sens_forw_p.py
         python test_dump_json.py
         python test_collocation_types.py
+        python test_exact_hess_flags_codegen.py
 
     - name: tests pt. 2
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
