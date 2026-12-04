@@ -2290,10 +2290,13 @@ class AcadosOcp:
                     ca.blockcat(current_outer, zero_offdiag, zero_offdiag.T, penalty_hess))
 
 
-    def add_linear_constraint(self, C: np.ndarray, D: np.ndarray, lg: np.ndarray, ug: np.ndarray) -> None:
+    def add_linear_constraint(self, C: np.ndarray, D: np.ndarray, lg: np.ndarray, ug: np.ndarray) -> np.ndarray:
         """
         Add a linear constraint of the form lg <= C * x + D * u <= ug to the OCP.
+        :return: indices of the added constraints within the linear constraints vector g
         """
+
+        ng_current = self.constraints.lg.shape[0]
 
         if C.shape[0] != lg.shape[0] or C.shape[0] != ug.shape[0]:
             raise ValueError("C, lg, ug must have the same number of rows.")
@@ -2313,7 +2316,7 @@ class AcadosOcp:
             self.constraints.lg = ca.vertcat(self.constraints.lg, lg)
             self.constraints.ug = ca.vertcat(self.constraints.ug, ug)
 
-        return
+        return np.arange(ng_current, self.constraints.lg.shape[0])
 
     def translate_to_feasibility_problem(self,
                                         keep_x0: bool=False,
@@ -2873,6 +2876,110 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
+
+    def formulate_up_down_time_constraints(
+        self,
+        b_k,
+        b_hist: list,
+        min_uptime: int = 0,
+        min_downtime: int = 0,
+        max_uptime: Optional[int] = None,
+        max_downtime: Optional[int] = None,
+    ) -> np.ndarray:
+        """
+        Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.
+        The constraints are appended to self.constraints.C, self.constraints.D, self.constraints.lg and
+        self.constraints.ug.
+
+        Requires a model augmented with the history of the signal, see AcadosModel.reformulate_with_history.
+        The signal expressions must be scalar affine functions of model.x and model.u. These constraints
+        apply at path stages only; no terminal constraints are added.
+        With b_hist[i] = b_{k-1-i}, the constraints at stage k are (for j = 1, ..., L-1 etc.):
+
+            min uptime L:     b_{k-j} - b_{k-j-1} <= b_k          (a switch-on at k-j forces b_k = 1)
+            min downtime D:   b_{k-j-1} - b_{k-j} <= 1 - b_k      (a switch-off at k-j forces b_k = 0)
+            max uptime U:     sum_{j=0}^{U} b_{k-j} <= U          (no U+1 consecutive ones)
+            max downtime D:   sum_{j=0}^{D} b_{k-j} >= 1          (no D+1 consecutive zeros)
+
+        :param b_k: scalar expression of the current binary signal b_k, e.g. model.u[0].
+        :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state,
+                       e.g. [blk[0] for blk in u_blocks] with u_blocks returned by reformulate_with_history.
+        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: no constraint).
+        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: no constraint).
+        :param max_uptime: maximum number of consecutive time steps the signal can be 1 (None: no constraint).
+        :param max_downtime: maximum number of consecutive time steps the signal can be 0 (None: no constraint).
+
+        :return: indices of the added constraints within the linear constraints vector g
+        """
+        for name, val in [("min_uptime", min_uptime), ("min_downtime", min_downtime)]:
+            if val < 0:
+                raise ValueError(f"{name} must be non-negative, got {val}.")
+        for name, val in [("max_uptime", max_uptime), ("max_downtime", max_downtime)]:
+            if val is not None and val < 1:
+                raise ValueError(f"{name} must be at least 1 or None, got {val}.")
+
+        # history length needed: min up/downtime of L needs b_{k-L}, max up/downtime of U needs b_{k-U}
+        n_required = max(min_uptime if min_uptime > 1 else 0,
+                         min_downtime if min_downtime > 1 else 0,
+                         max_uptime if max_uptime is not None else 0,
+                         max_downtime if max_downtime is not None else 0)
+
+        if len(b_hist) < n_required:
+            raise ValueError(
+                f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
+                "Increase N_u_history in reformulate_with_history."
+            )
+
+        g, lg, ug = [], [], []
+
+        # minimum uptime
+        for j in range(1, min_uptime):
+            g.append(b_k - b_hist[j - 1] + b_hist[j])  # >= 0
+            lg.append(0.0)
+            ug.append(ACADOS_INFTY)
+
+        # minimum downtime
+        for j in range(1, min_downtime):
+            g.append(b_k + b_hist[j] - b_hist[j - 1])  # <= 1
+            lg.append(-ACADOS_INFTY)
+            ug.append(1.0)
+
+        # maximum uptime
+        if max_uptime is not None:
+            g.append(b_k + sum(b_hist[:max_uptime]))  # <= U
+            lg.append(-ACADOS_INFTY)
+            ug.append(float(max_uptime))
+
+        # maximum downtime
+        if max_downtime is not None:
+            g.append(b_k + sum(b_hist[:max_downtime]))  # >= 1
+            lg.append(1.0)
+            ug.append(ACADOS_INFTY)
+
+        if len(g) == 0:
+            return np.array([])
+
+        x, u = self.model.x, self.model.u
+        variables = ca.vertcat(x, u)
+        nx = casadi_length(x)
+        C_rows, D_rows, lg_rows, ug_rows = [], [], [], []
+
+        for expr, lower, upper in zip(g, lg, ug):
+            jacobian = ca.simplify(ca.jacobian(expr, variables))
+            offset = ca.substitute(expr, variables, ca.DM.zeros(variables.shape))
+            coefficients = np.asarray(ca.DM(jacobian)).reshape(-1)
+            C_rows.append(coefficients[:nx])
+            D_rows.append(coefficients[nx:])
+            offset = float(ca.DM(offset))
+            lg_rows.append(lower - offset)
+            ug_rows.append(upper - offset)
+
+        return self.add_linear_constraint(
+            np.asarray(C_rows),
+            np.asarray(D_rows),
+            np.asarray(lg_rows),
+            np.asarray(ug_rows),
+        )
 
     @classmethod
     def from_dict(cls, dict: dict) -> 'AcadosOcp':
