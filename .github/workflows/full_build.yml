@@ -42,15 +42,6 @@ jobs:
         python minimal_example_sim.py
         python minimal_example_ocp.py
 
-    - name: Getting started examples
-      working-directory: ${{ github.workspace }}/examples/acados_python/getting_started
-      shell: bash
-      run: |
-        source ${{ github.workspace }}/acadosenv/bin/activate
-        python minimal_example_closed_loop.py
-        python minimal_example_sim.py
-        python minimal_example_ocp.py
-
     - name: tests_subfolders
       working-directory: ${{ github.workspace }}/examples/acados_python/tests/qp_test
       shell: bash
