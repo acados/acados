@@ -385,7 +385,7 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
       {%- endif %}
     }
 
-  {%- if mocp_opts.integrator_type[jj] == "GNSF" or (mocp_opts.integrator_type[jj] == "GNSF_WITH_DISCRETE" and phases_dims[jj].nx_cont > 0) -%}
+  {%- if mocp_opts.integrator_type[jj] is starting_with("GNSF") -%}
     // GNSF specific dimensions
     int gnsf_nx1 = {{ model[jj].gnsf_model.dims.nx1 }};
     int gnsf_nz1 = {{ model[jj].gnsf_model.dims.nz1 }};
@@ -652,7 +652,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         MAP_CASADI_FNC(impl_dae_fun_jac_x_xdot_u_{{ jj }}[i], {{ model[jj].name }}_impl_dae_fun_jac_x_xdot_u);
     }
 
-{% elif mocp_opts.integrator_type[jj] == "GNSF" or (mocp_opts.integrator_type[jj] == "GNSF_WITH_DISCRETE" and phases_dims[jj].nx_cont > 0) %}
+{% elif mocp_opts.integrator_type[jj] is starting_with("GNSF") %}
     {% if model[jj].gnsf_model.purely_linear != 1 %}
     capsule->gnsf_phi_fun_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_path);
     for (int i = 0; i < n_path; i++) {
@@ -681,7 +681,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         MAP_CASADI_FNC(gnsf_get_matrices_fun_{{ jj }}[i], {{ model[jj].name }}_gnsf_get_matrices_fun);
     }
 {%- endif %}
-{% if mocp_opts.integrator_type[jj] in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and phases_dims[jj].nx_discr > 0 %}
+{% if mocp_opts.integrator_type[jj] is ending_with("DISCRETE") %}
     // discrete dynamics
     capsule->discr_dyn_phi_fun_{{ jj }} = (external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model[jj].dyn_ext_fun_type }})*n_path);
     for (int i = 0; i < n_path; i++)
@@ -2223,7 +2223,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_u", &capsule->impl_dae_fun_jac_x_xdot_u_{{ jj }}[i_fun]);
-    {%- elif mocp_opts.integrator_type[jj] == "GNSF" or (mocp_opts.integrator_type[jj] == "GNSF_WITH_DISCRETE" and phases_dims[jj].nx_cont > 0) %}
+    {%- elif mocp_opts.integrator_type[jj] is starting_with("GNSF") %}
         {% if model[jj].gnsf_model.purely_linear != 1 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun", &capsule->gnsf_phi_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun_jac_y", &capsule->gnsf_phi_fun_jac_y_{{ jj }}[i_fun]);
@@ -2236,7 +2236,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "gnsf_get_matrices_fun",
                                    &capsule->gnsf_get_matrices_fun_{{ jj }}[i_fun]);
     {%- endif %}
-    {% if mocp_opts.integrator_type[jj] in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and phases_dims[jj].nx_discr > 0 %}
+    {% if mocp_opts.integrator_type[jj] is ending_with("DISCRETE") %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }}[i_fun]);
@@ -3234,7 +3234,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     free(capsule->expl_ode_hess_{{ jj }});
     {%- endif %}
 
-{%- elif mocp_opts.integrator_type[jj] == "GNSF" or (mocp_opts.integrator_type[jj] == "GNSF_WITH_DISCRETE" and phases_dims[jj].nx_cont > 0) %}
+{%- elif mocp_opts.integrator_type[jj] is starting_with("GNSF") %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - start_idx[jj] }}; i_fun++)
     {
         {% if model[jj].gnsf_model.purely_linear != 1 %}
@@ -3257,7 +3257,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
   {%- endif %}
     free(capsule->gnsf_get_matrices_fun_{{ jj }});
 {%- endif %}
-{% if mocp_opts.integrator_type[jj] in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and phases_dims[jj].nx_discr > 0 %}
+{% if mocp_opts.integrator_type[jj] is ending_with("DISCRETE") %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - start_idx[jj] }}; i_fun++)
     {
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
