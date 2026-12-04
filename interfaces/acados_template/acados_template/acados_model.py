@@ -1272,11 +1272,7 @@ class AcadosModel():
             x_cur = x_aug[0:nx]
             x_hist = x_aug[nx:]
 
-            symbol_names = {"x", "disc_dyn_expr"}
-            for name in symbol_names:
-                expr = getattr(self, name)
-                if isinstance(expr, ca.MX) and casadi_length(expr) > 0:
-                    self.__dict__[name] = ca.substitute(expr, x_old, x_cur)
+            self.substitute(x_old, x_cur)
 
         # history blocks
         x_blocks = [x_hist[i * nx_h:(i + 1) * nx_h] for i in range(N_x_history)]

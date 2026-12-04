@@ -2900,8 +2900,8 @@ class AcadosOcp:
         :param b_k: scalar expression of the current binary signal b_k, e.g. model.u[0].
         :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state,
                        e.g. [blk[0] for blk in u_blocks] with u_blocks returned by reformulate_with_history.
-        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: none).
-        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: none).
+        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: no constraint).
+        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: no constraint).
         :param max_uptime: maximum number of consecutive time steps the signal can be 1 (None: no constraint).
         :param max_downtime: maximum number of consecutive time steps the signal can be 0 (None: no constraint).
 
@@ -2915,7 +2915,11 @@ class AcadosOcp:
                 raise ValueError(f"{name} must be at least 1 or None, got {val}.")
 
         # history length needed: min up/downtime of L needs b_{k-L}, max up/downtime of U needs b_{k-U}
-        n_required = max(min_uptime, min_downtime, max_uptime or 0, max_downtime or 0)
+        n_required = max(min_uptime if min_uptime > 1 else 0,
+                         min_downtime if min_downtime > 1 else 0,
+                         max_uptime if max_uptime is not None else 0,
+                         max_downtime if max_downtime is not None else 0)
+
         if len(b_hist) < n_required:
             raise ValueError(
                 f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
