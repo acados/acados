@@ -413,11 +413,11 @@ struct blasfeo_dvec *ocp_nlp_dynamics_mixed_memory_get_adj_ptr(void *memory_)
 
 void ocp_nlp_dynamics_mixed_memory_set(void *config_, void *dims_, void *mem_, const char *field, void* value)
 {
-    ocp_nlp_dynamics_config *config = config_;
-    ocp_nlp_dynamics_mixed_dims *dims = dims_;
+    // ocp_nlp_dynamics_config *config = config_;
+    // ocp_nlp_dynamics_mixed_dims *dims = dims_;
     ocp_nlp_dynamics_mixed_memory *mem = mem_;
 
-    sim_config *sim = config->sim_solver;
+    // sim_config *sim = config->sim_solver;
 
     if (!strcmp(field, "ux_ptr"))
     {

@@ -1053,7 +1053,8 @@ class AcadosModel():
             if dims.nx_cont + dims.nx_discr != dims.nx:
                 raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
         else:
-            dims.nx_discr = dims.nx # needed for templates, not so nice?
+            # if no mixed dynamics are used, we need to set both nx_discr and nx_cont
+            dims.nx_discr = dims.nx
             dims.nx_cont = dims.nx
 
         # nu
