@@ -521,6 +521,9 @@ static void *gnsf_cast_pre_workspace(void *config_, sim_gnsf_dims *dims_, void *
     gnsf_pre_workspace *work = (gnsf_pre_workspace *) c_ptr;
     c_ptr += sizeof(gnsf_pre_workspace);
 
+    assign_and_advance_double(dims->nx, &work->x_zero, &c_ptr);
+    assign_and_advance_double(nu, &work->u_zero, &c_ptr);
+
     assign_and_advance_int(nK1, &work->ipivEE1, &c_ptr);
     assign_and_advance_int(nZ1, &work->ipivEE2, &c_ptr);
     assign_and_advance_int(nZ1, &work->ipivQQ1, &c_ptr);
@@ -1127,13 +1130,20 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
     //     blasfeo_dtrsm_lunn(nxz2, nx2, 1.0, ELO_LU, 0, 0, ELO_inv_ALO, 0, 0, ELO_inv_ALO, 0, 0);
     // }
 
-    // generate sensitivities
+    // Precompute the constant sensitivities and the affine offsets. For a
+    // fully linear GNSF model, the integration map is affine, so evaluating
+    // it at x = 0 and u = 0 gives the constant terms in x_f and z.
     mem->first_call = true;
     if (model->purely_linear)
     {
         sim_in precompute_in = *in;
         sim_opts precompute_opts = *opts;
-        memset(in->S_forw, 0, (size_t) nx * (nx + nu) * sizeof(double));
+        memset(work->x_zero, 0, nx * sizeof(double));
+        memset(work->u_zero, 0, nu * sizeof(double));
+
+        precompute_in.x = work->x_zero;
+        precompute_in.u = work->u_zero;
+        memset(in->S_forw, 0, nx * (nx + nu) * sizeof(double));
         for (int jj = 0; jj < nx; jj++)
             in->S_forw[jj * (nx + 1)] = 1.0;
 
@@ -1147,34 +1157,17 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
         status = sim_gnsf(config_, &precompute_in, out, &precompute_opts, mem_, work_);
         if (status != ACADOS_SUCCESS)
             return status;
+
+        // Store the affine offsets separately from the sensitivity matrices.
+        for (int ii = 0; ii < nx; ii++)
+            blasfeo_dvecin1(out->xn[ii], &mem->x_offset, ii);
+        for (int ii = 0; ii < nz; ii++)
+            blasfeo_dvecin1(out->zn[ii], &mem->z_offset, ii);
     }
     mem->first_call = false;
 
     return status;
 } // sim_gnsf_precompute
-
-
-// TODO: this should not be needed!! Check why needed. If needed, adjust detection and rm this function.
-static bool sim_gnsf_purely_linear_shortcut_is_valid(const sim_gnsf_dims *dims,
-                                                     const gnsf_model *model)
-{
-    int nx1 = dims->nx1;
-    int nz1 = dims->nz1;
-    int nx2 = dims->nx - nx1;
-    int nz2 = dims->nz - nz1;
-
-    for (int ii = 0; ii < nx1 + nz1; ii++)
-    {
-        if (model->c[ii] != 0.0)
-            return false;
-    }
-    for (int ii = 0; ii < nx2 + nz2; ii++)
-    {
-        if (model->c_LO[ii] != 0.0)
-            return false;
-    }
-    return model->purely_linear;
-}
 
 
 
@@ -1243,6 +1236,7 @@ acados_size_t sim_gnsf_memory_calculate_size(void *config, void *dims_, void *op
 
     size += blasfeo_memsize_dmat(nx, nx + nu);  // S_forw
     size += blasfeo_memsize_dmat(nz, nx + nu);  // S_algebraic
+
     // if (opts->sens_algebraic)
     // {
     //     // matrices only needed for algebraic sensitivities
@@ -1265,6 +1259,8 @@ acados_size_t sim_gnsf_memory_calculate_size(void *config, void *dims_, void *op
     //     size += blasfeo_memsize_dmat(ny, nz1);        // Lz
     // }
 
+    size += blasfeo_memsize_dvec(nx);           // affine state offset
+    size += blasfeo_memsize_dvec(nz);           // affine algebraic offset
     size += blasfeo_memsize_dvec(nZ1);  // ZZ0
     size += blasfeo_memsize_dvec(nK1);  // KK0
     size += blasfeo_memsize_dvec(nyy);  // YY0
@@ -1381,6 +1377,8 @@ void *sim_gnsf_memory_assign(void *config, void *dims_, void *opts_, void *raw_m
 
     assign_and_advance_blasfeo_dmat_mem(nx, nx + nu, &mem->S_forw, &c_ptr);
     assign_and_advance_blasfeo_dmat_mem(nz, nx + nu, &mem->S_algebraic, &c_ptr);
+    assign_and_advance_blasfeo_dvec_mem(nx, &mem->x_offset, &c_ptr);
+    assign_and_advance_blasfeo_dvec_mem(nz, &mem->z_offset, &c_ptr);
 
     // if (opts->sens_algebraic){
     //     // for algebraic sensitivity propagation
@@ -1524,6 +1522,7 @@ acados_size_t sim_gnsf_workspace_calculate_size(void *config, void *dims_, void 
     make_int_multiple_of(8, &pre_size);
     pre_size += 1 * 8;
 
+    pre_size += (nx + nu) * sizeof(double);  // x_zero, u_zero
     pre_size += (2 * nZ1 + nK1) * sizeof(int);  // ipivEE1, ipivEE2, ipivQQ1
 
     make_int_multiple_of(64, &pre_size);
@@ -2322,8 +2321,8 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
         blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
     }
 
-
-    if (sim_gnsf_purely_linear_shortcut_is_valid(dims, model) && !mem->first_call)
+    bool affine_shortcut = model->purely_linear && !mem->first_call;
+    if (affine_shortcut)
     {
         // xf = x_0 + S_forw_x * x0 + S_forw_u * u0;
         blasfeo_dgemv_n(nx, nx, 1.0, S_forw, 0, 0, x0_traj, 0, 0.0,
@@ -3001,6 +3000,11 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 
     blasfeo_dvecpei(nx, ipiv_x, x0_traj, nx * num_steps);
     blasfeo_unpack_dvec(nx, x0_traj, nx * num_steps, out->xn, 1);
+    if (affine_shortcut)
+    {
+        for (int ii = 0; ii < nx; ii++)
+            out->xn[ii] += blasfeo_dvecex1(&mem->x_offset, ii);
+    }
 
     if (opts->sens_forw)
     {
@@ -3025,6 +3029,11 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
     {
         blasfeo_dvecpei(nz, ipiv_z, z0, 0);
         blasfeo_unpack_dvec(nz, z0, 0, out->zn, 1);
+        if (affine_shortcut)
+        {
+            for (int ii = 0; ii < nz; ii++)
+                out->zn[ii] += blasfeo_dvecex1(&mem->z_offset, ii);
+        }
     }
 
     out->info->CPUtime = acados_toc(&tot_timer);

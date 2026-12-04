@@ -163,7 +163,7 @@ def test_fully_linear_shortcut_with_disabled_sensitivities():
     assert gnsf.get("LAtime") == 0.0
 
 
-def test_fully_linear_affine_term_uses_general_path():
+def test_fully_linear_with_nonzero_affine_term():
     c_lo = np.array([0.1, -0.05])
     gnsf = create_solver(make_fully_linear_dae(c_lo), "GNSF")
     irk = create_solver(make_fully_linear_dae(c_lo), "IRK")
@@ -195,7 +195,7 @@ def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid():
 def main():
     test_nonlinear_gnsf_matches_irk()
     test_fully_linear_shortcut_with_disabled_sensitivities()
-    test_fully_linear_affine_term_uses_general_path()
+    test_fully_linear_with_nonzero_affine_term()
     test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid()
 
 
