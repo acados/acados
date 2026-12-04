@@ -1239,9 +1239,9 @@ class AcadosModel():
         if N_x_history < 0 or N_u_history < 0:
             raise ValueError("N_x_history and N_u_history must be non-negative.")
         if N_x_history == 0 and N_u_history == 0:
-            return
+            return [], []
 
-        if self.disc_dyn_expr is None:
+        if casadi_length(self.disc_dyn_expr) == 0:
             raise NotImplementedError("reformulate_with_history requires discrete dynamics. ")
         if getattr(self, "dyn_ext_fun_type", "casadi") != "casadi":
             raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
@@ -1259,7 +1259,7 @@ class AcadosModel():
         n_u_hist = N_u_history * nu_h
         n_hist = n_x_hist + n_u_hist
         if n_hist == 0:
-            return
+            return [], []
 
         if isinstance(x_old, ca.SX):
             # SX: vertcat of symbols is still purely symbolic, no substitution needed
