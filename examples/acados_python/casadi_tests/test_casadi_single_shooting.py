@@ -1,6 +1,7 @@
 import sys
 sys.path.insert(0, '../getting_started')
 import numpy as np
+from dataclasses import replace
 import casadi as ca
 from typing import Union
 
@@ -97,12 +98,12 @@ def main():
         raise Exception("result differ significantly between acados and casadi.")
 
 def compare_iterates(ocp_solver: AcadosOcpSolver, casadi_ocp_solver: AcadosCasadiOcpSolver, tol: float = 1e-5):
-    acados_iterate = ocp_solver.get_iterate()
-    casadi_iterate = casadi_ocp_solver.get_iterate()
-    diff_x = np.linalg.norm(np.array(acados_iterate.x) - np.array(casadi_iterate.x))
-    diff_u = np.linalg.norm(np.array(acados_iterate.u) - np.array(casadi_iterate.u))
-    print(f"Difference in states: {diff_x}, difference in control inputs: {diff_u}")
-    if diff_u > tol or diff_x > tol:
+    # with single shooting, the states are eliminated from the CasADi NLP,
+    # so there are no multipliers of the dynamics and the initial state: compare the primal iterates
+    no_duals = dict(pi=np.empty(0), lam=np.empty(0))
+    acados_iterate = replace(ocp_solver.get_flat_iterate(), **no_duals)
+    casadi_iterate = replace(casadi_ocp_solver.get_flat_iterate(), **no_duals)
+    if not acados_iterate.allclose(casadi_iterate, rtol=tol, atol=tol):
         raise Exception("result differ significantly between acados and casadi.")
 
 
