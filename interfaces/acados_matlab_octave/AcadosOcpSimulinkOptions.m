@@ -107,6 +107,9 @@ classdef AcadosOcpSimulinkOptions < handle
                     isempty(strfind(solver_options.qp_solver, 'HPIPM')))
                 error('Simulink HPIPM statistics outputs are only supported for SQP with HPIPM.');
             end
+            if self.outputs.qp_iter_sum && ~strcmp(solver_options.nlp_solver_type, 'SQP')
+                error('Simulink output qp_iter_sum is only supported for SQP.');
+            end
             if self.inputs.rti_phase && ~strcmp(solver_options.nlp_solver_type, 'SQP_RTI')
                 error('rti_phase is only supported for SQP_RTI');
             end

@@ -313,6 +313,8 @@ class AcadosOcpSimulinkOutputs:
             Shape: `1`. Only available for SQP with HPIPM.
         hpipm_itref_c_sum: Total number of iterative refinement corrector iterations in HPIPM.
             Shape: `1`. Only available for SQP with HPIPM.
+        qp_iter_sum: Sum of QP solver iterations across all SQP iterations.
+            Shape: `1`. Only available for SQP.
         parameter_traj: Parameter trajectory.
             Shape: `sum(np_i), i=0,..., N`. MOCP support: Yes.
         zoRO_Pk_matrices: P_k matrices within zoRO, only supported if zoRO custom update is used.
@@ -338,6 +340,7 @@ class AcadosOcpSimulinkOutputs:
     sqp_iter: int = 1
     hpipm_lq_sum: int = 0
     hpipm_itref_c_sum: int = 0
+    qp_iter_sum: int = 0
     parameter_traj: int = 0
     zoRO_Pk_matrices: int = 0
     zoRO_K_matrices: int = 0
@@ -407,6 +410,9 @@ class AcadosOcpSimulinkOptions:
             solver_options.nlp_solver_type != 'SQP' or 'HPIPM' not in solver_options.qp_solver
         ):
             raise ValueError("Simulink HPIPM statistics outputs are only supported for SQP with HPIPM.")
+
+        if self.outputs.qp_iter_sum and solver_options.nlp_solver_type != 'SQP':
+            raise ValueError("Simulink output 'qp_iter_sum' is only supported for SQP.")
 
         if self.inputs.rti_phase and solver_options.nlp_solver_type != 'SQP_RTI':
             raise Exception('rti_phase is only supported for SQP_RTI')

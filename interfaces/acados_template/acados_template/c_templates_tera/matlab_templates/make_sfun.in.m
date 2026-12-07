@@ -571,6 +571,12 @@ output_note = strcat(output_note, num2str(i_out), ') total number of iterative r
 sfun_output_names = [sfun_output_names; 'hpipm_itref_c_sum'];
 {%- endif %}
 
+{%- if simulink_opts.outputs.qp_iter_sum == 1 %}
+i_out = i_out + 1;
+output_note = strcat(output_note, num2str(i_out), ') sum of QP iterations across SQP iterations\n ');
+sfun_output_names = [sfun_output_names; 'qp_iter_sum'];
+{%- endif %}
+
 {%- if simulink_opts.outputs.parameter_traj == 1 %}
 i_out = i_out + 1;
 output_note = strcat(output_note, num2str(i_out), ') parameter trajectory\n ');
