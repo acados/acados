@@ -657,8 +657,6 @@ class AcadosOcpSolver:
                   the shooting nodes without changing the number, e.g., to reach a different final time. Both cases
                   do not require a new code export and compilation.
         """
-        if self.__problem_class == "MOCP":
-            raise ValueError('This function can only be used for single phase OCPs!')
 
         # unlikely but still possible
         if not self.solver_created:

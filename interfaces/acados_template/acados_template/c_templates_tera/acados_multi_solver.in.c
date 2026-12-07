@@ -146,6 +146,34 @@ static const double p_global_init[] = {
     return capsule;
 }
 
+int {{ name }}_acados_update_time_steps({{ name }}_solver_capsule* capsule, int N, double* new_time_steps)
+{
+{% if solver_options.N_horizon == 0 %}
+    printf("\nacados_update_time_steps() not implemented, since N_horizon = 0!\n\n");
+    exit(1);
+{% else %}
+    if (N != capsule->nlp_solver_plan->N) {
+        fprintf(stderr, "{{ name }}_acados_update_time_steps: given number of time steps (= %d) " \
+            "differs from the currently allocated number of " \
+            "time steps (= %d)!\n" \
+            "Please recreate with new discretization and provide a new vector of time_stamps!\n",
+            N, capsule->nlp_solver_plan->N);
+        return 1;
+    }
+
+    ocp_nlp_config * nlp_config = capsule->nlp_config;
+    ocp_nlp_dims * nlp_dims = capsule->nlp_dims;
+    ocp_nlp_in * nlp_in = capsule->nlp_in;
+
+    for (int i = 0; i < N; i++)
+    {
+        ocp_nlp_in_set(nlp_config, nlp_dims, nlp_in, i, "Ts", &new_time_steps[i]);
+        ocp_nlp_cost_model_set(nlp_config, nlp_dims, nlp_in, i, "scaling", &new_time_steps[i]);
+    }
+    return 0;
+{% endif %}
+}
+
 
 int {{ name }}_acados_free_capsule({{ name }}_solver_capsule *capsule)
 {
