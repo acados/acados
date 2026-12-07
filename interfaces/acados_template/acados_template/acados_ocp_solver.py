@@ -1554,6 +1554,7 @@ class AcadosOcpSolver:
             min_eigv_stage=min_eigv_stage,
             condition_number_stage=condition_number_stage,
         )
+
     def dump_last_qp_to_json(self, filename: str = '', overwrite=False, backend: str = 'C'):
         """
         Dumps the latest QP data into a json file
