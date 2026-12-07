@@ -48,6 +48,30 @@ def set_directory(path: str):
         os.chdir(origin)
 
 
+class RemovedAttribute:
+    """
+    Descriptor for an attribute that has been removed after its deprecation.
+    Reading or writing it raises an AttributeError that points to the replacement,
+    such that old code fails loudly instead of silently setting an unused attribute.
+    """
+    def __init__(self, replacement: str):
+        self.replacement = replacement
+
+    def __set_name__(self, owner, name):
+        self.name = f"{owner.__name__}.{name}"
+
+    def _raise(self):
+        raise AttributeError(f"{self.name} has been removed, use {self.replacement} instead.")
+
+    def __get__(self, obj, objtype=None):
+        if obj is None:
+            return self
+        self._raise()
+
+    def __set__(self, obj, value):
+        self._raise()
+
+
 def check_if_square(mat: np.ndarray, name: str):
     if mat.shape[0] != mat.shape[1]:
         raise ValueError(f"Matrix {name} must be square, got shape {mat.shape}.")
@@ -458,6 +482,26 @@ def J_to_idx_slack(J):
                  'got J(' + str(i) + ', ' + str(this_idx[0]) + ') = ' + str(J[i,this_idx[0]]) )
     if not i_idx == ncol:
         raise ValueError('J_to_idx_slack: J must contain a 1 in every column!')
+    return idx
+
+
+def check_idx(idx: Optional[np.ndarray], n: int, name: str) -> np.ndarray:
+    """
+    Sanity checks on idx values for fields of dimension n.
+    If idx is None, np.arange(n) is returned.
+    """
+    if idx is None:
+        return np.arange(n)
+    idx = np.asarray(idx)
+    if idx.ndim != 1:
+        raise ValueError(f"{name} must be a 1D array, got shape {idx.shape}.")
+    if idx.size > 0 and not np.issubdtype(idx.dtype, np.integer):
+        raise ValueError(f"{name} must contain integers, got dtype {idx.dtype}.")
+    idx = idx.astype(int)
+    if idx.size > 0 and (idx.min() < 0 or idx.max() >= n):
+        raise ValueError(f"{name} must contain indices in [0, {n - 1}], got {idx.tolist()}.")
+    if len(np.unique(idx)) != len(idx):
+        raise ValueError(f"{name} must not contain duplicates, got {idx.tolist()}.")
     return idx
 
 

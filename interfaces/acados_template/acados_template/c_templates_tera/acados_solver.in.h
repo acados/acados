@@ -90,7 +90,7 @@ typedef struct {{ name }}_solver_capsule
 {% if solver_options.hessian_approx == "EXACT" %}
     external_function_external_param_casadi *expl_ode_hess;
 {%- endif %}
-{% elif solver_options.integrator_type == "IRK" %}
+{% elif solver_options.integrator_type is starting_with("IRK") %}
     external_function_external_param_{{ model.dyn_ext_fun_type }} *impl_dae_fun;
     external_function_external_param_{{ model.dyn_ext_fun_type }} *impl_dae_fun_jac_x_xdot_z;
     external_function_external_param_{{ model.dyn_ext_fun_type }} *impl_dae_jac_x_xdot_u_z;
@@ -101,13 +101,14 @@ typedef struct {{ name }}_solver_capsule
 {% elif solver_options.integrator_type == "LIFTED_IRK" %}
     external_function_external_param_{{ model.dyn_ext_fun_type }} *impl_dae_fun;
     external_function_external_param_{{ model.dyn_ext_fun_type }} *impl_dae_fun_jac_x_xdot_u;
-{% elif solver_options.integrator_type == "GNSF" %}
+{% elif solver_options.integrator_type == "GNSF" or (solver_options.integrator_type == "GNSF_WITH_DISCRETE" and dims.nx_cont > 0) %}
     external_function_external_param_casadi *gnsf_phi_fun;
     external_function_external_param_casadi *gnsf_phi_fun_jac_y;
     external_function_external_param_casadi *gnsf_phi_jac_y_uhat;
     external_function_external_param_casadi *gnsf_f_lo_jac_x1_x1dot_u_z;
     external_function_external_param_casadi *gnsf_get_matrices_fun;
-{% elif solver_options.integrator_type == "DISCRETE" %}
+{%- endif %}
+{% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and dims.nx_discr > 0 %}
     external_function_external_param_{{ model.dyn_ext_fun_type }} *discr_dyn_phi_fun;
     external_function_external_param_{{ model.dyn_ext_fun_type }} *discr_dyn_phi_fun_jac_ut_xt;
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -129,7 +130,7 @@ typedef struct {{ name }}_solver_capsule
 {% if cost.cost_type == "NONLINEAR_LS" %}
     external_function_external_param_casadi *cost_y_fun;
     external_function_external_param_casadi *cost_y_fun_jac_ut_xt;
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi *cost_y_hess;
     {%- endif %}
 {% elif cost.cost_type == "CONVEX_OVER_NONLINEAR" %}
@@ -190,7 +191,7 @@ typedef struct {{ name }}_solver_capsule
 {% if cost.cost_type_0 == "NONLINEAR_LS" %}
     external_function_external_param_casadi cost_y_0_fun;
     external_function_external_param_casadi cost_y_0_fun_jac_ut_xt;
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi cost_y_0_hess;
     {%- endif %}
 {% elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -214,7 +215,7 @@ typedef struct {{ name }}_solver_capsule
 {% if cost.cost_type_e == "NONLINEAR_LS" %}
     external_function_external_param_casadi cost_y_e_fun;
     external_function_external_param_casadi cost_y_e_fun_jac_ut_xt;
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi cost_y_e_hess;
     {%- endif %}
 {% elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
@@ -242,7 +243,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif constraints.constr_type == "BGH" and dims.nh > 0 %}
     external_function_external_param_casadi *nl_constr_h_fun_jac;
     external_function_external_param_casadi *nl_constr_h_fun;
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi *nl_constr_h_fun_jac_hess;
 {%- endif %}
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -263,7 +264,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif constraints.constr_type_0 == "BGH" and dims.nh_0 > 0 %}
     external_function_external_param_casadi nl_constr_h_0_fun_jac;
     external_function_external_param_casadi nl_constr_h_0_fun;
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi nl_constr_h_0_fun_jac_hess;
 {%- endif %}
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -284,7 +285,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif constraints.constr_type_e == "BGH" and dims.nh_e > 0 %}
     external_function_external_param_casadi nl_constr_h_e_fun_jac;
     external_function_external_param_casadi nl_constr_h_e_fun;
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi nl_constr_h_e_fun_jac_hess;
 {%- endif %}
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}

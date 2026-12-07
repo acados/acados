@@ -35,7 +35,7 @@ def main(nx: int, nu: int, x0: np.ndarray):
     dp[9] = -0.2
 
     ocp = export_parametric_ocp(nx, nu, learnable_params=learnable_params)
-    ocp.solver_options.with_value_sens_wrt_params = True
+    ocp.code_gen_options.with_value_sens_wrt_params = True
     acados_ocp_solver = AcadosOcpSolver(ocp)
 
     optimal_value_grad = np.zeros((np_test,))

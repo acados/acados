@@ -46,7 +46,7 @@ def main():
     code_export_dir = ocp.code_gen_options.code_export_directory
     cmake_builder.exec(code_export_dir, verbose=True)
 
-    call(os.path.join(os.getcwd(), ocp.code_export_directory, f'main_{ocp.name}'))
+    call(os.path.join(os.getcwd(), ocp.code_gen_options.code_export_directory, f'main_{ocp.name}'))
 
 
 if __name__ == "__main__":

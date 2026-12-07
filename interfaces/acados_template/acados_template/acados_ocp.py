@@ -13,7 +13,6 @@ from copy import deepcopy
 
 import casadi as ca
 import os, shutil, hashlib, json, warnings
-from deprecated.sphinx import deprecated
 
 from .acados_model import AcadosModel
 from .acados_ocp_cost import AcadosOcpCost
@@ -26,10 +25,11 @@ from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 
 
+from .utils import RemovedAttribute
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
-                    is_none_or_empty_list)
+                    is_none_or_empty_list, check_idx)
 from .penalty_utils import symmetric_huber_penalty, one_sided_huber_penalty
 
 from .zoro_description import ZoroDescription
@@ -56,6 +56,14 @@ class AcadosOcp:
         - :py:attr:`parameter_values` - used to initialize the parameters (can be changed)
         - :py:attr:`p_global_values` - used to initialize the global parameters (can be changed)
     """
+    # removed after deprecation
+    json_file = RemovedAttribute("AcadosOcp.code_gen_options.json_file")
+    code_export_directory = RemovedAttribute("AcadosOcp.code_gen_options.code_export_directory")
+    acados_lib_path = RemovedAttribute("AcadosOcp.code_gen_options.acados_lib_path")
+    acados_include_path = RemovedAttribute("AcadosOcp.code_gen_options.acados_include_path")
+    acados_link_libs = RemovedAttribute("AcadosOcp.code_gen_options.acados_link_libs")
+    code_gen_opts = RemovedAttribute("AcadosOcp.code_gen_options")
+
     def __init__(self,
             acados_lib_path: Optional[str] = None,
             ):
@@ -110,35 +118,6 @@ class AcadosOcp:
         self.__name = name
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options instead.")
-    def code_gen_opts(self,):
-        """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
-        return self.code_gen_options
-
-    @code_gen_opts.setter
-    def code_gen_opts(self, code_gen_opts):
-        if not isinstance(code_gen_opts, AcadosCodeGenOptions):
-            raise TypeError('Invalid code_gen_opts value, expected AcadosCodeGenOptions.\n')
-        self.code_gen_options = code_gen_opts
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_link_libs instead.")
-    def acados_link_libs(self):
-        """Dictionary with linker flags for acados external libraries."""
-        return self.code_gen_options.acados_link_libs
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self):
-        """Path to acados include directory (set automatically), type: `string`"""
-        return self.code_gen_options.acados_include_path
-
-    @acados_include_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self, acados_include_path):
-        self.code_gen_options.acados_include_path = acados_include_path
-
-    @property
     def parameter_values(self):
         """:math:`p` - initial values for parameter vector - can be updated stagewise"""
         return self.__parameter_values
@@ -166,39 +145,6 @@ class AcadosOcp:
     @name.setter
     def name(self, name):
         self.__name = name
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.json_file instead.")
-    def json_file(self):
-        """Name of the json file where the problem description is stored."""
-        return self.code_gen_options.json_file
-
-    @json_file.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.json_file instead.")
-    def json_file(self, json_file):
-        self.code_gen_options.json_file = json_file
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self):
-        """Path to where code will be exported."""
-        return self.code_gen_options.code_export_directory
-
-    @code_export_directory.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self, code_export_directory):
-        self.code_gen_options.code_export_directory = code_export_directory
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self):
-        """Path to acados library directory."""
-        return self.code_gen_options.acados_lib_path
-
-    @acados_lib_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self, acados_lib_path):
-        self.code_gen_options.acados_lib_path = acados_lib_path
 
     @property
     def ros_opts(self) -> Optional[AcadosOcpRosOptions]:
@@ -1087,7 +1033,7 @@ class AcadosOcp:
         # check expression for the specified integrator type
         if opts.integrator_type == 'ERK':
             assert not is_empty(self.model.f_expl_expr), "For the ERK integrator, AcadosModel.f_expl_expr should be provided."
-        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF'}:
+        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF', 'GNSF_WITH_DISCRETE'}:
             assert not is_empty(self.model.f_impl_expr), f"For the {opts.integrator_type} integrator, AcadosModel.f_impl_expr should be provided."
         elif opts.integrator_type == 'DISCRETE':
             assert not is_empty(self.model.disc_dyn_expr), "For the DISCRETE integrator, AcadosModel.disc_dyn_expr should be provided."
@@ -1163,7 +1109,7 @@ class AcadosOcp:
         model = self.model
         opts = self.solver_options
 
-        model.make_consistent(dims)
+        model.make_consistent(dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"})
 
         model._ensure_semi_explicit_if_needed(opts.integrator_type, opts.collocation_type, dims.nx)
 
@@ -1182,33 +1128,6 @@ class AcadosOcp:
             if ((mocp_info is None and opts.N_horizon > 1)
                 or (mocp_info is not None and mocp_info['N_list'][mocp_info['phase_idx']] > 1)):
                 raise ValueError('nx_next should be equal to nx if more than one stage is used.')
-
-        # TODO: remove the following once deprecated options are removed
-        code_gen_options_defaults = AcadosCodeGenOptions()
-        deprecated_fields = [
-                'ext_fun_compile_flags',
-                'ext_fun_expand_constr',
-                'ext_fun_expand_cost',
-                'ext_fun_expand_precompute',
-                'ext_fun_expand_dyn',
-                'model_external_shared_lib_dir',
-                'model_external_shared_lib_name',
-                'with_solution_sens_wrt_params',
-                'with_value_sens_wrt_params',
-                'sens_forw_p',
-        ]
-
-        for field in deprecated_fields:
-
-            old_val = getattr(self.solver_options, field)
-            new_val = getattr(self.code_gen_options, field)
-            default = getattr(code_gen_options_defaults, field)
-
-            if old_val != default:
-                if new_val == default:
-                    setattr(self.code_gen_options, field, old_val)
-                else:
-                    warnings.warn(f"Option {field} is provided both in solver_options and code_gen_options. Setting {field} in solver_options is deprecated. The value in code_gen_options will be used.")
 
         # parameters
         if self.parameter_values.shape[0] != dims.np:
@@ -1347,7 +1266,7 @@ class AcadosOcp:
             cost_types_to_check = [cost.cost_type_e]
             suffix = f", got cost_type_e {cost.cost_type_e}."
 
-        if opts.with_solution_sens_wrt_params:
+        if self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj:
             if dims.np_global == 0:
                 raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
@@ -1360,7 +1279,7 @@ class AcadosOcp:
             if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
                 raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
 
-        if opts.with_value_sens_wrt_params:
+        if self.code_gen_options.with_value_sens_wrt_params:
             if dims.np_global == 0:
                 raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
@@ -1739,11 +1658,15 @@ class AcadosOcp:
 
         for attr_nh, attr_nphi, stage_type in zip(nhs, nphis, stage_types):
             if getattr(self.dims, attr_nh) > 0 or getattr(self.dims, attr_nphi) > 0:
-                generate_c_code_constraint(context, model, self.constraints, stage_type)
+                # Hessians of h are only used with exact_hess_constr
+                generate_c_code_constraint(context, model, self.constraints, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_constr))
 
         for attr, stage_type in zip(cost_types, stage_types):
             if getattr(self.cost, attr) == 'NONLINEAR_LS':
-                generate_c_code_nls_cost(context, model, stage_type)
+                # Hessians of the residuals are only used with exact_hess_cost
+                generate_c_code_nls_cost(context, model, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_cost))
             elif getattr(self.cost, attr) == 'CONVEX_OVER_NONLINEAR':
                 generate_c_code_conl_cost(context, model, stage_type)
             elif getattr(self.cost, attr) == 'EXTERNAL':
@@ -1777,6 +1700,16 @@ class AcadosOcp:
                 generate_c_code_explicit_ode_with_cost_state(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK':
                 generate_c_code_implicit_ode(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
+                if self.dims.nx_cont > 0:
+                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                if self.dims.nx - self.dims.nx_cont > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'GNSF_WITH_DISCRETE':
+                if self.dims.nx_cont > 0:
+                    generate_c_code_gnsf(context, model, model_dir)
+                if self.dims.nx_discr > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'LIFTED_IRK':
                 if model.t != []:
                     raise NotImplementedError("LIFTED_IRK with time-varying dynamics not implemented yet.")
@@ -2286,10 +2219,13 @@ class AcadosOcp:
                     ca.blockcat(current_outer, zero_offdiag, zero_offdiag.T, penalty_hess))
 
 
-    def add_linear_constraint(self, C: np.ndarray, D: np.ndarray, lg: np.ndarray, ug: np.ndarray) -> None:
+    def add_linear_constraint(self, C: np.ndarray, D: np.ndarray, lg: np.ndarray, ug: np.ndarray) -> np.ndarray:
         """
         Add a linear constraint of the form lg <= C * x + D * u <= ug to the OCP.
+        :return: indices of the added constraints within the linear constraints vector g
         """
+
+        ng_current = self.constraints.lg.shape[0]
 
         if C.shape[0] != lg.shape[0] or C.shape[0] != ug.shape[0]:
             raise ValueError("C, lg, ug must have the same number of rows.")
@@ -2309,7 +2245,7 @@ class AcadosOcp:
             self.constraints.lg = ca.vertcat(self.constraints.lg, lg)
             self.constraints.ug = ca.vertcat(self.constraints.ug, ug)
 
-        return
+        return np.arange(ng_current, self.constraints.lg.shape[0])
 
     def translate_to_feasibility_problem(self,
                                         keep_x0: bool=False,
@@ -2326,7 +2262,7 @@ class AcadosOcp:
         :param parametric_x0: if True, replace the value of the initial state constraint with a parameter that is appended to the model parameters.
         """
 
-        self.model.make_consistent(self.dims) # sets the correct MX/SX defaults
+        self.model.make_consistent(self.dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"}) # sets the correct MX/SX defaults
         model = self.model
         cost = self.cost
         constraints = self.constraints
@@ -2869,6 +2805,261 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
+    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
+        """
+        Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
+        The arrays idxx and idxu can be used to select only a subset of the states and controls.
+
+        The augmented state is ordered as
+
+            x_aug = [ x_{k-1}[idxx], ..., x_{k-N_x_history}[idxx],
+                      u_{k-1}[idxu], ..., u_{k-N_u_history}[idxu],
+                      x_k ]
+
+        and the dynamics become
+
+            x_hist_{1, k+1}      = x_k[idxx],      x_hist_{i, k+1} = x_hist_{i-1, k}
+            u_hist_{1, k+1}      = u_k[idxu],      u_hist_{i, k+1} = u_hist_{i-1, k}
+            x_{k+1}              = f(x_k, u_k)
+
+        The history entries come first, and the original state is the last nx entries of the new state.
+
+        Limitations
+        -----------
+        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data are not
+        remapped, however: update linear constraints (C, D, lg, ug and terminal variants), state-bound indices
+        (idxbx_0, idxbx, idxbx_e), and LINEAR_LS costs (especially their Vx matrices) to match the augmented state.
+        Only models with discrete dynamics (disc_dyn_expr) are supported.
+
+        :param N_x_history: number of past states to remember
+        :param N_u_history: number of past controls to remember
+        :param idxx: indices of states to remember (default: all)
+        :param idxu: indices of controls to remember (default: all)
+
+        :return: tuple (x_blocks, u_blocks) of symbolic expressions that give access to the history within the augmented state `self.x`.
+                 - x_blocks: list of length N_x_history. x_blocks[i] is the slice of the augmented state holding x_{k-1-i}[idxx], i.e. x_blocks[0] is the previous state and x_blocks[-1] is the oldest remembered one. Each entry has len(idxx) rows.
+                 - u_blocks: list of length N_u_history. u_blocks[i] is the slice of the augmented state holding u_{k-1-i}[idxu], i.e. u_blocks[0] is the previous control and u_blocks[-1] is the oldest remembered one. Each entry has len(idxu) rows.
+        """
+        # Sanity checks
+        if N_x_history < 0 or N_u_history < 0:
+            raise ValueError("N_x_history and N_u_history must be non-negative.")
+        if N_x_history == 0 and N_u_history == 0:
+            return [], []
+
+        if self.solver_options.integrator_type not in ["DISCRETE", "IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE", "GNSF"]:
+            raise ValueError(f'Can only reformulate OCPs with integrator type in "DISCRETE", "IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE", "GNSF", got {self.solver_options.integrator_type}.')
+        if getattr(self.model, "dyn_ext_fun_type", "casadi") != "casadi":
+            raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
+
+        linear_constraint_fields = ("C", "D", "lg", "ug", "C_e", "lg_e", "ug_e")
+        if any(not is_empty(getattr(self.constraints, field)) for field in linear_constraint_fields):
+            warnings.warn(
+                "reformulate_with_history does not remap linear constraint data (C, D, lg, ug, C_e, lg_e, ug_e). "
+                "Update these constraints to match the augmented state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        state_bound_index_fields = ("idxbx_0", "idxbx", "idxbx_e")
+        if any(not is_empty(getattr(self.constraints, field)) for field in state_bound_index_fields):
+            warnings.warn(
+                "reformulate_with_history does not shift state-bound indices (idxbx_0, idxbx, idxbx_e). "
+                "Update them to account for the history entries preceding the original state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        cost_stages = (
+            ("initial", self.cost.cost_type_0, self.cost.W_0),
+            ("path", self.cost.cost_type, self.cost.W),
+            ("terminal", self.cost.cost_type_e, self.cost.W_e),
+        )
+        lls_stages = [
+            stage for stage, cost_type, weight in cost_stages
+            if cost_type == "LINEAR_LS" and not is_empty(weight)
+        ]
+        if lls_stages:
+            warnings.warn(
+                "reformulate_with_history does not update LINEAR_LS costs at the "
+                f"{', '.join(lls_stages)} stage(s). Update their state-dependent cost data to match the augmented state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        # Actual reformulation
+        x_old = self.model.x
+        nx = x_old.shape[0]
+        nu = self.model.u.shape[0]
+
+        idxx = check_idx(idxx, nx, "idxx")
+        idxu = check_idx(idxu, nu, "idxu")
+        nx_h = len(idxx)
+        nu_h = len(idxu)
+
+        n_x_hist = N_x_history * nx_h
+        n_u_hist = N_u_history * nu_h
+        n_hist = n_x_hist + n_u_hist
+        if n_hist == 0:
+            return [], []
+
+        if isinstance(x_old, ca.SX):
+            # SX: vertcat of symbols is still purely symbolic, no substitution needed
+            x_hist = ca.SX.sym("x_hist", n_hist)
+            x_aug = ca.vertcat(x_hist, x_old)
+            x_cur = x_old
+        else:
+            # MX: vertcat of symbols is not a valid function input -> new symbol + substitution
+            x_aug = ca.MX.sym("x_aug", nx + n_hist)
+            x_hist = x_aug[0:n_hist]
+            x_cur = x_aug[n_hist:]
+
+            self.model.substitute(x_old, x_cur)
+
+        # history blocks
+        x_blocks = [x_hist[i * nx_h:(i + 1) * nx_h] for i in range(N_x_history)]
+        off = n_x_hist
+        u_blocks = [x_hist[off + i * nu_h: off + (i + 1) * nu_h] for i in range(N_u_history)]
+
+        # shifted dynamics
+        x_hist_next = []
+        if N_x_history > 0:
+            x_hist_next = [x_cur[idxx.tolist()]] + x_blocks[:-1]
+
+        u_hist_next = []
+        if N_u_history > 0:
+            u_hist_next = [self.model.u[idxu.tolist()]] + u_blocks[:-1]
+
+        self.model.x = x_aug
+        if self.solver_options.integrator_type in ["GNSF", "IRK"]:
+            self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
+
+            if casadi_length(self.model.disc_dyn_expr) > 0:
+                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                self.model.disc_dyn_expr = []
+
+        self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
+
+        # labels
+        x_labels = getattr(self.model, "x_labels", None)
+        if x_labels is not None and len(x_labels) == nx:
+            new_labels = []
+            for i in range(1, N_x_history + 1):
+                new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
+            new_labels += list(x_labels)
+            u_labels = getattr(self.model, "u_labels", None)
+            if u_labels is not None and len(u_labels) == nu:
+                for i in range(1, N_u_history + 1):
+                    new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
+            else:
+                new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            self.model.x_labels = new_labels
+
+        return (x_blocks, u_blocks)
+
+
+    def formulate_up_down_time_constraints(
+        self,
+        b_k,
+        b_hist: list,
+        min_uptime: int = 0,
+        min_downtime: int = 0,
+        max_uptime: Optional[int] = None,
+        max_downtime: Optional[int] = None,
+    ) -> np.ndarray:
+        """
+        Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.
+        The constraints are appended to self.constraints.C, self.constraints.D, self.constraints.lg and
+        self.constraints.ug.
+
+        Requires a model augmented with the history of the signal, see AcadosModel.reformulate_with_history.
+        The signal expressions must be scalar affine functions of model.x and model.u. These constraints
+        apply at path stages only; no terminal constraints are added.
+        With b_hist[i] = b_{k-1-i}, the constraints at stage k are (for j = 1, ..., L-1 etc.):
+
+            min uptime L:     b_{k-j} - b_{k-j-1} <= b_k          (a switch-on at k-j forces b_k = 1)
+            min downtime D:   b_{k-j-1} - b_{k-j} <= 1 - b_k      (a switch-off at k-j forces b_k = 0)
+            max uptime U:     sum_{j=0}^{U} b_{k-j} <= U          (no U+1 consecutive ones)
+            max downtime D:   sum_{j=0}^{D} b_{k-j} >= 1          (no D+1 consecutive zeros)
+
+        :param b_k: scalar expression of the current binary signal b_k, e.g. model.u[0].
+        :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state,
+                       e.g. [blk[0] for blk in u_blocks] with u_blocks returned by reformulate_with_history.
+        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: no constraint).
+        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: no constraint).
+        :param max_uptime: maximum number of consecutive time steps the signal can be 1 (None: no constraint).
+        :param max_downtime: maximum number of consecutive time steps the signal can be 0 (None: no constraint).
+
+        :return: indices of the added constraints within the linear constraints vector g
+        """
+        for name, val in [("min_uptime", min_uptime), ("min_downtime", min_downtime)]:
+            if val < 0:
+                raise ValueError(f"{name} must be non-negative, got {val}.")
+        for name, val in [("max_uptime", max_uptime), ("max_downtime", max_downtime)]:
+            if val is not None and val < 1:
+                raise ValueError(f"{name} must be at least 1 or None, got {val}.")
+
+        # history length needed: min up/downtime of L needs b_{k-L}, max up/downtime of U needs b_{k-U}
+        n_required = max(min_uptime if min_uptime > 1 else 0,
+                         min_downtime if min_downtime > 1 else 0,
+                         max_uptime if max_uptime is not None else 0,
+                         max_downtime if max_downtime is not None else 0)
+
+        if len(b_hist) < n_required:
+            raise ValueError(
+                f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
+                "Increase N_u_history in reformulate_with_history."
+            )
+
+        g, lg, ug = [], [], []
+
+        # minimum uptime
+        for j in range(1, min_uptime):
+            g.append(b_k - b_hist[j - 1] + b_hist[j])  # >= 0
+            lg.append(0.0)
+            ug.append(ACADOS_INFTY)
+
+        # minimum downtime
+        for j in range(1, min_downtime):
+            g.append(b_k + b_hist[j] - b_hist[j - 1])  # <= 1
+            lg.append(-ACADOS_INFTY)
+            ug.append(1.0)
+
+        # maximum uptime
+        if max_uptime is not None:
+            g.append(b_k + sum(b_hist[:max_uptime]))  # <= U
+            lg.append(-ACADOS_INFTY)
+            ug.append(float(max_uptime))
+
+        # maximum downtime
+        if max_downtime is not None:
+            g.append(b_k + sum(b_hist[:max_downtime]))  # >= 1
+            lg.append(1.0)
+            ug.append(ACADOS_INFTY)
+
+        if len(g) == 0:
+            return np.array([])
+
+        x, u = self.model.x, self.model.u
+        variables = ca.vertcat(x, u)
+        nx = casadi_length(x)
+        C_rows, D_rows, lg_rows, ug_rows = [], [], [], []
+
+        for expr, lower, upper in zip(g, lg, ug):
+            jacobian = ca.simplify(ca.jacobian(expr, variables))
+            offset = ca.substitute(expr, variables, ca.DM.zeros(variables.shape))
+            coefficients = np.asarray(ca.DM(jacobian)).reshape(-1)
+            C_rows.append(coefficients[:nx])
+            D_rows.append(coefficients[nx:])
+            offset = float(ca.DM(offset))
+            lg_rows.append(lower - offset)
+            ug_rows.append(upper - offset)
+
+        return self.add_linear_constraint(
+            np.asarray(C_rows),
+            np.asarray(D_rows),
+            np.asarray(lg_rows),
+            np.asarray(ug_rows),
+        )
 
     @classmethod
     def from_dict(cls, dict: dict) -> 'AcadosOcp':
@@ -2890,6 +3081,10 @@ class AcadosOcp:
                         setattr(ocp, 'simulink_opts', AcadosOcpSimulinkOptions.from_dict(val))
                     elif field == 'ros_opts':
                         setattr(ocp, 'ros_opts', AcadosOcpRosOptions.from_dict(val))
+            elif isinstance(getattr(cls, field, None), RemovedAttribute):
+                # e.g. top-level code_export_directory written by the MATLAB interface,
+                # the values are contained in code_gen_options
+                continue
             else:
                 setattr(ocp, field, dict.get(field))
 
@@ -2909,8 +3104,10 @@ class AcadosOcp:
         # load json
         with open(json_file, 'r') as f:
             acados_ocp_json = json.load(f)
-        acados_ocp_json['json_file'] = os.path.abspath(json_file)
 
         ocp = cls.from_dict(acados_ocp_json)
+
+        # store absolute json path
+        ocp.code_gen_options.json_file = os.path.abspath(json_file)
 
         return ocp

@@ -48,6 +48,8 @@ class AcadosCasadiOcp:
             # indices of parameters within p_nlp
             'p_in_p_nlp': [],
             'p_global_in_p_nlp': [],
+            # single shooting only: indices of the initial state within p_nlp
+            'x0_in_p_nlp': [],
             'yref_in_p_nlp': [],
 
             ## indices of dual variables ##
@@ -94,6 +96,8 @@ class AcadosCasadiOcp:
                 raise ImportError("casados is not installed. Please install casados to use AcadosCasadiOcpSolver with casados.")
             else:
                 from casados_integrator import CasadosIntegrator
+        if not multiple_shooting and any([dims.nbx, dims.nbx_e]):
+            raise NotImplementedError("AcadosCasadiOcpSolver with single shooting does not support state bounds on stages 1, ..., N yet.")
         if ocp.solver_options.integrator_type not in ["DISCRETE", "ERK"] and not with_casados:
             raise NotImplementedError(f"AcadosCasadiOcpSolver does not support integrator_type "f"{ocp.solver_options.integrator_type} without casados.")
 
@@ -131,9 +135,9 @@ class AcadosCasadiOcp:
                                                   w_sym_list, lbw_list, ubw_list, w0_list,
                                                   x_guess, constraints, i, dims)
         else: # single_shooting
-            self._x_traj_fun = []
-            xtraj_nodes.append(x_guess)
-            self._x_traj_fun.append(x_guess)
+            # the initial state is a parameter of the NLP, such that it can be updated
+            x0_node = ca_symbol('x0', dims.nx, 1)
+            xtraj_nodes.append(x0_node)
             for i in range(N_horizon+1):
                 if i < N_horizon:
                     self._create_symbolic_with_bound_and_append('u', ca_symbol, utraj_nodes,
@@ -152,12 +156,18 @@ class AcadosCasadiOcp:
         p_list.append(ocp.p_global_values)
         self._index_map['p_global_in_p_nlp'].append(list(range(self.offset_p, self.offset_p+dims.np_global)))
         self.offset_p += dims.np_global
+        if not multiple_shooting:
+            p_list.append(x_guess)
+            self._index_map['x0_in_p_nlp'] = list(range(self.offset_p, self.offset_p+dims.nx))
+            self.offset_p += dims.nx
 
         # vectorize
         w = ca.vertcat(*w_sym_list)
         lbw = ca.vertcat(*lbw_list)
         ubw = ca.vertcat(*ubw_list)
         p_nlp = ca.vertcat(*ptraj_nodes, model.p_global)
+        if not multiple_shooting:
+            p_nlp = ca.vertcat(p_nlp, x0_node)
         nw = self.offset_w  # number of primal variables
 
         ### Constraints and Hessian ###
@@ -222,14 +232,9 @@ class AcadosCasadiOcp:
                 if i < N_horizon:
                     utraj_node = utraj_nodes[i] if dims.nu > 0 else ca_symbol('dummy_u', 0, 1)
                     ptraj_node = ptraj_nodes[i][:dims.np] if dims.np > 0 else ca_symbol('dummy_p', 0, 1)
-                    x_current = xtraj_nodes[i]
-                    if solver_options.integrator_type == "DISCRETE":
-                        x_next = self.f_discr_fun(x_current, utraj_node, ptraj_node, model.p_global)
-                    elif solver_options.integrator_type == "ERK":
-                        param = ca.vertcat(utraj_node, ptraj_node, model.p_global)
-                        x_next = self.f_discr_fun(x_current, param, solver_options.time_steps[i])
+                    param = ca.vertcat(ptraj_node, model.p_global, solver_options.time_steps[i])
+                    x_next = self.__f_discr_fun(xtraj_nodes[i], utraj_node, param)
                     xtraj_nodes.append(x_next)
-                    self._x_traj_fun.append(self.f_discr_fun)
 
             # Nonlinear Constraints
             constraint_dict = self._get_constraint_node(i, N_horizon, xtraj_nodes, utraj_nodes, ptraj_nodes, model, constraints, dims)
@@ -358,6 +363,11 @@ class AcadosCasadiOcp:
 
         ### Create NLP ###
         nlp = {"x": w, "p": p_nlp, "g": ca.vertcat(*g), "f": nlp_cost}
+        if multiple_shooting:
+            self.__x_traj_fun = None
+        else:
+            # states are eliminated in single shooting, they are obtained by simulating the dynamics
+            self.__x_traj_fun = ca.Function('x_traj_fun', [w, p_nlp], [ca.horzcat(*xtraj_nodes)])
         bounds = {"lbx": lbw, "ubx": ubw, "lbg": ca.vertcat(*lbg), "ubg": ca.vertcat(*ubg)}
         w0 = np.concatenate(w0_list)
         p = np.concatenate(p_list)
@@ -767,3 +777,11 @@ class AcadosCasadiOcp:
         CasADi Function that computes the discrete dynamics of the system.
         """
         return self.__f_discr_fun
+
+    @property
+    def x_traj_fun(self):
+        """
+        Only for single shooting: CasADi Function that maps the NLP variables and parameters (w, p_nlp)
+        to the state trajectory [x_0, ..., x_N], stacked as columns. None for multiple shooting.
+        """
+        return self.__x_traj_fun

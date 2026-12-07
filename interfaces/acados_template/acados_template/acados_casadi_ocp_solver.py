@@ -60,8 +60,7 @@ class AcadosCasadiOcpSolver:
         self.index_map = casadi_nlp_obj.index_map
         self.nlp_hess_l_custom = casadi_nlp_obj.nlp_hess_l_custom
         self.f_discr_fun = casadi_nlp_obj.f_discr_fun
-        if use_single_shooting:
-            self.x_traj_fun = casadi_nlp_obj._x_traj_fun
+        self.x_traj_fun = casadi_nlp_obj.x_traj_fun
 
         # create NLP solver
         if casadi_solver_opts is None:
@@ -119,15 +118,8 @@ class AcadosCasadiOcpSolver:
         self.nlp_sol_lam_g = self.nlp_sol['lam_g'].full()
         self.nlp_sol_lam_w = self.nlp_sol['lam_x'].full()
         if not self.multiple_shooting:
-            self.nlp_sol_x = [self.x_traj_fun[0]]
-            for i in range(0, self.ocp.dims.N):
-                x_current = self.nlp_sol_x[i]
-                if self.ocp.solver_options.integrator_type == "DISCRETE":
-                    x_next = self.x_traj_fun[i+1](x_current, self.nlp_sol_w[i], self.ocp.parameter_values, self.ocp.p_global_values)
-                elif self.ocp.solver_options.integrator_type == "ERK":
-                    param = np.concatenate([self.nlp_sol_w[i], self.ocp.parameter_values, self.ocp.p_global_values])
-                    x_next = self.x_traj_fun[i+1](x_current, param, self.ocp.solver_options.time_steps[i])
-                self.nlp_sol_x.append(x_next.full())
+            # simulate the states with the solution and the current parameters, including the initial state
+            self.nlp_sol_x = self.x_traj_fun(self.nlp_sol_w, self.p).full().T
 
         # statistics
         solver_stats = self.casadi_solver.stats()
@@ -374,6 +366,12 @@ class AcadosCasadiOcpSolver:
             self.w0[self.index_map['su_h_in_w'][stage]] = value_.flatten()
         elif field == 'lam':
             self._set_lam(stage, value_)
+        elif field in ['lbx', 'ubx'] and not self.multiple_shooting:
+            if stage != 0:
+                raise NotImplementedError(f"Setting '{field}' at stage {stage} is not supported with single shooting, only the initial state can be set.")
+            # with single shooting, the initial state is a parameter and is fixed to the given value
+            idxbx_0 = self.ocp.constraints.idxbx_0
+            self.p[np.asarray(self.index_map['x0_in_p_nlp'])[idxbx_0]] = value_.flatten()
         elif field == 'lbx':
             self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage]] = value_.flatten()
         elif field == 'ubx':

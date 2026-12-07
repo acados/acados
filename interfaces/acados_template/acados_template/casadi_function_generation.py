@@ -193,6 +193,9 @@ def generate_c_code_discrete_dynamics(context: GenerateContext, model: AcadosMod
     pi = model.pi
     p_global = model.p_global
     phi = model.disc_dyn_expr
+    if casadi_length(pi) > casadi_length(phi):
+        # Mixed dynamics apply this discrete map only to the discrete state subset.
+        pi = pi[:casadi_length(phi)]
 
     ux = ca.vertcat(u, x)
 
@@ -313,12 +316,12 @@ def generate_c_code_explicit_ode(context: GenerateContext, model: AcadosModel, m
     _add_explicit_ode_function_definitions(context, model.name, model.x, model.u, model.p, model.f_expl_expr, model_dir)
 
 
-def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str):
+def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str, nx_cont: Optional[int] = None):
 
     # load model
-    x = model.x
+    x = model.x if nx_cont is None else model.x[-nx_cont:]
     xdot = model.xdot
-    u = model.u
+    u = model.u if nx_cont is None else ca.vertcat(model.u, model.x[:-nx_cont])
     z = model.z
     p = model.p
     t = model.t
@@ -384,7 +387,7 @@ def generate_c_code_gnsf(context: GenerateContext, model: AcadosModel, model_dir
     # if the model uses ca.MX because of cost/constraints
     # the DAE can be exported as ca.SX -> detect GNSF in MATLAB
     # -> evaluated ca.SX GNSF functions with ca.MX.
-    u = model.u
+    u = gnsf.u
     symbol = model.get_casadi_symbol()
 
     # y = symbol("y", gnsf.dims.ny, 1)
@@ -394,7 +397,6 @@ def generate_c_code_gnsf(context: GenerateContext, model: AcadosModel, model_dir
     # x1dot = symbol("gnsf_x1dot", gnsf.dims.nx1, 1)
     # z1 = symbol("gnsf_z1", gnsf.dims.nz1, 1)
     dummy = symbol("gnsf_dummy", 1, 1)
-    empty_var = symbol("gnsf_empty_var", 0, 1)
 
     jac_phi_y = ca.jacobian(gnsf.phi, gnsf.y)
     jac_phi_uhat = ca.jacobian(gnsf.phi, gnsf.uhat)
@@ -601,8 +603,10 @@ def generate_c_code_external_cost(context: GenerateContext, model: AcadosModel, 
     return
 
 
-def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage_type):
+def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage_type, generate_hess: Optional[bool] = None):
     opts = context.opts
+    if generate_hess is None:
+        generate_hess = opts.generate_hess
 
     x = model.x
     z = model.z
@@ -642,7 +646,7 @@ def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage
         y_hess = 0
     else:
         y_adj = ca.jtimes(y_expr, ca.vertcat(u, x), y, True)
-        if opts.generate_hess:
+        if generate_hess:
             y_hess = ca.jacobian(y_adj, ca.vertcat(u, x), {"symmetric": is_casadi_SX(x)})
 
     ## generate C code
@@ -654,7 +658,7 @@ def generate_c_code_nls_cost(context: GenerateContext, model: AcadosModel, stage
     fun_name = model.name + middle_name + suffix_name
     context.add_function_definition(fun_name, [x, u, z, t, p], [ y_expr, cost_jac_expr, dy_dz ], cost_dir, 'cost')
 
-    if opts.generate_hess:
+    if generate_hess:
         suffix_name = '_hess'
         fun_name = model.name + middle_name + suffix_name
         context.add_function_definition(fun_name, [x, u, z, y, t, p], [ y_hess ], cost_dir, 'cost')
@@ -761,9 +765,12 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 ################
 # Constraints
 ################
-def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, constraints: AcadosOcpConstraints, stage_type: str):
+def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, constraints: AcadosOcpConstraints, stage_type: str,
+                               generate_hess: Optional[bool] = None):
 
     opts = context.opts
+    if generate_hess is None:
+        generate_hess = opts.generate_hess
 
     # load constraint variables and expression
     x = model.x
@@ -820,7 +827,7 @@ def generate_c_code_constraint(context: GenerateContext, model: AcadosModel, con
         context.add_function_definition(fun_name, [x, u, z, p], \
                 [con_h_expr, jac_ux_t, jac_z_t], constraints_dir, 'constr')
 
-        if opts.generate_hess:
+        if generate_hess:
             if stage_type == 'terminal':
                 fun_name = model.name + '_constr_h_e_fun_jac_uxt_zt_hess'
             elif stage_type == 'initial':

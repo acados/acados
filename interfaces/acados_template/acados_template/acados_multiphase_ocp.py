@@ -9,7 +9,6 @@ from typing import Union, List, Optional
 import numpy as np
 import casadi as ca
 from copy import deepcopy
-from deprecated.sphinx import deprecated
 
 import os, json, warnings, inspect, hashlib
 
@@ -23,12 +22,14 @@ from .acados_ocp import AcadosOcp
 from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 from .casadi_function_generation import GenerateContext
+from .utils import RemovedAttribute
 from .utils import hash_class_instance, make_object_json_dumpable, format_class_dict, render_template, is_empty, is_none_or_empty_list
 
 
 def find_non_default_fields_of_obj(obj: Union[AcadosOcpCost, AcadosOcpConstraints, AcadosOcpOptions], stage_type='all') -> list:
 
-    all_fields = [field for field in dir(obj) if not field.startswith("_")]
+    all_fields = [field for field in dir(obj) if not field.startswith("_")
+                  and not isinstance(getattr(type(obj), field, None), RemovedAttribute)]
 
     # remove special properties which are translated to other fields
     if isinstance(obj, AcadosOcpConstraints):
@@ -76,7 +77,7 @@ class AcadosMultiphaseOptions:
     All of the fields can be either None, then the corresponding value from ocp.solver_options is used,
     or a list of length n_phases describing the value for this option at each phase.
 
-    - integrator_type: list of strings, must be in ["ERK", "IRK", "GNSF", "DISCRETE", "LIFTED_IRK"]
+    - integrator_type: list of strings, must be in ["ERK", "IRK", "GNSF", "DISCRETE", "LIFTED_IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"]
     - collocation_type: list of strings, must be in ["GAUSS_RADAU_IIA", "GAUSS_LEGENDRE", "EXPLICIT_RUNGE_KUTTA"]
     - cost_discretization: list of strings, must be in ["EULER", "INTEGRATOR"]
     """
@@ -174,6 +175,15 @@ class AcadosMultiphaseOcp:
 
     :param N_list: list containing the number of shooting intervals for each phase
     """
+    # removed after deprecation
+    json_file = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.json_file")
+    code_export_directory = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.code_export_directory")
+    acados_lib_path = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.acados_lib_path")
+    acados_include_path = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.acados_include_path")
+    cython_include_dirs = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.cython_include_dirs")
+    shared_lib_ext = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options.shared_lib_ext")
+    code_gen_opts = RemovedAttribute("AcadosMultiphaseOcp.code_gen_options")
+
     def __init__(self,
             N_list: list,
             acados_lib_path: Optional[str] = None,
@@ -242,11 +252,6 @@ class AcadosMultiphaseOcp:
         self.__name = name
 
     @property
-    def acados_include_path(self):
-        """Path to acados include directory (set automatically), type: `string`"""
-        return self.__acados_include_path
-
-    @property
     def parameter_values(self):
         """:math:`p` - list of initial values for parameter vector.
         Type: `list` of `numpy.ndarray` of shape `(np_i, )`.
@@ -275,81 +280,6 @@ class AcadosMultiphaseOcp:
         if not isinstance(p_global_values, np.ndarray):
             raise TypeError('p_global_values must be a single numpy.ndarrays.')
         self.__p_global_values = p_global_values
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options instead.")
-    def code_gen_opts(self,):
-        """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
-        return self.code_gen_options
-
-    @code_gen_opts.setter
-    def code_gen_opts(self, code_gen_opts):
-        if not isinstance(code_gen_opts, AcadosCodeGenOptions):
-            raise TypeError('Invalid code_gen_opts value, expected AcadosCodeGenOptions.\n')
-        self.code_gen_options = code_gen_opts
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.json_file instead.")
-    def json_file(self):
-        """Name of the json file where the problem description is stored."""
-        return self.code_gen_options.json_file
-
-    @json_file.setter
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.json_file instead.")
-    def json_file(self, json_file):
-        self.code_gen_options.json_file = json_file
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self):
-        """Path to where code will be exported."""
-        return self.code_gen_options.code_export_directory
-
-    @code_export_directory.setter
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self, code_export_directory):
-        self.code_gen_options.code_export_directory = code_export_directory
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self):
-        """Path to acados library directory."""
-        return self.code_gen_options.acados_lib_path
-
-    @acados_lib_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self, acados_lib_path):
-        self.code_gen_options.acados_lib_path = acados_lib_path
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self):
-        """Path to acados include directory (set automatically), type: `string`"""
-        return self.code_gen_options.acados_include_path
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.cython_include_dirs instead.")
-    def cython_include_dirs(self):
-        """Cython include directories."""
-        return self.code_gen_options.cython_include_dirs
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosMultiphaseOcp.code_gen_options.shared_lib_ext instead.")
-    def shared_lib_ext(self):
-        """Shared library extension."""
-        return self.code_gen_options.shared_lib_ext
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options instead.")
-    def code_gen_opts(self,):
-        """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
-        return self.code_gen_options
-
-    @code_gen_opts.setter
-    def code_gen_opts(self, code_gen_opts):
-        if not isinstance(code_gen_opts, AcadosCodeGenOptions):
-            raise TypeError('Invalid code_gen_opts value, expected AcadosCodeGenOptions.\n')
-        self.code_gen_options = code_gen_opts
 
     @property
     def simulink_opts(self) -> Optional[AcadosOcpSimulinkOptions]:
@@ -497,33 +427,6 @@ class AcadosMultiphaseOcp:
         if self.name is None:
             self.name = f"mocp_{self.model[0].name}_{self._get_id()}"
 
-        # TODO: remove the following once deprecated options are removed
-        code_gen_options_defaults = AcadosCodeGenOptions()
-        deprecated_fields = [
-                'ext_fun_compile_flags',
-                'ext_fun_expand_constr',
-                'ext_fun_expand_cost',
-                'ext_fun_expand_precompute',
-                'ext_fun_expand_dyn',
-                'model_external_shared_lib_dir',
-                'model_external_shared_lib_name',
-                'with_solution_sens_wrt_params',
-                'with_value_sens_wrt_params',
-                'sens_forw_p',
-        ]
-
-        for field in deprecated_fields:
-
-            old_val = getattr(self.solver_options, field)
-            new_val = getattr(self.code_gen_options, field)
-            default = getattr(code_gen_options_defaults, field)
-
-            if old_val != default:
-                if new_val == default:
-                    setattr(self.code_gen_options, field, old_val)
-                else:
-                    warnings.warn(f"Option {field} is provided both in solver_options and code_gen_options. Setting {field} in solver_options is deprecated. The value in code_gen_options will be used.")
-
         self.code_gen_options.generate_hess = self.solver_options.hessian_approx == 'EXACT'
         self.code_gen_options.make_consistent(id=self.name)
 
@@ -556,7 +459,7 @@ class AcadosMultiphaseOcp:
                     if isinstance(item, (AcadosOcpDims, AcadosOcpConstraints, AcadosOcpCost)):
                         ocp_dict[key][i] = format_class_dict(dict(item.__dict__))
                     if isinstance(item, (AcadosModel,)):
-                        ocp_dict[key][i] = item.to_dict()
+                        ocp_dict[key][i] = format_class_dict(item.to_dict())
 
         ocp_dict = format_class_dict(ocp_dict)
 
@@ -570,7 +473,7 @@ class AcadosMultiphaseOcp:
 
     def dump_to_json(self) -> None:
         """
-        Dumps the OCP description in JSON format to AcadosOcp.json_file.
+        Dumps the OCP description in JSON format to AcadosMultiphaseOcp.code_gen_options.json_file.
 
         NOTE: Please make sure to call `AcadosOcp.make_consistent()` before dumping to json.
         """
@@ -667,10 +570,10 @@ class AcadosMultiphaseOcp:
         with open(json_file, 'r') as f:
             acados_mocp_json = json.load(f)
 
-        # store absolute json path
-        acados_mocp_json['json_file'] = os.path.abspath(json_file)
-
         mocp = cls.from_dict(acados_mocp_json)
+
+        # store absolute json path
+        mocp.code_gen_options.json_file = os.path.abspath(json_file)
 
         return mocp
 

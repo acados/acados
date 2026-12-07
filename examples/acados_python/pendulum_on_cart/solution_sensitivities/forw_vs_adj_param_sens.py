@@ -34,7 +34,7 @@ def main(qp_solver_ric_alg: int, generate_solvers=True, plot_trajectory=False):
     # create sensitivity solver
     ocp = export_parametric_ocp(x0=x0, N_horizon=N_horizon, T_horizon=T_horizon, Fmax=Fmax, hessian_approx='EXACT', qp_solver_ric_alg=qp_solver_ric_alg, cost_scale_as_extra_param=cost_scale_as_extra_param, with_parametric_constraint=with_parametric_constraint, with_nonlinear_constraint=with_nonlinear_constraint, scale_path_cost=True)
     ocp.model.name = 'sensitivity_solver'
-    ocp.code_export_directory = f'c_generated_code_{ocp.model.name}'
+    ocp.code_gen_options.code_export_directory = f'c_generated_code_{ocp.model.name}'
     sensitivity_solver = AcadosOcpSolver(ocp, generate=generate_solvers, build=generate_solvers)
 
     if cost_scale_as_extra_param:

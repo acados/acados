@@ -20,7 +20,18 @@ on:
       - 'wip*'
 
 jobs:
+  check_open_pr:
+    uses: ./.github/workflows/check_open_pr.yml
+    permissions: {}
+    with:
+      event_name: ${{ github.event_name }}
+      branch_name: ${{ github.ref_name }}
+      repository_owner: ${{ github.repository_owner }}
+      repository: ${{ github.repository }}
+
   analyze:
+    needs: check_open_pr
+    if: ${{ needs.check_open_pr.outputs.has_open_pr != 'true' }}
     name: Analyze
     # Runner size impacts CodeQL analysis time. To learn more, please see:
     #   - https://gh.io/recommended-hardware-resources-for-running-codeql

@@ -544,8 +544,8 @@ class RosTopicMapper(AcadosRosBaseOptions):
         out_sim_ctrl.exec_topic = in_ocp_ctrl.topic_name
 
         obj.out_msgs = [out_ocp_state, out_sim_ctrl]
-        obj.ocp_json_file = ocp.json_file
-        obj.sim_json_file = sim.json_file
+        obj.ocp_json_file = ocp.code_gen_options.json_file
+        obj.sim_json_file = sim.code_gen_options.json_file
         return obj
 
 

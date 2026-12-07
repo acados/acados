@@ -14,6 +14,8 @@ classdef AcadosOcpDims < handle
 
         % model
         nx     % number of states
+        nx_cont
+        nx_discr
         nu     % number of inputs
         nz     % number of algebraic variables
         np     % number of parameters
@@ -71,6 +73,8 @@ classdef AcadosOcpDims < handle
             obj.n_global_data = 0;
 
             obj.nx = [];
+            obj.nx_cont = 0;
+            obj.nx_discr = 0;
             obj.nu = 0;
             obj.nz = 0;
             obj.np = 0;

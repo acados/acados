@@ -69,7 +69,7 @@ typedef struct
 
     // booleans from structure detection
     bool nontrivial_f_LO; // indicates if f_LO is constant zero function
-    bool fully_linear; // indicates if model is fully linear LOS
+    bool purely_linear; // indicates if model is fully linear LOS
 
     /* model defining matrices */
     // TODO: add setters to set manually
@@ -105,6 +105,9 @@ typedef struct
 // pre_workspace - workspace used in the precomputation phase
 typedef struct
 {
+    double *x_zero;
+    double *u_zero;
+
     struct blasfeo_dmat E11;
     struct blasfeo_dmat E12;
     struct blasfeo_dmat E21;
@@ -232,6 +235,10 @@ typedef struct
 
     // value used to initialize integration variables - corresponding to value of phi
     double *phi_guess;  //  n_out
+
+    /* Affine offsets of the integrated differential and algebraic states. */
+    struct blasfeo_dvec x_offset;
+    struct blasfeo_dvec z_offset;
 
     struct blasfeo_dmat S_forw;
     struct blasfeo_dmat S_algebraic;
