@@ -10,7 +10,6 @@ import os, json, hashlib, warnings
 import numpy as np
 from typing import Optional, TYPE_CHECKING
 from copy import deepcopy
-from deprecated.sphinx import deprecated
 import casadi as ca
 from .acados_model import AcadosModel
 from .acados_dims import AcadosSimDims
@@ -18,6 +17,7 @@ from .acados_simulink_opts import AcadosSimSimulinkOptions
 from .acados_code_gen_options import AcadosCodeGenOptions
 from .builders import CMakeBuilder
 from .ros2.sim_node import AcadosSimRosOptions
+from .utils import RemovedAttribute
 from .utils import (format_class_dict, check_casadi_version,
                     make_object_json_dumpable, render_template, is_scalar_integer, is_empty, hash_class_instance)
 from .casadi_function_generation import (
@@ -35,6 +35,11 @@ class AcadosSimOptions:
     """
     class containing the solver options
     """
+    # removed after deprecation
+    ext_fun_compile_flags = RemovedAttribute("AcadosSim.code_gen_options.ext_fun_compile_flags")
+    ext_fun_expand_dyn = RemovedAttribute("AcadosSim.code_gen_options.ext_fun_expand_dyn")
+    sens_forw_p = RemovedAttribute("AcadosSim.code_gen_options.sens_forw_p")
+
     def __init__(self):
         self.__integrator_type = 'ERK'
         self.__collocation_type = 'GAUSS_LEGENDRE'
@@ -57,12 +62,6 @@ class AcadosSimOptions:
         self.__sim_method_jac_reuse = 0
         self.__exploit_singly_implicit = True
         self.__with_batch_functionality: bool = False
-
-        # TODO: remove those once deprecated options are removed
-        env = os.environ
-        self.__ext_fun_compile_flags = '-O2' if 'ACADOS_EXT_FUN_COMPILE_FLAGS' not in env else env['ACADOS_EXT_FUN_COMPILE_FLAGS']
-        self.__ext_fun_expand_dyn = False
-        self.__sens_forw_p = False
 
 
     @property
@@ -142,19 +141,6 @@ class AcadosSimOptions:
             self.__sens_forw = sens_forw
         else:
             raise ValueError('Invalid sens_forw value. sens_forw must be a Boolean.')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.sens_forw_p instead.")
-    def sens_forw_p(self):
-        """Boolean determining if forward parameter sensitivities are computed. Default: False"""
-        return self.__sens_forw_p
-
-    @sens_forw_p.setter
-    def sens_forw_p(self, sens_forw_p):
-        if sens_forw_p in (True, False):
-            self.__sens_forw_p = sens_forw_p
-        else:
-            raise ValueError('Invalid sens_forw_p value. sens_forw_p must be a Boolean.')
 
     @property
     def sens_adj(self):
@@ -279,40 +265,6 @@ class AcadosSimOptions:
                     + ',\n'.join(collocation_types) + '.\n\nYou have: ' + collocation_type + '.\n\n')
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.ext_fun_compile_flags instead.")
-    def ext_fun_compile_flags(self):
-        """
-        String with compiler flags for external function compilation.
-        Default: '-O2' if environment variable ACADOS_EXT_FUN_COMPILE_FLAGS is not set, else ACADOS_EXT_FUN_COMPILE_FLAGS is used as default.
-        """
-        return self.__ext_fun_compile_flags
-
-
-    @ext_fun_compile_flags.setter
-    def ext_fun_compile_flags(self, ext_fun_compile_flags):
-        if isinstance(ext_fun_compile_flags, str):
-            self.__ext_fun_compile_flags = ext_fun_compile_flags
-        else:
-            raise TypeError('Invalid ext_fun_compile_flags value, expected a string.\n')
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.ext_fun_expand_dyn instead.")
-    def ext_fun_expand_dyn(self):
-        """
-        Flag indicating whether CasADi.MX should be expanded to CasADi.SX before code generation.
-        Default: False
-        """
-        return self.__ext_fun_expand_dyn
-
-
-    @ext_fun_expand_dyn.setter
-    def ext_fun_expand_dyn(self, ext_fun_expand_dyn):
-        if isinstance(ext_fun_expand_dyn, bool):
-            self.__ext_fun_expand_dyn = ext_fun_expand_dyn
-        else:
-            raise TypeError('Invalid ext_fun_expand_dyn value, expected bool.\n')
-
-    @property
     def with_batch_functionality(self):
         """
         Whether the AcadosSimBatchSolver can be used.
@@ -340,6 +292,15 @@ class AcadosSim:
 
     - :py:attr:`parameter_values` - used to initialize the parameters (can be changed)
     """
+    # removed after deprecation
+    json_file = RemovedAttribute("AcadosSim.code_gen_options.json_file")
+    code_export_directory = RemovedAttribute("AcadosSim.code_gen_options.code_export_directory")
+    acados_lib_path = RemovedAttribute("AcadosSim.code_gen_options.acados_lib_path")
+    acados_include_path = RemovedAttribute("AcadosSim.code_gen_options.acados_include_path")
+    cython_include_dirs = RemovedAttribute("AcadosSim.code_gen_options.cython_include_dirs")
+    shared_lib_ext = RemovedAttribute("AcadosSim.code_gen_options.shared_lib_ext")
+    code_gen_opts = RemovedAttribute("AcadosSim.code_gen_options")
+
     def __init__(self,
             acados_lib_path: Optional[str] = None,
             ):
@@ -389,24 +350,6 @@ class AcadosSim:
         self.__name = name
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options instead.")
-    def code_gen_opts(self,):
-        """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
-        return self.code_gen_options
-
-    @code_gen_opts.setter
-    def code_gen_opts(self, code_gen_opts):
-        if not isinstance(code_gen_opts, AcadosCodeGenOptions):
-            raise TypeError('Invalid code_gen_opts value, expected AcadosCodeGenOptions.\n')
-        self.code_gen_options = code_gen_opts
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self):
-        """Path to acados include directory (set automatically), type: `string`"""
-        return self.__acados_include_path
-
-    @property
     def parameter_values(self):
         """:math:`p` - initial values for parameter - can be updated"""
         return self.__parameter_values
@@ -420,17 +363,6 @@ class AcadosSim:
                             f'Expected numpy array, got {type(parameter_values)}.')
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.json_file instead.")
-    def json_file(self):
-        """Name of the json file where the problem description is stored."""
-        return self.code_gen_options.json_file
-
-    @json_file.setter
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.json_file instead.")
-    def json_file(self, json_file):
-        self.code_gen_options.json_file = json_file
-
-    @property
     def ros_opts(self) -> Optional[AcadosSimRosOptions]:
         """Options to configure ROS 2 nodes and topics."""
         return self.__ros_opts
@@ -440,40 +372,6 @@ class AcadosSim:
         if not isinstance(ros_opts, AcadosSimRosOptions):
             raise TypeError('Invalid ros_opts value, expected AcadosOcpRos.\n')
         self.__ros_opts = ros_opts
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self):
-        """Path to where code will be exported."""
-        return self.code_gen_options.code_export_directory
-
-    @code_export_directory.setter
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self, code_export_directory):
-        self.code_gen_options.code_export_directory = code_export_directory
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self):
-        """Path to acados library directory."""
-        return self.code_gen_options.acados_lib_path
-
-    @acados_lib_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self, acados_lib_path):
-        self.code_gen_options.acados_lib_path = acados_lib_path
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.cython_include_dirs instead.")
-    def cython_include_dirs(self):
-        """Cython include directories."""
-        return self.code_gen_options.cython_include_dirs
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosSim.code_gen_options.shared_lib_ext instead.")
-    def shared_lib_ext(self):
-        """Shared library extension."""
-        return self.code_gen_options.shared_lib_ext
 
     def make_consistent(self):
         self.model.make_consistent(self.dims)
@@ -513,22 +411,6 @@ class AcadosSim:
             assert not is_empty(self.model.f_expl_expr), "For the ERK integrator, AcadosModel.f_expl_expr should be provided."
         if self.solver_options.integrator_type in {'IRK', 'GNSF'}:
             assert not is_empty(self.model.f_impl_expr), f"For the {self.solver_options.integrator_type} integrator, AcadosModel.f_impl_expr should be provided."
-
-        # TODO the following can be removed once the deprecated options are removed
-        deprecated_fields = ['ext_fun_compile_flags', 'ext_fun_expand_dyn', 'sens_forw_p']
-        code_gen_options_defaults = AcadosCodeGenOptions()
-
-        for field in deprecated_fields:
-
-            old_val = getattr(self.solver_options, field)
-            new_val = getattr(self.code_gen_options, field)
-            default = getattr(code_gen_options_defaults, field)
-
-            if old_val != default:
-                if new_val == default:
-                    setattr(self.code_gen_options, field, old_val)
-                else:
-                    warnings.warn(f"Option {field} is provided both in solver_options and code_gen_options. Setting {field} in solver_options is deprecated. The value in code_gen_options will be used.")
 
         self.code_gen_options.generate_hess = self.solver_options.sens_hess
 

@@ -54,7 +54,7 @@ def setup_ocp_solver(x0, Fmax, N_horizon, Tf):
     ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.qp_tol = 1e-8
 
-    ocp.code_export_directory = 'c_generated_code_ocp'
+    ocp.code_gen_options.code_export_directory = 'c_generated_code_ocp'
     ocp_solver = AcadosOcpSolver(ocp)
 
     return ocp, ocp_solver
@@ -64,7 +64,7 @@ def setup_integrator(ocp: AcadosOcp):
     sim = AcadosSim.from_ocp(ocp)
 
     sim.solver_options.num_steps = 2 # make integrator more precise than the integrator used within the OCP
-    sim.code_export_directory = 'c_generated_code_sim'
+    sim.code_gen_options.code_export_directory = 'c_generated_code_sim'
     integrator = AcadosSimSolver(sim)
     return integrator
 

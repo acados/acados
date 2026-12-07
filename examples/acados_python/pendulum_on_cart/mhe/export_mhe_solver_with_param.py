@@ -65,7 +65,7 @@ def export_mhe_solver_with_param(model, N, h, Q, Q0, R, use_cython=False):
 
     ocp_mhe.solver_options.nlp_solver_type = 'SQP'
     ocp_mhe.solver_options.nlp_solver_max_iter = 200
-    ocp_mhe.code_export_directory = 'mhe_generated_code'
+    ocp_mhe.code_gen_options.code_export_directory = 'mhe_generated_code'
 
     if use_cython:
         acados_solver_mhe = AcadosOcpSolver.create_cython_solver(ocp_mhe)

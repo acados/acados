@@ -227,7 +227,7 @@ def convergence_over_time_plot(algorithm='RTI', as_rti_iter=1, self_contained=Tr
     model = integrator.acados_sim.model
 
 
-    ocp = ocp_solver.acados_ocp
+    ocp = ocp_solver.ocp
     dt_plant = ocp_solver.ocp.solver_options.time_steps[0]
 
     n_fine = 25

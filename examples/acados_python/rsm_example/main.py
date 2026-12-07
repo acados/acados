@@ -272,14 +272,14 @@ def setup_acados_integrator(ocp=None):
 
 def main():
     acados_solver = create_ocp_solver()
-    ocp = acados_solver.acados_ocp
+    ocp = acados_solver.ocp
     nx = ocp.dims.nx
     nu = ocp.dims.nu
     N = ocp.solver_options.N_horizon
     Nsim = 100
 
     if USE_PLANT:
-        plant = setup_acados_integrator(acados_solver.acados_ocp)
+        plant = setup_acados_integrator(acados_solver.ocp)
 
     simX = np.zeros((Nsim, nx))
     simU = np.zeros((Nsim, nu))

@@ -76,7 +76,7 @@ def create_hs099_ocp(x_opt, f_opt, x, f, g, lbg, ubg, lbx, ubx, x0):
 
     # create ocp object to formulate the OCP
     ocp = AcadosOcp()
-    ocp.code_export_directory = 'c_generated_code_hs099'
+    ocp.code_gen_options.code_export_directory = 'c_generated_code_hs099'
 
     # set model
     model = ocp.model
