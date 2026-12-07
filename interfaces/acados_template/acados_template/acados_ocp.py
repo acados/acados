@@ -2823,8 +2823,12 @@ class AcadosOcp:
             x_{k+1}              = f(x_k, u_k)
 
         The history entries come first, and the original state is the last nx entries of the new state.
-        Existing cost and constraint expressions remain valid, but index-based costs and constraints must account
-        for the history entries preceding the original state.
+
+        Limitations
+        -----------
+        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data are not
+        remapped, however: update linear constraints (C, D, lg, ug and terminal variants), state-bound indices
+        (idxbx_0, idxbx, idxbx_e), and LINEAR_LS costs (especially their Vx matrices) to match the augmented state.
         Only models with discrete dynamics (disc_dyn_expr) are supported.
 
         :param N_x_history: number of past states to remember
@@ -2836,6 +2840,7 @@ class AcadosOcp:
                  - x_blocks: list of length N_x_history. x_blocks[i] is the slice of the augmented state holding x_{k-1-i}[idxx], i.e. x_blocks[0] is the previous state and x_blocks[-1] is the oldest remembered one. Each entry has len(idxx) rows.
                  - u_blocks: list of length N_u_history. u_blocks[i] is the slice of the augmented state holding u_{k-1-i}[idxu], i.e. u_blocks[0] is the previous control and u_blocks[-1] is the oldest remembered one. Each entry has len(idxu) rows.
         """
+        # Sanity checks
         if N_x_history < 0 or N_u_history < 0:
             raise ValueError("N_x_history and N_u_history must be non-negative.")
         if N_x_history == 0 and N_u_history == 0:
@@ -2846,6 +2851,42 @@ class AcadosOcp:
         if getattr(self.model, "dyn_ext_fun_type", "casadi") != "casadi":
             raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
 
+        linear_constraint_fields = ("C", "D", "lg", "ug", "C_e", "lg_e", "ug_e")
+        if any(not is_empty(getattr(self.constraints, field)) for field in linear_constraint_fields):
+            warnings.warn(
+                "reformulate_with_history does not remap linear constraint data (C, D, lg, ug, C_e, lg_e, ug_e). "
+                "Update these constraints to match the augmented state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        state_bound_index_fields = ("idxbx_0", "idxbx", "idxbx_e")
+        if any(not is_empty(getattr(self.constraints, field)) for field in state_bound_index_fields):
+            warnings.warn(
+                "reformulate_with_history does not shift state-bound indices (idxbx_0, idxbx, idxbx_e). "
+                "Update them to account for the history entries preceding the original state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        cost_stages = (
+            ("initial", self.cost.cost_type_0, self.cost.W_0),
+            ("path", self.cost.cost_type, self.cost.W),
+            ("terminal", self.cost.cost_type_e, self.cost.W_e),
+        )
+        lls_stages = [
+            stage for stage, cost_type, weight in cost_stages
+            if cost_type == "LINEAR_LS" and not is_empty(weight)
+        ]
+        if lls_stages:
+            warnings.warn(
+                "reformulate_with_history does not update LINEAR_LS costs at the "
+                f"{', '.join(lls_stages)} stage(s). Update their state-dependent cost data to match the augmented state.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        # Actual reformulation
         x_old = self.model.x
         nx = x_old.shape[0]
         nu = self.model.u.shape[0]
