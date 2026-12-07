@@ -2889,10 +2889,14 @@ class AcadosOcp:
             u_hist_next = [self.model.u[idxu.tolist()]] + u_blocks[:-1]
 
         self.model.x = x_aug
-        self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
-
         if self.solver_options.integrator_type in ["GNSF", "IRK"]:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
+
+            if casadi_length(self.model.disc_dyn_expr) > 0:
+                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                self.model.disc_dyn_expr = []
+
+        self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
 
         # labels
         x_labels = getattr(self.model, "x_labels", None)
@@ -2908,12 +2912,6 @@ class AcadosOcp:
             else:
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
             self.model.x_labels = new_labels
-
-        # # remove other dynamics fields and warn if not empty
-        # for f in ["f_expl_expr", "f_impl_expr", "f_expl_expr_with_cost", "xdot"]:
-        #     if casadi_length(getattr(self.model, f)) > 0:
-        #         setattr(self.model, f, [])
-        #         warnings.warn("Removing nonempty field {f} from model as augmented system with history requires discrete dynamics.")
 
         return (x_blocks, u_blocks)
 
