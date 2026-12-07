@@ -1,0 +1,235 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
+import casadi as ca
+import numpy as np
+
+from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver
+
+
+def f_cont(x_cont, u):
+    return ca.vertcat(x_cont[1], u - 1.*x_cont[1]**2)
+
+def test_double_integrator_control_history(integrator_type, hess_approx):
+    nx = 4
+    nu = 1
+    N_horizon = 10
+    tf = 1.0
+    max_deviation = 0.1
+    dt = tf / N_horizon
+
+    model = AcadosModel()
+    model.name = f"double_integrator_control_history_{integrator_type.lower()}"
+    model.x = ca.SX.sym("x", nx)
+    model.u = ca.SX.sym("u", nu)
+
+    last_u = model.x[0]
+
+    if integrator_type == "DISCRETE":
+        x_cont = model.x[2:]
+
+        num_steps = 2
+        dt_step = dt / num_steps
+        x_cont_next = x_cont
+        for _ in range(num_steps):
+            k1 = f_cont(x_cont_next, model.u[0])
+            k2 = f_cont(x_cont_next + 0.5 * dt_step * k1, model.u[0])
+            k3 = f_cont(x_cont_next + 0.5 * dt_step * k2, model.u[0])
+            k4 = f_cont(x_cont_next + dt_step * k3, model.u[0])
+            x_cont_next += dt_step / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+        model.disc_dyn_expr = ca.vertcat(model.u[0],
+                                         last_u,
+                                         x_cont_next)
+    else:
+        nx_cont = 2
+        model.xdot = ca.SX.sym("xdot", nx_cont)
+        model.f_impl_expr = f_cont(model.x[2:], model.u) - model.xdot
+        model.disc_dyn_expr = ca.vertcat(model.u[0], last_u)
+
+    ocp = AcadosOcp()
+    ocp.model = model
+    ocp.solver_options.N_horizon = N_horizon
+    ocp.solver_options.tf = tf
+    ocp.solver_options.integrator_type = integrator_type
+    ocp.solver_options.sim_method_num_stages = 4
+    ocp.solver_options.sim_method_num_steps = 2
+    ocp.solver_options.nlp_solver_type = "SQP"
+    ocp.solver_options.hessian_approx = hess_approx
+    ocp.solver_options.collocation_type = 'EXPLICIT_RUNGE_KUTTA'
+
+    ny = nx + nu
+    ocp.cost.cost_type = "LINEAR_LS"
+    ocp.cost.Vx = np.vstack((np.eye(nx), np.zeros((nu, nx))))
+    ocp.cost.Vu = np.vstack((np.zeros((nx, nu)), np.eye(nu)))
+    ocp.cost.W = np.diag([0.0, 0.0, 1.0, 0.1, 0.01])
+    ocp.cost.yref = np.zeros(ny)
+    ocp.cost.cost_type_e = "LINEAR_LS"
+    ocp.cost.Vx_e = np.eye(nx)
+    ocp.cost.W_e = np.diag([0.0, 0.0, 100.0, 1.0])
+    ocp.cost.yref_e = np.array([0.0, 0.0, 10.0, 0.0])
+
+    ocp.constraints.x0 = np.ones(nx)
+    ocp.constraints.C = np.array([
+        [-1.0, 0.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0, 0.0],
+    ])
+    ocp.constraints.D = np.ones((2, nu))
+    ocp.constraints.lg = -max_deviation * np.ones(2)
+    ocp.constraints.ug = max_deviation * np.ones(2)
+
+    solver = AcadosOcpSolver(ocp, verbose=False)
+
+    # initializat at nonzero values to test exact Hessian
+    solver.set_flat("u", 0.01*np.ones((nu*N_horizon)))
+    solver.set_flat("x", 0.01*np.ones((nx*(N_horizon+1))))
+    solver.set_flat("pi", 0.01*np.ones((nx*N_horizon)))
+
+    solver.options_set("nlp_solver_max_iter", 1)
+    status = solver.solve()
+    first_qp = solver.get_last_qp()
+
+    solver.options_set("nlp_solver_max_iter", 10)
+    status = solver.solve()
+    assert status == 0, f"{integrator_type} returned status {status}"
+
+    iterate = solver.get_iterate()
+    states = np.asarray(iterate.x)
+    controls = np.asarray(iterate.u).reshape(-1)
+
+    deviations = controls[:, None] - states[:-1, :2]
+    assert np.max(np.abs(deviations)) <= max_deviation + 1e-7
+    assert np.any(np.isclose(np.abs(deviations), max_deviation, atol=1e-5))
+
+    return iterate, first_qp
+
+
+def test_double_integrator_control_history_multiphase(hess_approx):
+    nx = 4
+    nu = 1
+    N_list = [5, 5]
+    N_horizon = sum(N_list)
+    tf = 1.0
+    max_deviation = 0.1
+    dt = tf / N_horizon
+
+    mocp = AcadosMultiphaseOcp(N_list=N_list)
+
+    for phase_idx, integrator_type in enumerate(["DISCRETE", "IRK_WITH_DISCRETE"]):
+        model = AcadosModel()
+        model.name = f"double_integrator_control_history_phase_{phase_idx}"
+        model.x = ca.SX.sym(f"x_{phase_idx}", nx)
+        model.u = ca.SX.sym(f"u_{phase_idx}", nu)
+
+        if integrator_type == "DISCRETE":
+            x_cont = model.x[2:]
+            num_steps = 2
+            dt_step = dt / num_steps
+            x_cont_next = x_cont
+            for _ in range(num_steps):
+                k1 = f_cont(x_cont_next, model.u[0])
+                k2 = f_cont(x_cont_next + 0.5 * dt_step * k1, model.u[0])
+                k3 = f_cont(x_cont_next + 0.5 * dt_step * k2, model.u[0])
+                k4 = f_cont(x_cont_next + dt_step * k3, model.u[0])
+                x_cont_next += dt_step / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+            model.disc_dyn_expr = ca.vertcat(model.u[0], model.x[0], x_cont_next)
+        else:
+            model.xdot = ca.SX.sym(f"xdot_{phase_idx}", 2)
+            model.f_impl_expr = f_cont(model.x[2:], model.u) - model.xdot
+            model.disc_dyn_expr = ca.vertcat(model.u[0], model.x[0])
+
+        ocp = AcadosOcp()
+        ocp.model = model
+        ocp.solver_options.N_horizon = N_list[phase_idx]
+
+        ny = nx + nu
+        ocp.cost.cost_type = "LINEAR_LS"
+        ocp.cost.Vx = np.vstack((np.eye(nx), np.zeros((nu, nx))))
+        ocp.cost.Vu = np.vstack((np.zeros((nx, nu)), np.eye(nu)))
+        ocp.cost.W = np.diag([0.0, 0.0, 1.0, 0.1, 0.01])
+        ocp.cost.yref = np.zeros(ny)
+        ocp.cost.cost_type_e = "LINEAR_LS"
+        ocp.cost.Vx_e = np.eye(nx)
+        ocp.cost.W_e = np.diag([0.0, 0.0, 100.0, 1.0])
+        ocp.cost.yref_e = np.array([0.0, 0.0, 10.0, 0.0])
+
+        if phase_idx == 0:
+            ocp.constraints.x0 = np.ones(nx)
+        ocp.constraints.C = np.array([
+            [-1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+        ])
+        ocp.constraints.D = np.ones((2, nu))
+        ocp.constraints.lg = -max_deviation * np.ones(2)
+        ocp.constraints.ug = max_deviation * np.ones(2)
+
+        mocp.set_phase(ocp, phase_idx)
+
+    mocp.solver_options.tf = tf
+    mocp.solver_options.nlp_solver_type = "SQP"
+    mocp.solver_options.hessian_approx = hess_approx
+    mocp.solver_options.sim_method_num_stages = 4
+    mocp.solver_options.sim_method_num_steps = 2
+    mocp.solver_options.collocation_type = "EXPLICIT_RUNGE_KUTTA"
+    mocp.mocp_opts.integrator_type = ["DISCRETE", "IRK_WITH_DISCRETE"]
+
+    solver = AcadosOcpSolver(mocp, verbose=False)
+    solver.set_flat("u", 0.01 * np.ones(nu * N_horizon))
+    solver.set_flat("x", 0.01 * np.ones(nx * (N_horizon + 1)))
+    solver.set_flat("pi", 0.01 * np.ones(nx * N_horizon))
+
+    solver.options_set("nlp_solver_max_iter", 1)
+    solver.solve()
+    first_qp = solver.get_last_qp()
+
+    solver.options_set("nlp_solver_max_iter", 10)
+    status = solver.solve()
+    assert status == 0, f"multiphase returned status {status}"
+
+    iterate = solver.get_iterate()
+    states = np.asarray(iterate.x)
+    controls = np.asarray(iterate.u).reshape(-1)
+    deviations = controls[:, None] - states[:-1, :2]
+    assert np.max(np.abs(deviations)) <= max_deviation + 1e-7
+    assert np.any(np.isclose(np.abs(deviations), max_deviation, atol=1e-5))
+
+    return iterate, first_qp
+
+
+if __name__ == "__main__":
+
+    for hess_approx in ["GAUSS_NEWTON", "EXACT"]:
+        iterate_ref, qp_ref = test_double_integrator_control_history(integrator_type = "DISCRETE", hess_approx=hess_approx)
+        iterate_1, qp_1 = test_double_integrator_control_history(integrator_type = "IRK_WITH_DISCRETE", hess_approx=hess_approx)
+        iterate_mocp, qp_mocp = test_double_integrator_control_history_multiphase(hess_approx)
+
+        assert iterate_ref.allclose(iterate_1), f"IRK_WITH_DISCRETE with {hess_approx} Hessian does not match reference solution."
+        assert iterate_ref.allclose(iterate_mocp), f"multiphase with {hess_approx} Hessian does not match reference solution."
+
+        if hess_approx != "EXACT":
+            iterate_2, qp_2 = test_double_integrator_control_history(integrator_type = "GNSF_WITH_DISCRETE", hess_approx=hess_approx)
+            assert iterate_ref.allclose(iterate_2), f"GNSF_WITH_DISCRETE with {hess_approx} Hessian does not match reference solution."
+
+        for k in qp_ref.keys():
+            v_ref = qp_ref[k]
+            v_1 = qp_1[k]
+            if not np.allclose(v_ref, v_1):
+                print(f"{k}: \n{v_ref}\n{v_1}")
+
+                assert np.allclose(v_ref, v_1)
+
+            v_mocp = qp_mocp[k]
+            if not np.allclose(v_ref, v_mocp):
+                print(f"{k}: \n{v_ref}\n{v_mocp}")
+
+                assert np.allclose(v_ref, v_mocp)
+
+            if hess_approx != "EXACT":
+                v_2 = qp_2[k]
+                if not np.allclose(v_ref, v_2):
+                    print(f"{k}: \n{v_ref}\n{v_2}")
+
+                assert np.allclose(v_ref, v_2)

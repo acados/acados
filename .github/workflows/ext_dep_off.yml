@@ -21,7 +21,18 @@ env:
   ACADOS_WITH_OPENMP: ON
 
 jobs:
+  check_open_pr:
+    uses: ./.github/workflows/check_open_pr.yml
+    permissions: {}
+    with:
+      event_name: ${{ github.event_name }}
+      branch_name: ${{ github.ref_name }}
+      repository_owner: ${{ github.repository_owner }}
+      repository: ${{ github.repository }}
+
   ext_dep_off_test:
+    needs: check_open_pr
+    if: ${{ needs.check_open_pr.outputs.has_open_pr != 'true' }}
     runs-on: ubuntu-22.04
 
     steps:

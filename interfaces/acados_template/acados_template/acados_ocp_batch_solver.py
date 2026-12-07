@@ -258,7 +258,7 @@ class AcadosOcpBatchSolver():
                              "First initialize enough problem instances by using the setter methods.")
 
         if sanity_checks:
-            N_horizon = self.__ocp_solvers[0].acados_ocp.solver_options.N_horizon
+            N_horizon = self.__ocp_solvers[0].ocp.solver_options.N_horizon
 
             for n in range(n_batch):
                 self.__ocp_solvers[n]._ensure_solution_sensitivities_available()
@@ -647,7 +647,7 @@ class AcadosOcpBatchSolver():
 
         if n_missing > 0:
             template_solver = self.ocp_solvers[0]
-            self.__ocp_solvers.extend([AcadosOcpSolver(template_solver.acados_ocp,
+            self.__ocp_solvers.extend([AcadosOcpSolver(template_solver.ocp,
                                                     build=False,
                                                     generate=False,
                                                     verbose=self.verbose if n==0 else False,

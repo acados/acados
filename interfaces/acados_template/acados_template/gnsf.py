@@ -421,8 +421,6 @@ class GnsfModel():
 
         nx1 = self.dims.nx1
         nz1 = self.dims.nz1
-        nuhat = self.dims.nuhat
-        ny = self.dims.ny
         nout = self.dims.nout
 
         nx2 = nx - nx1
@@ -455,16 +453,16 @@ class GnsfModel():
 
         pass
 
+    # TODO implement this
+    # @classmethod
+    # def detect(cls, model: AcadosModel, dims: Union[AcadosOcpDims, AcadosSimDims]):
+    #     """
+    #     Detect GnsfModel from AcadosModel.
+    #     """
 
-    @classmethod
-    def detect(cls, model: AcadosModel, dims: Union[AcadosOcpDims, AcadosSimDims]):
-        """
-        Detect GnsfModel from AcadosModel.
-        """
+    #     gnsf_model = cls()
 
-        gnsf_model = cls()
-
-        return gnsf_model
+    #     return gnsf_model
 
 
     def to_dict(self):
@@ -555,215 +553,866 @@ class GnsfModel():
         return model
 
 
+# =========================================================================== #
+# small helpers
+# =========================================================================== #
+def _banner(title: str, char: str = "*") -> None:
+    line = char * (len(title) + 10)
+    print()
+    print(line)
+    print(f"{char * 3}  {title}  {char * 3}")
+    print(line)
+    print()
 
-def check_reformulation(model, gnsf, print_info):
 
-    ## Description:
-    # this function takes the implicit ODE/ index-1 DAE and a gnsf structure
-    # to evaluate both models at num_eval random points x0, x0dot, z0, u0
-    # if for all points the relative error is <= TOL, the function will return::
-    # 1, otherwise it will give an error.
+def _select(vec, idx):
+    """vec[idx] as a CasADi column; empty SX if idx is empty."""
+    idx = list(idx)
+    return vec[idx] if idx else ca.SX(0, 1)
 
-    TOL = 1e-14
-    num_eval = 10
 
-    # get dimensions
-    nx = gnsf["nx"]
-    nu = gnsf["nu"]
-    nz = gnsf["nz"]
-    nx1 = gnsf["nx1"]
-    nx2 = gnsf["nx2"]
-    nz1 = gnsf["nz1"]
-    n_out = gnsf["n_out"]
+def _head(vec, n: int):
+    """First n entries of a CasADi vector (works for n == 0)."""
+    return _select(vec, range(n))
 
-    # get model matrices
-    A = gnsf["A"]
-    B = gnsf["B"]
-    C = gnsf["C"]
-    E = gnsf["E"]
-    c = gnsf["c"]
 
-    L_x = gnsf["L_x"]
-    L_xdot = gnsf["L_xdot"]
-    L_z = gnsf["L_z"]
-    L_u = gnsf["L_u"]
+def _linear_map(expr, vec) -> np.ndarray:
+    """Constant jacobian of a (linear) expression w.r.t. vec, as numpy array."""
+    return ca.evalf(ca.jacobian(expr, vec)).full()
 
-    A_LO = gnsf["A_LO"]
-    E_LO = gnsf["E_LO"]
-    B_LO = gnsf["B_LO"]
-    c_LO = gnsf["c_LO"]
 
-    I_x1 = range(nx1)
-    I_x2 = range(nx1, nx)
+def _is_identity_perm(perm, n: int) -> bool:
+    return list(perm) == list(range(n))
 
-    I_z1 = range(nz1)
-    I_z2 = range(nz1, nz)
 
-    idx_perm_f = gnsf["idx_perm_f"]
+def _has_full_rank_block(E, ind) -> bool:
+    ind = list(ind)
+    return len(ind) == 0 or np.linalg.matrix_rank(E[np.ix_(ind, ind)]) == len(ind)
 
-    # get casadi variables
-    x = gnsf["x"]
-    xdot = gnsf["xdot"]
-    z = gnsf["z"]
-    u = gnsf["u"]
-    y = gnsf["y"]
-    uhat = gnsf["uhat"]
-    p = gnsf["p"]
 
-    # create functions
+# =========================================================================== #
+# verification: GNSF form vs. original implicit model
+# =========================================================================== #
+def _build_functions(model, gnsf, has_los: bool):
+    """
+    CasADi functions of the original implicit model, of phi and of f_LO.
+    phi_fun / f_lo_fun are None if phi / the LOS is empty.
+    """
+    x, xdot, z, u, p = (gnsf[key] for key in ("x", "xdot", "z", "u", "p"))
+    nx1, nz1 = gnsf["nx1"], gnsf["nz1"]
+
     impl_dae_fun = ca.Function("impl_dae_fun", [x, xdot, u, z, p], [model.f_impl_expr])
-    phi_fun = ca.Function("phi_fun", [y, uhat, p], [gnsf["phi_expr"]])
-    f_lo_fun = ca.Function(
-        "f_lo_fun", [x[range(nx1)], xdot[range(nx1)], z, u, p], [gnsf["f_lo_expr"]]
+
+    phi_fun = None
+    if gnsf["n_out"] > 0:
+        phi_fun = ca.Function("phi_fun", [gnsf["y"], gnsf["uhat"], p], [gnsf["phi_expr"]])
+
+    f_lo_fun = None
+    if has_los:
+        f_lo_fun = ca.Function(
+            "f_lo_fun",
+            [_head(x, nx1), _head(xdot, nx1), _head(z, nz1), u, p],
+            [gnsf["f_lo_expr"]],
+        )
+
+    return impl_dae_fun, phi_fun, f_lo_fun
+
+
+def _eval_gnsf_residual(gnsf, phi_fun, f_lo_fun, x0, x0dot, z0, u0, p0):
+    """
+    Evaluate the GNSF form at a point (all arguments are numpy column vectors):
+        NSF: A x1 + B u + C phi(y, uhat, p) + c - E [x1dot; z1]
+        LOS: A_LO x2 + B_LO u + c_LO + f_LO(x1, x1dot, z1, u, p) - E_LO [x2dot; z2]
+    Returns the stacked residual [NSF; LOS] as numpy column vector.
+    """
+    nx1, nz1 = gnsf["nx1"], gnsf["nz1"]
+    x1, x1dot, z1 = x0[:nx1], x0dot[:nx1], z0[:nz1]
+    x2, x2dot, z2 = x0[nx1:], x0dot[nx1:], z0[nz1:]
+
+    # nonlinear static feedback part
+    if phi_fun is not None:
+        no_input = np.zeros((0, 1))
+        if gnsf["ny"] > 0:
+            y0 = gnsf["L_x"] @ x1 + gnsf["L_xdot"] @ x1dot + gnsf["L_z"] @ z1
+        else:
+            y0 = no_input
+        uhat0 = gnsf["L_u"] @ u0 if gnsf["nuhat"] > 0 else no_input
+        C_phi = gnsf["C"] @ phi_fun(y0, uhat0, p0).full()
+    else:
+        C_phi = np.zeros((nx1 + nz1, 1))
+
+    residual = (
+        gnsf["A"] @ x1
+        + gnsf["B"] @ u0
+        + C_phi
+        + gnsf["c"]
+        - gnsf["E"] @ np.vstack([x1dot, z1])
     )
 
-    for i_check in range(num_eval):
-        # generate random values
-        x0 = np.random.rand(nx, 1)
-        x0dot = np.random.rand(nx, 1)
-        z0 = np.random.rand(nz, 1)
-        u0 = np.random.rand(nu, 1)
+    # linear output system
+    if f_lo_fun is not None:
+        f_lo_val = f_lo_fun(x1, x1dot, z1, u0, p0).full()
+        residual_lo = (
+            gnsf["A_LO"] @ x2
+            + gnsf["B_LO"] @ u0
+            + gnsf["c_LO"]
+            + f_lo_val
+            - gnsf["E_LO"] @ np.vstack([x2dot, z2])
+        )
+        residual = np.vstack([residual, residual_lo])
 
-        if gnsf["ny"] > 0:
-            y0 = L_x @ x0[I_x1] + L_xdot @ x0dot[I_x1] + L_z @ z0[I_z1]
-        else:
-            y0 = []
-        if gnsf["nuhat"] > 0:
-            uhat0 = L_u @ u0
-        else:
-            uhat0 = []
+    return residual
 
-        # eval functions
-        p0 = np.random.rand(gnsf["np"], 1)
-        f_impl_val = impl_dae_fun(x0, x0dot, u0, z0, p0).full()
-        phi_val = phi_fun(y0, uhat0, p0)
-        f_lo_val = f_lo_fun(x0[I_x1], x0dot[I_x1], z0[I_z1], u0, p0)
 
-        f_impl_val = f_impl_val[idx_perm_f]
-        # eval gnsf
-        if n_out > 0:
-            C_phi = C @ phi_val
-        else:
-            C_phi = np.zeros((nx1 + nz1, 1))
-        try:
-            gnsf_val1 = (
-                A @ x0[I_x1] + B @ u0 + C_phi + c - E @ ca.vertcat(x0dot[I_x1], z0[I_z1])
+def check_reformulation(model, gnsf, print_info, tol=1e-14, num_eval=10, seed=None):
+    """
+    Check that the GNSF reformulation `gnsf` is equivalent to the implicit
+    ODE / index-1 DAE `model`.
+
+    Both are evaluated at `num_eval` random points (x, xdot, z, u, p), and the
+    GNSF residual is compared to the permuted implicit residual
+    f_impl(x, xdot, u, z, p)[idx_perm_f]. If the relative error is <= `tol` at
+    all points, True is returned, otherwise a RuntimeError is raised.
+
+    `seed` makes the random evaluation points reproducible; a local random
+    generator is used, so numpy's global random state is left untouched.
+    """
+    nx, nu, nz, n_params = gnsf["nx"], gnsf["nu"], gnsf["nz"], gnsf["np"]
+    has_los = gnsf["nx2"] + gnsf["nz2"] > 0
+
+    impl_dae_fun, phi_fun, f_lo_fun = _build_functions(model, gnsf, has_los)
+    idx_perm_f = np.asarray(gnsf["idx_perm_f"], dtype=int)
+    rng = np.random.default_rng(seed)
+
+    for i_eval in range(num_eval):
+        x0 = rng.random((nx, 1))
+        x0dot = rng.random((nx, 1))
+        z0 = rng.random((nz, 1))
+        u0 = rng.random((nu, 1))
+        p0 = rng.random((n_params, 1))
+
+        f_impl_val = impl_dae_fun(x0, x0dot, u0, z0, p0).full()[idx_perm_f]
+        gnsf_val = _eval_gnsf_residual(gnsf, phi_fun, f_lo_fun, x0, x0dot, z0, u0, p0)
+
+        if gnsf_val.shape != f_impl_val.shape:
+            raise ValueError(
+                "GNSF residual and implicit residual have different shapes: "
+                f"{gnsf_val.shape} vs {f_impl_val.shape}"
             )
-            # gnsf_1 = (A @ x[I_x1] + B @ u + C_phi + c - E @ ca.vertcat(xdot[I_x1], z[I_z1]))
-        except:
-            breakpoint()
 
-        if nx2 > 0:  # eval LOS:
-            gnsf_val2 = (
-                A_LO @ x0[I_x2]
-                + B_LO @ u0
-                + c_LO
-                + f_lo_val
-                - E_LO @ ca.vertcat(x0dot[I_x2], z0[I_z2])
+        abs_error = gnsf_val - f_impl_val
+        norm_ref = np.linalg.norm(f_impl_val)
+        rel_error = np.linalg.norm(abs_error) / norm_ref if norm_ref > 0 else np.linalg.norm(abs_error)
+
+        if rel_error > tol:
+            raise RuntimeError(
+                f"GNSF transcription failed at evaluation point {i_eval}: "
+                f"rel_error = {rel_error:.3e} > tol = {tol:.1e}\n"
+                f"abs_error = {abs_error.ravel()}"
             )
-            gnsf_val = ca.vertcat(gnsf_val1, gnsf_val2).full()
-        else:
-            gnsf_val = gnsf_val1.full()
-        # compute error and check
-        rel_error = np.linalg.norm(f_impl_val - gnsf_val) / np.linalg.norm(f_impl_val)
-
-        if rel_error > TOL:
-            print("transcription failed rel_error > TOL")
-            abs_error = gnsf_val - f_impl_val
-            # T = table(f_impl_val, gnsf_val, abs_error)
-            # print(T)
-            print("abs_error:", abs_error)
-            #         error('transcription failed rel_error > TOL')
-            #         check = 0
-            breakpoint()
 
     if print_info:
-        print(" ")
-        print("model reformulation checked: relative error <= TOL = ", str(TOL))
-        print(" ")
-        check = 1
-    ## helpful for debugging:
-    # # use in calling function and compare
-    # # compare f_impl(i) with gnsf_val1(i)
-    #
+        print()
+        print(f"model reformulation checked: relative error <= TOL = {tol}")
+        print()
 
-    #     nx  = gnsf['nx']
-    #     nu  = gnsf['nu']
-    #     nz  = gnsf['nz']
-    #     nx1 = gnsf['nx1']
-    #     nx2 = gnsf['nx2']
-    #
-    #         A  = gnsf['A']
-    #     B  = gnsf['B']
-    #     C  = gnsf['C']
-    #     E  = gnsf['E']
-    #     c  = gnsf['c']
-    #
-    #     L_x    = gnsf['L_x']
-    #     L_z    = gnsf['L_z']
-    #     L_xdot = gnsf['L_xdot']
-    #     L_u    = gnsf['L_u']
-    #
-    #     A_LO = gnsf['A_LO']
-    #
-    #     x0 = rand(nx, 1)
-    #     x0dot = rand(nx, 1)
-    #     z0 = rand(nz, 1)
-    #     u0 = rand(nu, 1)
-    #     I_x1 = range(nx1)
-    #     I_x2 = nx1+range(nx)
-    #
-    #     y0 = L_x @ x0[I_x1] + L_xdot @ x0dot[I_x1] + L_z @ z0
-    #     uhat0 = L_u @ u0
-    #
-    #     gnsf_val1 = (A @ x[I_x1] + B @ u + #         C @ phi_current + c) - E @ [xdot[I_x1] z]
-    #     gnsf_val1 = gnsf_val1.ca.simplify()
-    #
-    # #     gnsf_val2 = A_LO @ x[I_x2] + gnsf['f_lo_fun'](x[I_x1], xdot[I_x1], z, u) - xdot[I_x2]
-    #     gnsf_val2 =  A_LO @ x[I_x2] + gnsf['f_lo_fun'](x[I_x1], xdot[I_x1], z, u) - xdot[I_x2]
-    #
-    #
-    #     gnsf_val = [gnsf_val1 gnsf_val2]
-    #     gnsf_val = gnsf_val.ca.simplify()
-    #     dyn_expr_f = dyn_expr_f.ca.simplify()
-
-    return check
+    return True
 
 
+# =========================================================================== #
+# step 1: trivial transcription
+# =========================================================================== #
+def determine_trivial_gnsf_transcription(
+    model: AcadosModel, dims: Union[AcadosSimDims, AcadosOcpDims], print_info
+):
+    """
+    Set up an equivalent GNSF model with empty linear output system and trivial
+    model matrices (A, B, E, c = 0, C = I). No structure is exploited.
+    """
+    _banner(f"Restructuring {model.name} model")
+
+    if not isinstance(model.x, ca.SX):
+        raise TypeError("GNSF detection only works for SX CasADi type!")
+
+    nx, nu, nz = dims.nx, dims.nu, dims.nz
+
+    # avoid SX of size 0x1
+    if nu == 0 or casadi_length(model.u) == 0:
+        u, nu = ca.SX.sym("u", 0, 0), 0
+    else:
+        u = model.u
+    z = ca.SX.sym("z", 0, 0) if nz == 0 else model.z
+
+    gnsf = {
+        "nx": nx, "nu": nu, "nz": nz, "np": dims.np,
+        "nx1": nx, "nx2": 0, "nz1": nz, "nz2": 0,
+        "nuhat": nu, "ny": 2 * nx + nz,
+        "phi_expr": model.f_impl_expr,
+        "A": np.zeros((nx + nz, nx)),
+        "B": np.zeros((nx + nz, nu)),
+        "E": np.zeros((nx + nz, nx + nz)),
+        "c": np.zeros((nx + nz, 1)),
+        "C": np.eye(nx + nz),
+        "name": model.name,
+        "x": model.x, "xdot": model.xdot, "z": z, "u": u, "p": model.p,
+    }
+
+    gnsf = determine_input_nonlinearity_function(gnsf)
+
+    gnsf["A_LO"] = []
+    gnsf["E_LO"] = []
+    gnsf["B_LO"] = []
+    gnsf["c_LO"] = []
+    gnsf["f_lo_expr"] = []
+
+    gnsf["idx_perm_x"] = list(range(nx))
+    gnsf["idx_perm_z"] = list(range(nz))
+    gnsf["idx_perm_f"] = list(range(nx + nz))
+
+    gnsf["nontrivial_f_LO"] = 0
+
+    check_reformulation(model, gnsf, print_info)
+    if print_info:
+        print("Success: Set up equivalent GNSF model with trivial matrices")
+        print()
+        print("-----------------------------------------------------------")
+        print()
+        print(f"reduced input ny    of phi from  {2 * nx + nz}   to  {gnsf['ny']}")
+        print(f"reduced input nuhat of phi from  {nu}   to  {gnsf['nuhat']}")
+        print("-----------------------------------------------------------")
+    return gnsf
 
 
-def detect_gnsf_structure(model: AcadosModel, dims: Union[AcadosSimDims, AcadosOcpDims],
-                        print_info: bool = True,
-                        detect_LOS: bool = True,
-                        check_E_invertibility: bool = True,
-                    ):
+# =========================================================================== #
+# step 2: detect affine terms
+# =========================================================================== #
+def _constant_jacobian(expr, var, var_label: str, print_info: bool):
+    """
+    Jacobian of `expr` w.r.t. `var` as numpy array. Entries that are not
+    constant are set to zero (they stay in the nonlinearity).
+    """
+    n_expr, n_var = casadi_length(expr), casadi_length(var)
+    jac = ca.jacobian(expr, var)
+    J = np.zeros((n_expr, n_var))
+    for ii in range(n_expr):
+        for jj in range(n_var):
+            entry = jac[ii, jj]
+            if entry.is_constant():
+                J[ii, jj] = float(ca.evalf(entry))
+            elif print_info:
+                print(f"phi({ii}) is nonlinear in {var_label}({jj}) = {var[jj].name()}")
+                print(expr[ii])
+                print("-----------------------------------------------------")
+    return J
 
-    ## Description
-    # This function takes a CasADi implicit ODE or index-1 DAE model "model"
-    # consisting of a CasADi expression f_impl in the symbolic CasADi
-    # variables x, xdot, u, z, (and possibly parameters p), which are also part
-    # of the model, as well as a model name.
-    # It will create a struct "gnsf" containing all information needed to use
-    # it with the gnsf integrator in acados.
-    # Additionally it will create the struct "reordered_model" which contains
-    # the permuted state vector and permuted f_impl, in which additionally some
-    # functions, which were made part of the linear output system of the gnsf,
-    # have changed signs.
 
-    #   print_info: if extensive information on how the model is processed
-    #       is printed to the console.
-    #   check_E_invertibility: if the transcription method should check if the
-    #       assumption that the main blocks of the matrix gnsf.E are invertible
-    #       holds. If not, the method will try to reformulate the gnsf model
-    #       with a different model, such that the assumption holds.
+def _peel_affine_term(gnsf, model, var, var_label, key, negate, print_info):
+    """
+    Move the constant-jacobian part of phi w.r.t. `var` into gnsf[key]
+    (phi <- phi - J @ var; gnsf[key] = J, or -J if `negate`).
+    """
+    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
 
-    # acados_root_dir = getenv('ACADOS_INSTALL_DIR')
+    J = _constant_jacobian(gnsf["phi_expr"], var, var_label, print_info)
+    gnsf[key] = -J if negate else J
 
+    phi_next = ca.simplify(gnsf["phi_expr"] - J @ var)
+    n_nodes_next = ca.n_nodes(phi_next)
+
+    if print_info:
+        print("\n")
+        print(f"determined matrix {key}:")
+        print(gnsf[key])
+        print(f"reduced nonlinearity from  {n_nodes_current} to {n_nodes_next} nodes")
+
+    gnsf["phi_expr"] = phi_next
+    check_reformulation(model, gnsf, print_info)
+
+
+def _peel_constant_term(gnsf, model, print_info):
+    """Move the constant part of phi into gnsf["c"]."""
+    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
+
+    for ii in range(casadi_length(gnsf["phi_expr"])):
+        fii = gnsf["phi_expr"][ii]
+        if fii.is_constant():
+            gnsf["c"][ii] = float(ca.evalf(fii))
+        else:
+            gnsf["c"][ii] = 0
+            if print_info:
+                print(f"phi({ii}) is NOT constant")
+                print(fii)
+                print("-----------------------------------------------------")
+
+    gnsf["phi_expr"] = ca.simplify(gnsf["phi_expr"] - gnsf["c"])
+    n_nodes_next = ca.n_nodes(gnsf["phi_expr"])
+
+    if print_info:
+        print("\n")
+        print("determined vector c:")
+        print(gnsf["c"])
+        print(f"reduced nonlinearity from {n_nodes_current} to {n_nodes_next} nodes")
+
+    check_reformulation(model, gnsf, print_info)
+
+
+def detect_affine_terms_reduce_nonlinearity(gnsf, model: AcadosModel, print_info):
+    """
+    Take a gnsf dict with trivial model matrices and detect all affine-linear
+    terms. Afterwards all of them are modeled through A, B, E, c; phi only
+    contains the remaining nonlinearity, and the LOS is still empty.
+
+    `model` is only used to check equivalence of the models.
+    """
+    if print_info:
+        _banner("Detect affine-linear dependencies")
+
+    nx, nz = gnsf["nx"], gnsf["nz"]
+    ny_old, nuhat_old = gnsf["ny"], gnsf["nuhat"]
+
+    k = ca.vertcat(gnsf["xdot"], gnsf["z"])
+
+    _peel_affine_term(gnsf, model, gnsf["x"], "x", "A", negate=False, print_info=print_info)
+    _peel_affine_term(gnsf, model, gnsf["u"], "u", "B", negate=False, print_info=print_info)
+    _peel_affine_term(gnsf, model, k, "xdot_z", "E", negate=True, print_info=print_info)
+    _peel_constant_term(gnsf, model, print_info)
+
+    ## determine nonlinearity & corresponding matrix C (reduce dimension of phi)
+    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
+    ind_non_zero = [
+        ii
+        for ii in range(casadi_length(gnsf["phi_expr"]))
+        if not ca.simplify(gnsf["phi_expr"][ii]).is_zero()
+    ]
+    gnsf["phi_expr"] = gnsf["phi_expr"][ind_non_zero]
+
+    gnsf["C"] = np.zeros((nx + nz, len(ind_non_zero)))
+    gnsf["C"][ind_non_zero, np.arange(len(ind_non_zero))] = 1
+
+    gnsf = determine_input_nonlinearity_function(gnsf)
+    n_nodes_next = ca.n_nodes(gnsf["phi_expr"])
+
+    if print_info:
+        print()
+        print("determined matrix C:")
+        print(gnsf["C"])
+        print("---------------------------------------------")
+        print("--- Success: Affine linear terms detected ---")
+        print("---------------------------------------------")
+        print(f"reduced nonlinearity dimension n_out from {nx + nz} to {gnsf['n_out']}")
+        print(f"reduced nonlinearity from  {n_nodes_current} to {n_nodes_next} nodes")
+        print()
+        print("phi now reads as:")
+        print_casadi_expression(gnsf["phi_expr"])
+
+    check_reformulation(model, gnsf, print_info)
+
+    if print_info:
+        print("-----------------------------------------------------------------------------------")
+        print(f"reduced input ny    of phi from  {ny_old}   to  {gnsf['ny']}")
+        print(f"reduced input nuhat of phi from  {nuhat_old}   to  {gnsf['nuhat']}")
+        print("-----------------------------------------------------------------------------------")
+
+    return gnsf
+
+
+def determine_input_nonlinearity_function(gnsf):
+    """
+    Given phi_expr, which may depend on (x1, x1dot, z1, u), determine
+        y    = all components of (x1, x1dot, z1) entering phi_expr,
+        uhat = all components of u entering phi_expr,
+    and the selection matrices L_x, L_xdot, L_z, L_u with
+        y    = L_x * x + L_xdot * xdot + L_z * z
+        uhat = L_u * u.
+    Also updates ny, nuhat, n_out.
+    """
+    phi = gnsf["phi_expr"]
+    nx1, nz1, nu = gnsf["nx1"], gnsf["nz1"], gnsf["nu"]
+
+    def entering(syms, n):
+        return [syms[i] for i in range(n) if ca.which_depends(phi, syms[i])[0]]
+
+    y = ca.vertcat(
+        ca.SX.sym("y", 0, 0),
+        *entering(gnsf["x"], nx1),
+        *entering(gnsf["xdot"], nx1),
+        *entering(gnsf["z"], nz1),
+    )
+    uhat = ca.vertcat(ca.SX.sym("uhat", 0, 0), *entering(gnsf["u"], nu))
+
+    if is_empty(y):
+        for key in ("L_x", "L_xdot", "L_z"):
+            gnsf[key] = []
+    else:
+        gnsf["L_x"] = _linear_map(y, _head(gnsf["x"], nx1))
+        gnsf["L_xdot"] = _linear_map(y, _head(gnsf["xdot"], nx1))
+        gnsf["L_z"] = _linear_map(y, _head(gnsf["z"], nz1))
+
+    # L_u does not depend on y: phi may depend on u only (y empty, uhat not)
+    if is_empty(y) and is_empty(uhat):
+        gnsf["L_u"] = []
+    else:
+        gnsf["L_u"] = _linear_map(uhat, gnsf["u"])
+
+    gnsf["y"] = y
+    gnsf["uhat"] = uhat
+    gnsf["ny"] = casadi_length(y)
+    gnsf["nuhat"] = casadi_length(uhat)
+    gnsf["n_out"] = casadi_length(phi)
+
+    return gnsf
+
+
+# =========================================================================== #
+# shared helper for steps 3 and 4: add 1 * k to both sides of an equation
+# =========================================================================== #
+def _add_unit_term_to_E(gnsf, row: int, col: int, k_expr):
+    """
+    Add 1 * k_expr to the lhs of equation `row` (E[row, col] += 1) and
+    compensate on the rhs by adding it to the corresponding entry of phi
+    (appending a new entry to phi / column to C if the row has none yet).
+    C is assumed to be a selection matrix.
+    """
+    gnsf["E"][row, col] += 1
+
+    cols = np.flatnonzero(gnsf["C"][row, :])
+    if len(cols) == 0:
+        gnsf["C"] = np.hstack([gnsf["C"], np.zeros((gnsf["C"].shape[0], 1))])
+        gnsf["C"][row, -1] = 1
+        gnsf["phi_expr"] = ca.vertcat(gnsf["phi_expr"], k_expr)
+    elif len(cols) == 1:
+        i_phi = int(cols[0])
+        phi = ca.SX(gnsf["phi_expr"])
+        phi[i_phi] = phi[i_phi] + k_expr / gnsf["C"][row, i_phi]
+        gnsf["phi_expr"] = phi
+    else:
+        raise ValueError("C is assumed to be a selection matrix")
+
+    gnsf["n_out"] = casadi_length(gnsf["phi_expr"])
+
+
+# =========================================================================== #
+# step 3: linear output system
+# =========================================================================== #
+def _split_nsf_and_los_candidates(gnsf, print_info):
+    """
+    Components (x, then z shifted by nx) that enter y -> NSF part;
+    all remaining ones are candidates for the LOS.
+    """
+    x, xdot, z, y = gnsf["x"], gnsf["xdot"], gnsf["z"], gnsf["y"]
+    nx, nz = gnsf["nx"], gnsf["nz"]
+
+    if gnsf["ny"] == 0:
+        return set(), set(range(nx + nz))
+
+    nsf, los = set(), set()
+    for ii in range(nx):
+        if ca.which_depends(y, x[ii])[0] or ca.which_depends(y, xdot[ii])[0]:
+            nsf.add(ii)
+            if print_info:
+                print(f"x_{ii} is part of x1")
+        else:
+            los.add(ii)
+    for ii in range(nz):
+        if ca.which_depends(y, z[ii])[0]:
+            nsf.add(nx + ii)
+            if print_info:
+                print(f"z_{ii} is part of x1")
+        else:
+            los.add(nx + ii)
+    return nsf, los
+
+
+def _pick_equation_with_fewest_dependencies(candidates, gnsf, I_LOS_candidates):
+    """Pick the equation that depends linearly on the fewest LOS candidates."""
+    E, A, nx = gnsf["E"], gnsf["A"], gnsf["nx"]
+    I_x2_candidates = {i for i in I_LOS_candidates if i < nx}
+
+    def n_dependencies(eq):
+        deps = {j for j in I_LOS_candidates if E[eq, j] != 0}
+        deps |= {j for j in I_x2_candidates if A[eq, j] != 0}
+        return len(deps)
+
+    if len(candidates) == 0:
+        raise ValueError("No remaining equation available for LOS detection.")
+    return min(sorted(candidates), key=n_dependencies)
+
+
+def _find_equation_for_component(gnsf, ii, unsorted_dyn, I_LOS_candidates, xdot_z, print_info):
+    """
+    Find the (still unassigned) equation that is associated with component ii
+    of (xdot, z). If there is none that contains it linearly, the term
+    1 * xdot_z[ii] is added to both sides of the best candidate equation.
+    """
+    E, C = gnsf["E"], gnsf["C"]
+
+    candidates = unsorted_dyn & set(np.flatnonzero(E[:, ii]).tolist())
+    if len(candidates) == 1:
+        i_eq = next(iter(candidates))
+    elif len(candidates) > 1:
+        # xdot_z[ii] occurs linearly in several equations
+        i_eq = _pick_equation_with_fewest_dependencies(candidates, gnsf, I_LOS_candidates)
+    else:
+        # xdot_z[ii] does not occur linearly in any unsorted equation:
+        # try equations where it enters the nonlinearity
+        phi = gnsf["phi_expr"]
+        for j in sorted(unsorted_dyn):
+            idx_phi = np.flatnonzero(C[j, :]).tolist()
+            if idx_phi and ca.which_depends(phi[idx_phi], xdot_z[ii])[0]:
+                candidates.add(j)
+        if not candidates:
+            candidates = set(unsorted_dyn)
+        i_eq = _pick_equation_with_fewest_dependencies(candidates, gnsf, I_LOS_candidates)
+
+        if print_info:
+            print(f"adding 1 * {xdot_z[ii].name()} to both sides of equation {i_eq}.")
+        _add_unit_term_to_E(gnsf, i_eq, ii, xdot_z[ii])
+
+    if print_info:
+        print(f"component {i_eq} is associated with state {ii}")
+    return int(i_eq)
+
+
+def _associate_equations_with_components(gnsf, I_nsf_components, I_LOS_candidates, print_info):
+    """
+    Iteratively determine the maximal set of components that can be written as
+    a LOS. Returns (I_nsf_eq, I_nsf_components, I_LOS_components) as sets.
+    """
+    nx, nz = gnsf["nx"], gnsf["nz"]
+    xdot_z = ca.vertcat(gnsf["xdot"], gnsf["z"])
+
+    I_nsf_components = set(I_nsf_components)
+    I_LOS_candidates = set(I_LOS_candidates)
+    new_nsf_components = set(I_nsf_components)
+    I_nsf_eq = set()
+    unsorted_dyn = set(range(nx + nz))
+
+    while True:
+        for ii in sorted(new_nsf_components):
+            i_eq = _find_equation_for_component(
+                gnsf, ii, unsorted_dyn, I_LOS_candidates, xdot_z, print_info
+            )
+            I_nsf_eq.add(i_eq)
+            unsorted_dyn.remove(i_eq)
+
+        # components that enter the NSF equations linearly belong to the NSF part
+        for eq in I_nsf_eq:
+            I_nsf_components |= set(np.flatnonzero(gnsf["A"][eq, :]).tolist())
+            I_nsf_components |= set(np.flatnonzero(gnsf["E"][eq, :]).tolist())
+
+        new_nsf_components = I_LOS_candidates & I_nsf_components
+        if not new_nsf_components:
+            if print_info:
+                print("new_nsf_components is empty")
+            break
+        I_LOS_candidates -= new_nsf_components
+
+    return I_nsf_eq, I_nsf_components, I_LOS_candidates
+
+
+def reformulate_with_LOS(model: AcadosModel, gnsf, print_info):
+    """
+    Reformulate the initial transcription `gnsf` with a linear output system
+    (LOS) containing as many states of the model as possible. The state vector
+    and the implicit function vector may therefore be permuted
+    (idx_perm_x, idx_perm_z, idx_perm_f).
+    """
+    x, xdot, z = gnsf["x"], gnsf["xdot"], gnsf["z"]
+    nx, nz = gnsf["nx"], gnsf["nz"]
+    phi_old = gnsf["phi_expr"]
+
+    if print_info:
+        _banner("Detect Linear Output System")
+
+    ## split components into NSF part and LOS candidates, then grow the LOS
+    I_nsf_components, I_LOS_candidates = _split_nsf_and_los_candidates(gnsf, print_info)
+    if print_info:
+        print(f"\nI_LOS_candidates {I_LOS_candidates}")
+
+    I_nsf_eq, I_nsf_components, I_LOS_components = _associate_equations_with_components(
+        gnsf, I_nsf_components, I_LOS_candidates, print_info
+    )
+
+    I_nsf_eq = sorted(I_nsf_eq)
+    I_LOS_eq = sorted(set(range(nx + nz)) - set(I_nsf_eq))
+    I_nsf_components = sorted(I_nsf_components)
+    I_LOS_components = sorted(I_LOS_components)
+
+    I_x1 = [i for i in I_nsf_components if i < nx]
+    I_z1 = [i - nx for i in I_nsf_components if i >= nx]
+    I_x2 = [i for i in I_LOS_components if i < nx]
+    I_z2 = [i - nx for i in I_LOS_components if i >= nx]
+
+    if print_info:
+        print(f"I_x1 {set(I_x1)}, I_x2 {set(I_x2)}")
+
+    ## permute x, xdot, z
+    x1, x2 = _select(x, I_x1), _select(x, I_x2)
+    x1dot, x2dot = _select(xdot, I_x1), _select(xdot, I_x2)
+    z1, z2 = _select(z, I_z1), _select(z, I_z2)
+
+    gnsf["x"] = ca.vertcat(x1, x2)
+    gnsf["xdot"] = ca.vertcat(x1dot, x2dot)
+    gnsf["z"] = ca.vertcat(z1, z2)
+    gnsf["nx1"], gnsf["nx2"] = len(I_x1), len(I_x2)
+    gnsf["nz1"], gnsf["nz2"] = len(I_z1), len(I_z2)
+
+    gnsf["idx_perm_x"] = I_x1 + I_x2
+    gnsf["idx_perm_z"] = I_z1 + I_z2
+    gnsf["idx_perm_f"] = I_nsf_eq + I_LOS_eq
+
+    ## rewrite I_LOS_eq as LOS
+    # (re-read A, C, E, phi: the equation search may have modified them)
+    A, B, C, E, c = gnsf["A"], gnsf["B"], gnsf["C"], gnsf["E"], gnsf["c"]
+    phi = gnsf["phi_expr"]
+    n_tot = nx + nz
+
+    C_phi = C @ phi if gnsf["n_out"] > 0 else ca.SX.zeros(n_tot, 1)
+    Ax1 = A[:, I_x1] @ x1 if gnsf["nx1"] > 0 else ca.SX.zeros(n_tot, 1)
+    lhs_nsf = (
+        E[:, I_nsf_components] @ ca.vertcat(x1, z1)
+        if gnsf["nx1"] + gnsf["nz1"] > 0
+        else ca.SX.zeros(n_tot, 1)
+    )
+    rhs = Ax1 + C_phi - lhs_nsf
+
+    if I_LOS_eq:
+        f_LO = ca.simplify(rhs[I_LOS_eq])
+    else:
+        f_LO = ca.SX.zeros((gnsf["nx2"] + gnsf["nz2"], 1))
+
+    ix_eq = np.asarray(I_LOS_eq, dtype=int)
+    gnsf["A_LO"] = A[np.ix_(ix_eq, np.asarray(I_x2, dtype=int))]
+    gnsf["E_LO"] = E[np.ix_(ix_eq, np.asarray(I_LOS_components, dtype=int))]
+    gnsf["B_LO"] = B[ix_eq, :]
+    gnsf["c_LO"] = c[ix_eq, :]
+    gnsf["f_lo_expr"] = f_LO
+
+    ## remove I_LOS_eq from the NSF type system
+    ix_nsf_eq = np.asarray(I_nsf_eq, dtype=int)
+    ix_nsf_comp = np.asarray(I_nsf_components, dtype=int)
+    gnsf["A"] = A[np.ix_(ix_nsf_eq, np.asarray(I_x1, dtype=int))]
+    gnsf["B"] = B[ix_nsf_eq, :]
+    gnsf["C"] = C[ix_nsf_eq, :]
+    gnsf["E"] = E[np.ix_(ix_nsf_eq, ix_nsf_comp)]
+    gnsf["c"] = c[ix_nsf_eq, :]
+
+    ## reduce phi, C: drop nonlinearity entries that are no longer used
+    I_nonzero = np.flatnonzero(np.any(gnsf["C"] != 0, axis=0)).tolist()
+    gnsf["C"] = gnsf["C"][:, I_nonzero]
+    gnsf["phi_expr"] = gnsf["phi_expr"][I_nonzero]
+
+    gnsf = determine_input_nonlinearity_function(gnsf)
+
+    n_f_LO = casadi_length(f_LO)
+    gnsf["nontrivial_f_LO"] = int(any(not f_LO[ii].is_zero() for ii in range(n_f_LO)))
+    if n_f_LO > 0 and not gnsf["nontrivial_f_LO"] and print_info:
+        print("f_LO is fully trivial (== 0)")
+
+    check_reformulation(model, gnsf, print_info)
+
+    if print_info:
+        print()
+        print("--------------------------------------------------------------")
+        print("----- Success: Linear Output System (LOS) detected -----------")
+        print("--------------------------------------------------------------")
+        print()
+        print(f"==>>  moved  {gnsf['nx2']} differential states and {gnsf['nz2']} algebraic variables to the Linear Output System")
+        print(f"==>>  reduced output dimension of phi from  {casadi_length(phi_old)} to {casadi_length(gnsf['phi_expr'])}")
+        print()
+        print("Matrices defining the LOS read as")
+        print()
+        for name in ("E_LO", "A_LO", "B_LO", "c_LO"):
+            print(f"{name} =")
+            print(gnsf[name])
+
+    return gnsf
+
+
+# =========================================================================== #
+# step 4: invertible E
+# =========================================================================== #
+def _make_block_invertible(gnsf, k, ind, block_name, print_info, max_iter=100):
+    """
+    Heuristically make the diagonal block E[ind, ind] invertible by adding 1 to
+    the diagonal wherever a leading principal submatrix is rank deficient (and
+    compensating in phi, so the model stays equivalent).
+    """
+    ind = list(ind)
+    for _ in range(max_iter):
+        if _has_full_rank_block(gnsf["E"], ind):
+            return
+        if print_info:
+            print()
+            print(f"the rank of {block_name} is not full")
+            print("the algorithm will try to reformulate the model with an invertible matrix instead")
+            print("NOTE: this feature is not super stable and might need more testing!!!!!!")
+
+        for sub_max in ind:
+            sub_ind = list(range(min(ind), sub_max + 1))
+            if not _has_full_rank_block(gnsf["E"], sub_ind):
+                _add_unit_term_to_E(gnsf, sub_max, sub_max, k[sub_max])
+
+    if not _has_full_rank_block(gnsf["E"], ind):
+        raise RuntimeError(f"Could not make {block_name} invertible after {max_iter} iterations.")
+
+
+def reformulate_with_invertible_E_mat(gnsf, model, print_info):
+    """
+    Check the necessary condition for the GNSF integrator that the blocks E11
+    and E22 of gnsf["E"] are invertible. If not, make them invertible and add
+    corresponding terms to C * phi, such that the model stays equivalent.
+    """
+    nx1, nz1 = gnsf["nx1"], gnsf["nz1"]
+    blocks = {
+        "E11": range(nx1),
+        "E22": range(nx1, nx1 + nz1),
+    }
+
+    if print_info:
+        print()
+        print("----------------------------------------------------")
+        print("checking rank of E11 and E22")
+        print("----------------------------------------------------")
+
+    if all(_has_full_rank_block(gnsf["E"], ind) for ind in blocks.values()):
+        if print_info:
+            print()
+            print("the rank of both E11 and E22 is naturally full after the reformulation ")
+            print("==>  model reformulation finished")
+            print()
+    else:
+        # print warning (always)
+        print("the rank of E11 or E22 is not full after the reformulation")
+        print()
+        print("the script will try to reformulate the model with an invertible matrix instead")
+        print("NOTE: this feature is based on a heuristic, it should be used with care!!!")
+
+        k = ca.vertcat(_head(gnsf["xdot"], nx1), _head(gnsf["z"], nz1))
+        for name, ind in blocks.items():
+            _make_block_invertible(gnsf, k, ind, name, print_info)
+
+        gnsf = determine_input_nonlinearity_function(gnsf)
+        check_reformulation(model, gnsf, print_info)
+        print("successfully reformulated the model with invertible matrices E11, E22")
+
+    if gnsf["nx2"] > 0 or gnsf["nz2"] > 0:
+        E_LO = gnsf["E_LO"]
+        if np.linalg.matrix_rank(E_LO) < E_LO.shape[0]:
+            print("_______________________________________")
+            print()
+            print("TAKE CARE ")
+            print("E_LO matrix is NOT regular after automatic transcription!")
+            print("->> this means the model CANNOT be used with the gnsf integrator")
+            print("->> it probably means that one entry (of xdot or z) that was moved to the linear output type system")
+            print("    does not appear in the model at all (zero column in E_LO)")
+            print(" OR: the columns of E_LO are linearly dependent ")
+            print()
+            print(" SOLUTIONS: a) go through your model & check equations the method wanted to move to LOS")
+            print("            b) deactivate the detect_LOS option")
+            print("________________________________________")
+    return gnsf
+
+
+# =========================================================================== #
+# output
+# =========================================================================== #
+def structure_detection_print_summary(gnsf, model):
+    """Print the most important info after determining the GNSF reformulation."""
+    nx, nu, nz = gnsf["nx"], gnsf["nu"], gnsf["nz"]
+    nx1, nx2, nz1, nz2 = gnsf["nx1"], gnsf["nx2"], gnsf["nz1"], gnsf["nz2"]
+    n_out, ny, nuhat = gnsf["n_out"], gnsf["ny"], gnsf["nuhat"]
+
+    n_nodes_initial = ca.n_nodes(model.f_impl_expr)
+    n_nodes_phi = ca.n_nodes(gnsf["phi_expr"])
+
+    print()
+    print("*************************************************************")
+    print("****   SUCCESS: GNSF STRUCTURE DETECTION COMPLETE !!! *******")
+    print("*************************************************************")
+    print()
+    print()
+    print("=========== STRUCTURE DETECTION SUMMARY ======================")
+    print()
+    print("-------- Nonlinear Static Feedback type system --------")
+    print()
+    print(f"reduced dimension of nonlinearity phi from        {nx + nz} to {n_out}")
+    print()
+    print(f"reduced input dimension of nonlinearity phi from {2 * nx + nz + nu} to {ny + nuhat}")
+    print()
+    print(f"reduced number of nodes in CasADi expression of nonlinearity phi from  {n_nodes_initial}  to  {n_nodes_phi}\n")
+    print("----------- Linear Output System (LOS) ---------------")
+    if nx2 + nz2 > 0:
+        print()
+        print(f"introduced Linear Output System of size           {nx2 + nz2}")
+        print()
+        if nx2 > 0:
+            print("consisting of the states:")
+            print()
+            print(gnsf["x"][list(range(nx1, nx))])
+            print()
+        if nz2 > 0:
+            print("and algebraic variables:")
+            print()
+            print(gnsf["z"][list(range(nz1, nz))])
+            print()
+        if gnsf["purely_linear"] == 1:
+            print()
+            print("Model is fully linear!")
+            print()
+
+    perms = [
+        ("idx_perm_x", nx, "differential state vector x, such that x_gnsf = x(idx_perm_x)"),
+        ("idx_perm_z", nz, "algebraic state vector z, such that z_gnsf = z(idx_perm_z)"),
+        ("idx_perm_f", nx + nz, "rhs expression vector f, such that f_gnsf = f(idx_perm_f)"),
+    ]
+    for key, n, text in perms:
+        if n != 0 and not _is_identity_perm(gnsf[key], n):
+            print()
+            print("----------------------------------------------------")
+            print(f"NOTE: permuted {text} with {key} =")
+            print()
+            print(gnsf[key])
+
+    print("----------------------------------------------------")
+    print()
+    print("The dimensions of the GNSF reformulated model read as:")
+    print()
+    print(f"nx    {nx}")
+    print(f"nu    {nu}")
+    print(f"nz    {nz}")
+    print(f"nx1   {nx1}")
+    print(f"nz1   {nz1}")
+    print(f"n_out {n_out}")
+    print(f"ny    {ny}")
+    print(f"nuhat {nuhat}")
+
+
+def detect_gnsf_structure(
+    model: AcadosModel,
+    dims: Union[AcadosSimDims, AcadosOcpDims],
+    print_info: bool = True,
+    detect_LOS: bool = True,
+    check_E_invertibility: bool = True,
+):
+    """
+    Detect GNSF structure of an implicit ODE / index-1 DAE model.
+
+    Takes a CasADi implicit model with expression f_impl in the symbolic
+    variables x, xdot, u, z (and possibly parameters p), builds an equivalent
+    GNSF reformulation (permuting x, z and f_impl if needed) and attaches the
+    result to `model` (phi_fun, phi_fun_jac_y, phi_jac_y_uhat, gnsf_model).
+
+    Args:
+        print_info: print extensive information on the processing to the console.
+        detect_LOS: try to move as many states as possible into the linear
+            output system (LOS).
+        check_E_invertibility: check that the main blocks of gnsf["E"] are
+            invertible; if not, try to reformulate the model such that they are.
+    """
     if not is_empty(model.p_global) and ca.depends_on(model.f_impl_expr, model.p_global):
-        NotImplementedError("GNSF does not support global parameters")
+        raise NotImplementedError("GNSF does not support global parameters")
 
-    ## Reformulate implicit index-1 DAE into GNSF form
-    # (Generalized nonlinear static feedback)
     gnsf = determine_trivial_gnsf_transcription(model, dims, print_info)
     gnsf = detect_affine_terms_reduce_nonlinearity(gnsf, model, print_info)
 
@@ -773,34 +1422,30 @@ def detect_gnsf_structure(model: AcadosModel, dims: Union[AcadosSimDims, AcadosO
     if check_E_invertibility:
         gnsf = reformulate_with_invertible_E_mat(gnsf, model, print_info)
 
-    # detect purely linear model
-    if gnsf["nx1"] == 0 and gnsf["nz1"] == 0 and gnsf["nontrivial_f_LO"] == 0:
-        gnsf["purely_linear"] = 1
-    else:
-        gnsf["purely_linear"] = 0
+    gnsf["purely_linear"] = int(
+        gnsf["nx1"] == 0 and gnsf["nz1"] == 0 and gnsf["nontrivial_f_LO"] == 0
+    )
 
     structure_detection_print_summary(gnsf, model)
     check_reformulation(model, gnsf, print_info)
 
-    ## copy relevant fields from gnsf to model
-    phi = gnsf["phi_expr"]
-    y = gnsf["y"]
-    uhat = gnsf["uhat"]
-    p = gnsf["p"]
+    _attach_gnsf_to_model(model, gnsf)
+
+
+def _attach_gnsf_to_model(model: AcadosModel, gnsf: dict) -> None:
+    """Copy the relevant fields of the gnsf dict to the model."""
+    phi, y, uhat, p = gnsf["phi_expr"], gnsf["y"], gnsf["uhat"], gnsf["p"]
 
     jac_phi_y = ca.jacobian(phi, y)
     jac_phi_uhat = ca.jacobian(phi, uhat)
 
-    phi_fun = ca.Function(f"{model.name}_gnsf_phi_fun", [y, uhat, p], [phi])
-    model.phi_fun = phi_fun
+    model.phi_fun = ca.Function(f"{model.name}_gnsf_phi_fun", [y, uhat, p], [phi])
     model.phi_fun_jac_y = ca.Function(
         f"{model.name}_gnsf_phi_fun_jac_y", [y, uhat, p], [phi, jac_phi_y]
     )
     model.phi_jac_y_uhat = ca.Function(
         f"{model.name}_gnsf_phi_jac_y_uhat", [y, uhat, p], [jac_phi_y, jac_phi_uhat]
     )
-
-    # flags
 
     model.gnsf_model = GnsfModel(
         x=model.x,
@@ -809,9 +1454,9 @@ def detect_gnsf_structure(model: AcadosModel, dims: Union[AcadosSimDims, AcadosO
         xdot=model.xdot,
         p=model.p,
         p_global=model.p_global,
-        y=gnsf["y"],
-        uhat=gnsf["uhat"],
-        phi=gnsf["phi_expr"],
+        y=y,
+        uhat=uhat,
+        phi=phi,
         f_LO=gnsf["f_lo_expr"],
         A=gnsf["A"],
         B=gnsf["B"],
@@ -826,961 +1471,16 @@ def detect_gnsf_structure(model: AcadosModel, dims: Union[AcadosSimDims, AcadosO
         idx_perm_z=gnsf["idx_perm_z"],
     )
 
-    return
-
-
-
-def detect_affine_terms_reduce_nonlinearity(gnsf, model: AcadosModel, print_info):
-
-    ## Description
-    # this function takes a gnsf structure with trivial model matrices (A, B,
-    # E, c are zeros, and C is eye).
-    # It detects all affine linear terms and sets up an equivalent model in the
-    # GNSF structure, where all affine linear terms are modeled through the
-    # matrices A, B, E, c and the linear output system (LOS) is empty.
-    # NOTE: model is just taken as an argument to check equivalence of the
-    # models within the function.
-
-    if print_info:
-        print(" ")
-        print("*********************************************")
-        print("***  Detect affine-linear dependencies   ****")
-        print("*********************************************")
-        print(" ")
-    # symbolics
-    x = gnsf["x"]
-    xdot = gnsf["xdot"]
-    u = gnsf["u"]
-    z = gnsf["z"]
-
-    # dimensions
-    nx = gnsf["nx"]
-    nu = gnsf["nu"]
-    nz = gnsf["nz"]
-
-    ny_old = gnsf["ny"]
-    nuhat_old = gnsf["nuhat"]
-
-    ## Represent all affine dependencies through the model matrices A, B, E, c
-    ## determine A
-    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
-
-    for ii in range(casadi_length(gnsf["phi_expr"])):
-        fii = gnsf["phi_expr"][ii]
-        for ix in range(nx):
-            var = x[ix]
-            varname = var.name()
-            # symbolic jacobian of fii w.r.t. xi
-            jac_fii_xi = ca.jacobian(fii, var)
-            if jac_fii_xi.is_constant():
-                # jacobian value
-                jac_fii_xi_fun = ca.Function("jac_fii_xi_fun", [x[1]], [jac_fii_xi])
-                # x[1] as input just to have a scalar input and call the function as follows:
-                gnsf["A"][ii, ix] = jac_fii_xi_fun(0).full()
-            else:
-                gnsf["A"][ii, ix] = 0
-                if print_info:
-                    print(f"phi({ii}) is nonlinear in x({ix}) = {varname}")
-                    print(fii)
-                    print("-----------------------------------------------------")
-    f_next = gnsf["phi_expr"] - gnsf["A"] @ x
-    f_next = ca.simplify(f_next)
-    n_nodes_next = ca.n_nodes(f_next)
-
-    if print_info:
-        print("\n")
-        print(f"determined matrix A:")
-        print(gnsf["A"])
-        print(f"reduced nonlinearity from  {n_nodes_current} to {n_nodes_next} nodes")
-    # assert(n_nodes_current >= n_nodes_next,'n_nodes_current >= n_nodes_next FAILED')
-    gnsf["phi_expr"] = f_next
-
-    check_reformulation(model, gnsf, print_info)
-
-    ## determine B
-    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
-
-    for ii in range(casadi_length(gnsf["phi_expr"])):
-        fii = gnsf["phi_expr"][ii]
-        for iu in range(nu):
-            var = u[iu]
-            varname = var.name()
-            # symbolic jacobian of fii w.r.t. ui
-            jac_fii_ui = ca.jacobian(fii, var)
-            if jac_fii_ui.is_constant():  # i.e. hessian is structural zero:
-                # jacobian value
-                jac_fii_ui_fun = ca.Function("jac_fii_ui_fun", [x[1]], [jac_fii_ui])
-                gnsf["B"][ii, iu] = jac_fii_ui_fun(0).full()
-            else:
-                gnsf["B"][ii, iu] = 0
-                if print_info:
-                    print(f"phi({ii}) is nonlinear in u(", str(iu), ") = ", varname)
-                    print(fii)
-                    print("-----------------------------------------------------")
-    f_next = gnsf["phi_expr"] - gnsf["B"] @ u
-    f_next = ca.simplify(f_next)
-    n_nodes_next = ca.n_nodes(f_next)
-
-    if print_info:
-        print("\n")
-        print(f"determined matrix B:")
-        print(gnsf["B"])
-        print(f"reduced nonlinearity from  {n_nodes_current} to {n_nodes_next} nodes")
-
-    gnsf["phi_expr"] = f_next
-
-    check_reformulation(model, gnsf, print_info)
-
-    ## determine E
-    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
-    k = ca.vertcat(xdot, z)
-
-    for ii in range(casadi_length(gnsf["phi_expr"])):
-        fii = gnsf["phi_expr"][ii]
-        for ik in range(casadi_length(k)):
-            # symbolic jacobian of fii w.r.t. ui
-            var = k[ik]
-            varname = var.name
-            jac_fii_ki = ca.jacobian(fii, var)
-            if jac_fii_ki.is_constant():
-                # jacobian value
-                jac_fii_ki_fun = ca.Function("jac_fii_ki_fun", [x[1]], [jac_fii_ki])
-                gnsf["E"][ii, ik] = -jac_fii_ki_fun(0).full()
-            else:
-                gnsf["E"][ii, ik] = 0
-                if print_info:
-                    print(f"phi( {ii}) is nonlinear in xdot_z({ik}) = ", varname)
-                    print(fii)
-                    print("-----------------------------------------------------")
-    f_next = gnsf["phi_expr"] + gnsf["E"] @ k
-    f_next = ca.simplify(f_next)
-    n_nodes_next = ca.n_nodes(f_next)
-
-    if print_info:
-        print("\n")
-        print(f"determined matrix E:")
-        print(gnsf["E"])
-        print(f"reduced nonlinearity from {n_nodes_current} to {n_nodes_next} nodes")
-
-    gnsf["phi_expr"] = f_next
-    check_reformulation(model, gnsf, print_info)
-
-    ## determine constant term c
-
-    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
-    for ii in range(casadi_length(gnsf["phi_expr"])):
-        fii = gnsf["phi_expr"][ii]
-        if fii.is_constant():
-            # function value goes into c
-            fii_fun = ca.Function("fii_fun", [x[1]], [fii])
-            gnsf["c"][ii] = fii_fun(0).full()
-        else:
-            gnsf["c"][ii] = 0
-            if print_info:
-                print(f"phi(", str(ii), ") is NOT constant")
-                print(fii)
-                print("-----------------------------------------------------")
-    gnsf["phi_expr"] = gnsf["phi_expr"] - gnsf["c"]
-    gnsf["phi_expr"] = ca.simplify(gnsf["phi_expr"])
-    n_nodes_next = ca.n_nodes(gnsf["phi_expr"])
-
-    if print_info:
-        print("\n")
-        print(f"determined vector c:")
-        print(gnsf["c"])
-        print(f"reduced nonlinearity from {n_nodes_current} to {n_nodes_next} nodes")
-
-    check_reformulation(model, gnsf, print_info)
-
-    ## determine nonlinearity & corresponding matrix C
-    ## Reduce dimension of phi
-    n_nodes_current = ca.n_nodes(gnsf["phi_expr"])
-    ind_non_zero = []
-    for ii in range(casadi_length(gnsf["phi_expr"])):
-        fii = gnsf["phi_expr"][ii]
-        fii = ca.simplify(fii)
-        if not fii.is_zero():
-            ind_non_zero = list(set.union(set(ind_non_zero), set([ii])))
-    gnsf["phi_expr"] = gnsf["phi_expr"][ind_non_zero]
-
-    # C
-    gnsf["C"] = np.zeros((nx + nz, len(ind_non_zero)))
-    for ii in range(len(ind_non_zero)):
-        gnsf["C"][ind_non_zero[ii], ii] = 1
-    gnsf = determine_input_nonlinearity_function(gnsf)
-    n_nodes_next = ca.n_nodes(gnsf["phi_expr"])
-
-    if print_info:
-        print(" ")
-        print("determined matrix C:")
-        print(gnsf["C"])
-        print("---------------------------------------------")
-        print("--- Success: Affine linear terms detected ---")
-        print("---------------------------------------------")
-        print(f'reduced nonlinearity dimension n_out from {nx+nz} to {gnsf["n_out"]}')
-        print(f"reduced nonlinearity from  {n_nodes_current} to {n_nodes_next} nodes")
-        print(" ")
-        print("phi now reads as:")
-        print_casadi_expression(gnsf["phi_expr"])
-
-    ## determine input of nonlinearity function
-    check_reformulation(model, gnsf, print_info)
-
-    gnsf["ny"] = casadi_length(gnsf["y"])
-    gnsf["nuhat"] = casadi_length(gnsf["uhat"])
-
-    if print_info:
-        print("-----------------------------------------------------------------------------------")
-        print(f"reduced input ny    of phi from  {ny_old}   to  {gnsf['ny']}")
-        print(f"reduced input nuhat of phi from  {nuhat_old}   to  {gnsf['nuhat']}")
-        print("-----------------------------------------------------------------------------------")
-
-    return gnsf
-
-
-
-
-def determine_input_nonlinearity_function(gnsf):
-
-    ## Description
-    # this function takes a structure gnsf and updates the matrices L_x,
-    # L_xdot, L_z, L_u and CasADi vectors y, uhat of this structure as follows:
-
-    # given a CasADi expression phi_expr, which may depend on the variables
-    # (x1, x1dot, z, u), this function determines a vector y (uhat) consisting
-    # of all components of (x1, x1dot, z) (respectively u) that enter phi_expr.
-    # Additionally matrices L_x, L_xdot, L_z, L_u are determined such that
-    #           y    = L_x * x + L_xdot * xdot + L_z * z
-    #           uhat = L_u * u
-    # Furthermore the dimensions ny, nuhat, n_out are updated
-
-    ## y
-    y = ca.SX.sym('y', 0, 0)
-    # components of x1
-    for ii in range(gnsf["nx1"]):
-        if ca.which_depends(gnsf["phi_expr"], gnsf["x"][ii])[0]:
-            y = ca.vertcat(y, gnsf["x"][ii])
-        # else:
-        # x[ii] is not part of y
-    # components of x1dot
-    for ii in range(gnsf["nx1"]):
-        if ca.which_depends(gnsf["phi_expr"], gnsf["xdot"][ii])[0]:
-            print(gnsf["phi_expr"], "depends on", gnsf["xdot"][ii])
-            y = ca.vertcat(y, gnsf["xdot"][ii])
-        # else:
-        # xdot[ii] is not part of y
-    # components of z
-    for ii in range(gnsf["nz1"]):
-        if ca.which_depends(gnsf["phi_expr"], gnsf["z"][ii])[0]:
-            y = ca.vertcat(y, gnsf["z"][ii])
-        # else:
-        # z[ii] is not part of y
-    ## uhat
-    uhat = ca.SX.sym('uhat', 0, 0)
-    # components of u
-    for ii in range(gnsf["nu"]):
-        if ca.which_depends(gnsf["phi_expr"], gnsf["u"][ii])[0]:
-            uhat = ca.vertcat(uhat, gnsf["u"][ii])
-        # else:
-        # u[ii] is not part of uhat
-    ## generate gnsf['phi_expr_fun']
-    # linear input matrices
-    if is_empty(y):
-        gnsf["L_x"] = []
-        gnsf["L_xdot"] = []
-        gnsf["L_u"] = []
-        gnsf["L_z"] = []
-    else:
-        dummy = ca.SX.sym("dummy_input", 0)
-        L_x_fun = ca.Function(
-            "L_x_fun", [dummy], [ca.jacobian(y, gnsf["x"][range(gnsf["nx1"])])]
-        )
-        L_xdot_fun = ca.Function(
-            "L_xdot_fun", [dummy], [ca.jacobian(y, gnsf["xdot"][range(gnsf["nx1"])])]
-        )
-        L_z_fun = ca.Function(
-            "L_z_fun", [dummy], [ca.jacobian(y, gnsf["z"][range(gnsf["nz1"])])]
-        )
-        L_u_fun = ca.Function("L_u_fun", [dummy], [ca.jacobian(uhat, gnsf["u"])])
-
-        gnsf["L_x"] = L_x_fun(0).full()
-        gnsf["L_xdot"] = L_xdot_fun(0).full()
-        gnsf["L_u"] = L_u_fun(0).full()
-        gnsf["L_z"] = L_z_fun(0).full()
-    gnsf["y"] = y
-    gnsf["uhat"] = uhat
-
-    gnsf["ny"] = casadi_length(y)
-    gnsf["nuhat"] = casadi_length(uhat)
-    gnsf["n_out"] = casadi_length(gnsf["phi_expr"])
-
-    return gnsf
-
-
-
-
-def determine_trivial_gnsf_transcription(model: AcadosModel, dims: Union[AcadosSimDims, AcadosOcpDims], print_info):
-    ## Description
-    # this function takes a model of an implicit ODE/ index-1 DAE and sets up
-    # an equivalent model in the GNSF structure, with empty linear output
-    # system and trivial model matrices, i.e. A, B, E, c are zeros, and C is
-    # eye. - no structure is exploited
-
-    # initial print
-    print("**************************************************")
-    print(f"***      Restructuring {model.name} model    ")
-    print("**************************************************")
-
-    # load model
-    f_impl_expr = model.f_impl_expr
-
-    model_name_prefix = model.name
-
-    # x
-    x = model.x
-    nx = dims.nx
-    # check type
-    if isinstance(x[0], ca.SX):
-        isSX = True
-    else:
-        print("GNSF detection only works for SX CasADi type!!!")
-        breakpoint()
-    # xdot
-    xdot = model.xdot
-    # u
-    nu = dims.nu
-    if nu == 0:
-        u = ca.SX.sym("u", 0, 0)
-    else:
-        u = model.u
-
-    nz = dims.nz
-    if nz == 0:
-        z = ca.SX.sym("z", 0, 0)
-    else:
-        z = model.z
-
-    p = model.p
-    nparam = dims.np
-
-    # avoid SX of size 0x1
-    if casadi_length(u) == 0:
-        u = ca.SX.sym("u", 0, 0)
-        nu = 0
-    ## initialize gnsf struct
-    # dimensions
-    gnsf = {"nx": nx, "nu": nu, "nz": nz, "np": nparam}
-    gnsf["nx1"] = nx
-    gnsf["nx2"] = 0
-    gnsf["nz1"] = nz
-    gnsf["nz2"] = 0
-    gnsf["nuhat"] = nu
-    gnsf["ny"] = 2 * nx + nz
-
-    gnsf["phi_expr"] = f_impl_expr
-    gnsf["A"] = np.zeros((nx + nz, nx))
-    gnsf["B"] = np.zeros((nx + nz, nu))
-    gnsf["E"] = np.zeros((nx + nz, nx + nz))
-    gnsf["c"] = np.zeros((nx + nz, 1))
-    gnsf["C"] = np.eye(nx + nz)
-    gnsf["name"] = model_name_prefix
-
-    gnsf["x"] = x
-    gnsf["xdot"] = xdot
-    gnsf["z"] = z
-    gnsf["u"] = u
-    gnsf["p"] = p
-
-    gnsf = determine_input_nonlinearity_function(gnsf)
-
-    gnsf["A_LO"] = []
-    gnsf["E_LO"] = []
-    gnsf["B_LO"] = []
-    gnsf["c_LO"] = []
-    gnsf["f_lo_expr"] = []
-
-    # permutation
-    gnsf["idx_perm_x"] = range(nx)
-    gnsf["idx_perm_z"] = range(nz)
-    gnsf["idx_perm_f"] = range((nx + nz))
-
-    gnsf["nontrivial_f_LO"] = 0
-
-    check_reformulation(model, gnsf, print_info)
-    if print_info:
-        print(f"Success: Set up equivalent GNSF model with trivial matrices")
-        print(" ")
-    if print_info:
-        print("-----------------------------------------------------------")
-        print(" ")
-        print(f"reduced input ny    of phi from  {2 * nx + nz}   to  {gnsf['ny']}")
-        print(f"reduced input nuhat of phi from  {nu}   to  {gnsf['nuhat']}")
-        print("-----------------------------------------------------------")
-    return gnsf
-
-
-
-
-def reformulate_with_invertible_E_mat(gnsf, model, print_info):
-    ## Description
-    # this function checks that the necessary condition to apply the gnsf
-    # structure exploiting integrator to a model, namely that the matrices E11,
-    # E22 are invertible holds.
-    # if this is not the case, it will make these matrices invertible and add:
-    # corresponding terms, to the term C * phi, such that the obtained model is
-    # still equivalent
-
-    # check invertibility of E11, E22 and reformulate if needed:
-    ind_11 = range(gnsf["nx1"])
-    ind_22 = range(gnsf["nx1"], gnsf["nx1"] + gnsf["nz1"])
-
-    if print_info:
-        print(" ")
-        print("----------------------------------------------------")
-        print("checking rank of E11 and E22")
-        print("----------------------------------------------------")
-    ## check if E11, E22 are invertible:
-    z_check = False
-    if gnsf["nz1"] > 0:
-        z_check = (
-            np.linalg.matrix_rank(gnsf["E"][np.ix_(ind_22, ind_22)]) != gnsf["nz1"]
-        )
-
-    if (
-        np.linalg.matrix_rank(gnsf["E"][np.ix_(ind_11, ind_11)]) != gnsf["nx1"]
-        or z_check
-    ):
-        # print warning (always)
-        print(f"the rank of E11 or E22 is not full after the reformulation")
-        print("")
-        print("the script will try to reformulate the model with an invertible matrix instead")
-        print("NOTE: this feature is based on a heuristic, it should be used with care!!!")
-
-        ## load models
-        xdot = gnsf["xdot"]
-        z = gnsf["z"]
-
-        # # GNSF
-        # get dimensions
-        nx1 = gnsf["nx1"]
-        x1dot = xdot[range(nx1)]
-
-        k = ca.vertcat(x1dot, z)
-        for i in [1, 2]:
-            if i == 1:
-                ind = range(gnsf["nx1"])
-            else:
-                ind = range(gnsf["nx1"], gnsf["nx1"] + gnsf["nz1"])
-            mat = gnsf["E"][np.ix_(ind, ind)]
-            breakpoint()
-
-            while np.linalg.matrix_rank(mat) < len(ind):
-                # import pdb; pdb.set_trace()
-                if print_info:
-                    print(" ")
-                    print(f"the rank of E", str(i), str(i), " is not full")
-                    print(
-                        f"the algorithm will try to reformulate the model with an invertible matrix instead"
-                    )
-                    print(
-                        f"NOTE: this feature is not super stable and might need more testing!!!!!!"
-                    )
-                for sub_max in ind:
-                    sub_ind = range(min(ind), sub_max)
-                    # regard the submatrix mat(sub_ind, sub_ind)
-                    sub_mat = gnsf["E"][sub_ind, sub_ind]
-                    if np.linalg.matrix_rank(sub_mat) < len(sub_ind):
-                        # reformulate the model by adding a 1 to last diagonal
-                        # element and changing rhs respectively.
-                        gnsf["E"][sub_max, sub_max] = gnsf["E"][sub_max, sub_max] + 1
-                        # this means adding the term 1 * k(sub_max) to the sub_max
-                        # row of the l.h.s
-                        if len(np.nonzero(gnsf["C"][sub_max, :])[0]) == 0:
-                            # if isempty(find(gnsf['C'](sub_max,:), 1)):
-                            # add new nonlinearity entry
-                            gnsf["C"][sub_max, gnsf["n_out"] + 1] = 1
-                            gnsf["phi_expr"] = ca.vertcat(gnsf["phi_expr"], k[sub_max])
-                        else:
-                            ind_f = np.nonzero(gnsf["C"][sub_max, :])[0]
-                            if len(ind_f) != 1:
-                                raise ValueError("C is assumed to be a selection matrix")
-                            else:
-                                ind_f = ind_f[0]
-                            # add term to corresponding nonlinearity entry
-                            # note: herbey we assume that C is a selection matrix,
-                            # i.e. gnsf['phi_expr'](ind_f) is only entering one equation
-
-                            gnsf["phi_expr"][ind_f] = (
-                                gnsf["phi_expr"][ind_f]
-                                + k[sub_max] / gnsf["C"][sub_max, ind_f]
-                            )
-                            gnsf = determine_input_nonlinearity_function(gnsf)
-                            check_reformulation(model, gnsf, print_info)
-        print("successfully reformulated the model with invertible matrices E11, E22")
-    else:
-        if print_info:
-            print(" ")
-            print(
-                "the rank of both E11 and E22 is naturally full after the reformulation "
-            )
-            print("==>  model reformulation finished")
-            print(" ")
-    if (gnsf['nx2'] > 0 or gnsf['nz2'] > 0) and ca.det(gnsf["E_LO"]) == 0:
-        print("_______________________________________")
-        print(" ")
-        print("TAKE CARE ")
-        print("E_LO matrix is NOT regular after automatic transcription!")
-        print("->> this means the model CANNOT be used with the gnsf integrator")
-        print(
-            "->> it probably means that one entry (of xdot or z) that was moved to the linear output type system"
-        )
-        print("    does not appear in the model at all (zero column in E_LO)")
-        print(" OR: the columns of E_LO are linearly dependent ")
-        print(" ")
-        print(" SOLUTIONS: a) go through your model & check equations the method wanted to move to LOS")
-        print("            b) deactivate the detect_LOS option")
-        print("________________________________________")
-    return gnsf
-
-
-
-def reformulate_with_LOS(model: AcadosModel, gnsf, print_info):
-
-    ## Description:
-    # This function takes an intitial transcription of the implicit ODE model
-    # "model" into "gnsf" and reformulates "gnsf" with a linear output system
-    # (LOS), containing as many states of the model as possible.
-    # Therefore it might be that the state vector and the implicit function
-    # vector have to be reordered. This reordered model is part of the output,
-    # namely reordered_model.
-
-    # symbolics
-    x = gnsf["x"]
-    xdot = gnsf["xdot"]
-    u = gnsf["u"]
-    z = gnsf["z"]
-
-    # dimensions
-    nx = gnsf["nx"]
-    nz = gnsf["nz"]
-
-    # get model matrices
-    A = gnsf["A"]
-    B = gnsf["B"]
-    C = gnsf["C"]
-    E = gnsf["E"]
-    c = gnsf["c"]
-
-    A_LO = gnsf["A_LO"]
-
-    y = gnsf["y"]
-
-    phi_old = gnsf["phi_expr"]
-
-    if print_info:
-        print(" ")
-        print("****************************************")
-        print("***    Detect Linear Output System   ***")
-        print("****************************************")
-        print(" ")
-    ## build initial I_x1 and I_x2_candidates
-    # I_xrange( all components of x for which either xii or xdot_ii enters y):
-    # I_LOS_candidates: the remaining components
-
-    I_nsf_components = set()
-    I_LOS_candidates = set()
-
-    if gnsf["ny"] > 0:
-        for ii in range(nx):
-            if ca.which_depends(y, x[ii])[0] or ca.which_depends(y, xdot[ii])[0]:
-                # i.e. xii or xiidot are part of y, and enter phi_expr
-                if print_info:
-                    print(f"x_{ii} is part of x1")
-                I_nsf_components = set.union(I_nsf_components, set([ii]))
-            else:
-                # i.e. neither xii nor xiidot are part of y, i.e. enter phi_expr
-                I_LOS_candidates = set.union(I_LOS_candidates, set([ii]))
-                if print_info:
-                    print(" ")
-        for ii in range(nz):
-            if ca.which_depends(y, z[ii])[0]:
-                # i.e. xii or xiidot are part of y, and enter phi_expr
-                if print_info:
-                    print(f"z_{ii} is part of x1")
-                I_nsf_components = set.union(I_nsf_components, set([ii + nx]))
-            else:
-                # i.e. neither xii nor xiidot are part of y, i.e. enter phi_expr
-                I_LOS_candidates = set.union(I_LOS_candidates, set([ii + nx]))
-    else:
-        I_LOS_candidates = set(range((nx + nz)))
-    if print_info:
-        print(" ")
-        print(f"I_LOS_candidates {I_LOS_candidates}")
-    new_nsf_components = I_nsf_components
-    I_nsf_eq = set([])
-    unsorted_dyn = set(range(nx + nz))
-    xdot_z = ca.vertcat(xdot, z)
-
-    ## determine components of Linear Output System
-    # determine maximal index set I_x2
-    # such that the components x(I_x2) can be written as a LOS
-    Eq_map = []
-    while True:
-        ## find equations corresponding to new_nsf_components
-        for ii in new_nsf_components:
-            current_var = xdot_z[ii]
-            var_name = current_var.name
-
-            # print( unsorted_dyn)
-            # print("np.nonzero(E[:,ii])[0]",np.nonzero(E[:,ii])[0])
-            I_eq = set.intersection(set(np.nonzero(E[:, ii])[0]), unsorted_dyn)
-            if len(I_eq) == 1:
-                i_eq = I_eq.pop()
-                if print_info:
-                    print(f"component {i_eq} is associated with state {ii}")
-            elif len(I_eq) > 1:  # x_ii_dot occurs in more than 1 eq linearly
-                # find the equation with least linear dependencies on
-                # I_LOS_cancidates
-                number_of_eq = 0
-                candidate_dependencies = np.zeros(len(I_eq), 1)
-                I_x2_candidates = set.intersection(I_LOS_candidates, set(range(nx)))
-                for eq in I_eq:
-                    depending_candidates = set.union(
-                        np.nonzero(E[eq, I_LOS_candidates])[0],
-                        np.nonzero(A[eq, I_x2_candidates])[0],
-                    )
-                    candidate_dependencies[number_of_eq] = +len(depending_candidates)
-                    number_of_eq += 1
-                    number_of_eq = np.argmin(candidate_dependencies)
-                i_eq = I_eq[number_of_eq]
-            else:  ## x_ii_dot does not occur linearly in any of the unsorted dynamics
-                for j in unsorted_dyn:
-                    phi_eq_j = gnsf["phi_expr"][np.nonzero(C[j, :])[0]]
-                    if ca.which_depends(phi_eq_j, xdot_z(ii))[0]:
-                        I_eq = set.union(I_eq, j)
-                if is_empty(I_eq):
-                    I_eq = unsorted_dyn
-                # find the equation with least linear dependencies on I_LOS_cancidates
-                number_of_eq = 0
-                candidate_dependencies = np.zeros(len(I_eq), 1)
-                I_x2_candidates = set.intersection(I_LOS_candidates, set(range(nx)))
-                for eq in I_eq:
-                    depending_candidates = set.union(
-                        np.nonzero(E[eq, I_LOS_candidates])[0],
-                        np.nonzero(A[eq, I_x2_candidates])[0],
-                    )
-                    candidate_dependencies[number_of_eq] = +len(depending_candidates)
-                    number_of_eq += 1
-                    number_of_eq = np.argmin(candidate_dependencies)
-                i_eq = I_eq[number_of_eq]
-                ## add 1 * [xdot,z](ii) to both sides of i_eq
-                if print_info:
-                    print(f"adding 1 * {var_name} to both sides of equation {i_eq}.")
-                gnsf["E"][i_eq, ii] = 1
-                i_phi = np.nonzero(gnsf["C"][i_eq, :])
-                if is_empty(i_phi):
-                    i_phi = len(gnsf["phi_expr"]) + 1
-                    gnsf["C"][i_eq, i_phi] = 1  # add column to C with 1 entry
-                    gnsf["phi_expr"] = ca.vertcat(gnsf["phi_expr"], 0)
-                    gnsf["phi_expr"][i_phi] = (
-                        gnsf["phi_expr"](i_phi)
-                        + gnsf["E"][i_eq, ii] / gnsf["C"][i_eq, i_phi] * xdot_z[ii]
-                    )
-                if print_info:
-                    print(f"detected equation {i_eq} to correspond to variable {var_name}")
-            I_nsf_eq = set.union(I_nsf_eq, {i_eq})
-            # remove i_eq from unsorted_dyn
-            unsorted_dyn.remove(i_eq)
-            Eq_map.append([ii, i_eq])
-
-        ## add components to I_x1
-        for eq in I_nsf_eq:
-            I_linear_dependence = set.union(
-                set(np.nonzero(A[eq, :])[0]), set(np.nonzero(E[eq, :])[0])
-            )
-            I_nsf_components = set.union(I_linear_dependence, I_nsf_components)
-            # I_nsf_components = I_nsf_components[:]
-
-        new_nsf_components = set.intersection(I_LOS_candidates, I_nsf_components)
-        if is_empty(new_nsf_components):
-            if print_info:
-                print("new_nsf_components is empty")
-            break
-        # remove new_nsf_components from candidates
-        I_LOS_candidates = set.difference(I_LOS_candidates, new_nsf_components)
-    if not is_empty(Eq_map):
-        # [~, new_eq_order] = sort(Eq_map(1,:))
-        # I_nsf_eq = Eq_map(2, new_eq_order )
-        for count, m in enumerate(Eq_map):
-            m.append(count)
-        sorted(Eq_map, key=lambda x: x[1])
-        new_eq_order = [m[2] for m in Eq_map]
-        Eq_map = [Eq_map[i] for i in new_eq_order]
-        I_nsf_eq = [m[1] for m in Eq_map]
-
-    else:
-        I_nsf_eq = []
-
-    I_LOS_components = I_LOS_candidates
-    I_LOS_eq = sorted(set.difference(set(range(nx + nz)), I_nsf_eq))
-    I_nsf_eq = sorted(I_nsf_eq)
-
-    I_x1 = set.intersection(I_nsf_components, set(range(nx)))
-    I_z1 = set.intersection(I_nsf_components, set(range(nx, nx + nz)))
-    I_z1 = set([i - nx for i in I_z1])
-
-    I_x2 = set.intersection(I_LOS_components, set(range(nx)))
-    I_z2 = set.intersection(I_LOS_components, set(range(nx, nx + nz)))
-    I_z2 = set([i - nx for i in I_z2])
-
-    if print_info:
-        print(f"I_x1 {I_x1}, I_x2 {I_x2}")
-
-    ## permute x, xdot
-    if is_empty(I_x1):
-        x1 = []
-        x1dot = []
-    else:
-        x1 = x[list(I_x1)]
-        x1dot = xdot[list(I_x1)]
-    if is_empty(I_x2):
-        x2 = []
-        x2dot = []
-    else:
-        x2 = x[list(I_x2)]
-        x2dot = xdot[list(I_x2)]
-    if is_empty(I_z1):
-        z1 = []
-    else:
-        z1 = z(I_z1)
-    if is_empty(I_z2):
-        z2 = []
-    else:
-        z2 = z[list(I_z2)]
-
-    I_x1 = sorted(I_x1)
-    I_x2 = sorted(I_x2)
-    I_z1 = sorted(I_z1)
-    I_z2 = sorted(I_z2)
-    gnsf["xdot"] = ca.vertcat(x1dot, x2dot)
-    gnsf["x"] = ca.vertcat(x1, x2)
-    gnsf["z"] = ca.vertcat(z1, z2)
-    gnsf["nx1"] = len(I_x1)
-    gnsf["nx2"] = len(I_x2)
-    gnsf["nz1"] = len(I_z1)
-    gnsf["nz2"] = len(I_z2)
-
-    # store permutations
-    gnsf["idx_perm_x"] = I_x1 + I_x2
-    gnsf["idx_perm_z"] = I_z1 + I_z2
-    gnsf["idx_perm_f"] = I_nsf_eq + I_LOS_eq
-
-    f_LO = ca.SX.sym("f_LO", 0, 0)
-
-    ## rewrite I_LOS_eq as LOS
-    if gnsf["n_out"] == 0:
-        C_phi = np.zeros(gnsf["nx"] + gnsf["nz"], 1)
-    else:
-        C_phi = C @ phi_old
-    if gnsf["nx1"] == 0:
-        Ax1 = np.zeros(gnsf["nx"] + gnsf["nz"], 1)
-    else:
-        Ax1 = A[:, sorted(I_x1)] @ x1
-    if gnsf["nx1"] + gnsf["nz1"] == 0:
-        lhs_nsf = np.zeros(gnsf["nx"] + gnsf["nz"], 1)
-    else:
-        lhs_nsf = E[:, sorted(I_nsf_components)] @ ca.vertcat(x1, z1)
-    n_LO = len(I_LOS_eq)
-    B_LO = np.zeros((n_LO, gnsf["nu"]))
-    A_LO = np.zeros((gnsf["nx2"] + gnsf["nz2"], gnsf["nx2"]))
-    E_LO = np.zeros((n_LO, n_LO))
-    c_LO = np.zeros((n_LO, 1))
-
-    I_LOS_eq = list(I_LOS_eq)
-    for eq in I_LOS_eq:
-        i_LO = I_LOS_eq.index(eq)
-        f_LO = ca.vertcat(f_LO, Ax1[eq] + C_phi[eq] - lhs_nsf[eq])
-        print(f"eq {eq} I_LOS_components {I_LOS_components}, i_LO {i_LO}, f_LO {f_LO}")
-        E_LO[i_LO, :] = E[eq, sorted(I_LOS_components)]
-        A_LO[i_LO, :] = A[eq, I_x2]
-        c_LO[i_LO, :] = c[eq]
-        B_LO[i_LO, :] = B[eq, :]
-    if casadi_length(f_LO) == 0:
-        f_LO = ca.SX.zeros((gnsf["nx2"] + gnsf["nz2"], 1))
-    f_LO = ca.simplify(f_LO)
-    gnsf["A_LO"] = A_LO
-    gnsf["E_LO"] = E_LO
-    gnsf["B_LO"] = B_LO
-    gnsf["c_LO"] = c_LO
-    gnsf["f_lo_expr"] = f_LO
-
-    ## remove I_LOS_eq from NSF type system
-    gnsf["A"] = gnsf["A"][np.ix_(sorted(I_nsf_eq), sorted(I_x1))]
-    gnsf["B"] = gnsf["B"][sorted(I_nsf_eq), :]
-    gnsf["C"] = gnsf["C"][sorted(I_nsf_eq), :]
-    gnsf["E"] = gnsf["E"][np.ix_(sorted(I_nsf_eq), sorted(I_nsf_components))]
-    gnsf["c"] = gnsf["c"][sorted(I_nsf_eq), :]
-
-    ## reduce phi, C
-    I_nonzero = []
-    for ii in range(gnsf["C"].shape[1]):  # n_colums of C:
-        print(f"ii {ii}")
-        if not all(gnsf["C"][:, ii] == 0):  # if column ~= 0
-            I_nonzero.append(ii)
-    gnsf["C"] = gnsf["C"][:, I_nonzero]
-    gnsf["phi_expr"] = gnsf["phi_expr"][I_nonzero]
-
-    gnsf = determine_input_nonlinearity_function(gnsf)
-
-    check_reformulation(model, gnsf, print_info)
-
-    gnsf["nontrivial_f_LO"] = 0
-    if not is_empty(gnsf["f_lo_expr"]):
-        for ii in range(casadi_length(gnsf["f_lo_expr"])):
-            fii = gnsf["f_lo_expr"][ii]
-            if not fii.is_zero():
-                gnsf["nontrivial_f_LO"] = 1
-            if not gnsf["nontrivial_f_LO"] and print_info:
-                print("f_LO is fully trivial (== 0)")
-    check_reformulation(model, gnsf, print_info)
-
-    if print_info:
-        print("")
-        print("--------------------------------------------------------------")
-        print("----- Success: Linear Output System (LOS) detected -----------")
-        print("--------------------------------------------------------------")
-        print("")
-        print(f"==>>  moved  {gnsf['nx2']} differential states and {gnsf['nz2']} algebraic variables to the Linear Output System")
-        print(f"==>>  reduced output dimension of phi from  {casadi_length(phi_old)} to {casadi_length(gnsf['phi_expr'])}")
-        print(" ")
-        print("Matrices defining the LOS read as")
-        print(" ")
-        print("E_LO =")
-        print(gnsf["E_LO"])
-        print("A_LO =")
-        print(gnsf["A_LO"])
-        print("B_LO =")
-        print(gnsf["B_LO"])
-        print("c_LO =")
-        print(gnsf["c_LO"])
-
-    return gnsf
-
-
-
-
-def structure_detection_print_summary(gnsf, model):
-
-    ## Description
-    # this function prints the most important info after determining a GNSF
-    # reformulation of the implicit model "initial_model" into "gnsf", which is
-    # equivalent to the "reordered_model".
-    # # GNSF
-    # get dimensions
-    nx = gnsf["nx"]
-    nu = gnsf["nu"]
-    nz = gnsf["nz"]
-
-    nx1 = gnsf["nx1"]
-    nx2 = gnsf["nx2"]
-
-    nz1 = gnsf["nz1"]
-    nz2 = gnsf["nz2"]
-
-    # np = gnsf['np']
-    n_out = gnsf["n_out"]
-    ny = gnsf["ny"]
-    nuhat = gnsf["nuhat"]
-
-    n_nodes_initial = ca.n_nodes(model.f_impl_expr)
-    x = gnsf["x"]
-    z = gnsf["z"]
-
-    phi_current = gnsf["phi_expr"]
-
-    ## PRINT SUMMARY -- STRUCHTRE DETECTION
-    print(" ")
-    print("*************************************************************")
-    print("****   SUCCESS: GNSF STRUCTURE DETECTION COMPLETE !!! *******")
-    print("*************************************************************")
-    print(" ")
-    print(" ")
-    print("=========== STRUCTURE DETECTION SUMMARY ======================"
-    )
-    print(" ")
-    print("-------- Nonlinear Static Feedback type system --------")
-    print(" ")
-    print(f"reduced dimension of nonlinearity phi from        {nx + nz} to {gnsf['n_out']}")
-    print(" ")
-    print(f"reduced input dimension of nonlinearity phi from {2 * nx + nz + nu} to {gnsf['ny'] + gnsf['nuhat']}")
-    print(" ")
-    print(f"reduced number of nodes in CasADi expression of nonlinearity phi from  {n_nodes_initial}  to  {ca.n_nodes(phi_current)}\n")
-    print("----------- Linear Output System (LOS) ---------------")
-    if nx2 + nz2 > 0:
-        print(" ")
-        print(f"introduced Linear Output System of size           {nx2 + nz2}")
-        print(" ")
-        if nx2 > 0:
-            print("consisting of the states:")
-            print(" ")
-            print(x[range(nx1, nx)])
-            print(" ")
-        if nz2 > 0:
-            print("and algebraic variables:")
-            print(" ")
-            print(z[range(nz1, nz)])
-            print(" ")
-        if gnsf["purely_linear"] == 1:
-            print(" ")
-            print("Model is fully linear!")
-            print(" ")
-    if not all(gnsf["idx_perm_x"] == np.array(range(nx))):
-        print(" ")
-        print("----------------------------------------------------")
-        print("NOTE: permuted differential state vector x, such that x_gnsf = x(idx_perm_x) with idx_perm_x =")
-        print(" ")
-        print(gnsf["idx_perm_x"])
-    if nz != 0 and not all(gnsf["idx_perm_z"] == np.array(range(nz))):
-        print(" ")
-        print("----------------------------------------------------")
-        print("NOTE: permuted algebraic state vector z, such that z_gnsf = z(idx_perm_z) with idx_perm_z =")
-        print(" ")
-        print(gnsf["idx_perm_z"])
-    if not all(gnsf["idx_perm_f"] == np.array(range(nx + nz))):
-        print(" ")
-        print("----------------------------------------------------")
-        print("NOTE: permuted rhs expression vector f, such that f_gnsf = f(idx_perm_f) with idx_perm_f =")
-        print(" ")
-        print(gnsf["idx_perm_f"])
-    ## print GNSF dimensions
-    print("----------------------------------------------------")
-    print(" ")
-    print("The dimensions of the GNSF reformulated model read as:")
-    print(" ")
-    print(f"nx    {nx}")
-    print(f"nu    {nu}")
-    print(f"nz    {nz}")
-    print(f"nx1   {nx1}")
-    print(f"nz1   {nz1}")
-    print(f"n_out {n_out}")
-    print(f"ny    {ny}")
-    print(f"nuhat {nuhat}")
-
 
 def idx_perm_to_ipiv(idx_perm):
+    """Convert a permutation vector to LAPACK-style pivot indices."""
     n = len(idx_perm)
     vec = list(range(n))
     ipiv = np.zeros(n)
 
-    for ii in range(n):
-        idx0 = idx_perm[ii]
-        for jj in range(ii,n):
-            if vec[jj]==idx0:
-                idx1 = jj
-                break
-        tmp = vec[ii]
-        vec[ii] = vec[idx1]
-        vec[idx1] = tmp
+    for ii, idx0 in enumerate(idx_perm):
+        idx1 = vec.index(idx0, ii)  # raises ValueError if idx_perm is not a permutation
+        vec[ii], vec[idx1] = vec[idx1], vec[ii]
         ipiv[ii] = idx1
 
     return ipiv

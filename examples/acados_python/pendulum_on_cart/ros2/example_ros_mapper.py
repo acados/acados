@@ -27,7 +27,7 @@ def main():
     c_generated_code_base = os.path.join(export_dir, "c_generated_code")
 
     ocp = create_minimal_ocp(export_dir, N, Tf_ocp, Fmax)
-    ocp.code_export_directory = c_generated_code_base + "_ocp"
+    ocp.code_gen_options.code_export_directory = c_generated_code_base + "_ocp"
 
 
     # --- SETUP MESSAGES ---

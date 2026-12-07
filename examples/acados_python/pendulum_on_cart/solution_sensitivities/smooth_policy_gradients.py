@@ -82,7 +82,7 @@ def create_solvers(x0, use_cython=False, qp_solver_ric_alg=0,
     # ocp.solver_options.qp_solver_cond_N = int(N_horizon/4)
 
     ocp.model.name = 'sensitivity_solver'
-    ocp.code_export_directory = f'c_generated_code_{ocp.model.name}'
+    ocp.code_gen_options.code_export_directory = f'c_generated_code_{ocp.model.name}'
     if use_cython:
         sensitivity_solver = AcadosOcpSolver.create_cython_solver(ocp)
     else:
@@ -103,7 +103,7 @@ def main_parametric(qp_solver_ric_alg: int, use_cython=False, plot_trajectory=Fa
     p_test = np.arange(1.05, 1.4+delta_p, delta_p)
 
     ocp_solver, sensitivity_solver = create_solvers(x0, use_cython=use_cython, qp_solver_ric_alg=qp_solver_ric_alg,) # verbose=False, build=False, generate=False)
-    ocp = ocp_solver.acados_ocp
+    ocp = ocp_solver.ocp
 
     # compute policy and its gradient
     u_opt, sens_u, lambda_flat = solve_ocp_and_compute_sens(ocp_solver, sensitivity_solver, p_test, x0, tau_min=0.0)
@@ -184,7 +184,7 @@ def main_parametric(qp_solver_ric_alg: int, use_cython=False, plot_trajectory=Fa
 
 
 def plot_pendulum_traj_from_ocp_iterate(ocp_solver: AcadosOcpSolver):
-    ocp = ocp_solver.acados_ocp
+    ocp = ocp_solver.ocp
     nx = ocp.dims.nx
     nu = ocp.dims.nu
     # get solution

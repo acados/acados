@@ -60,7 +60,7 @@ def simulate(
         xcurrent = x0
         controller.reset()
         for i_stage in range(0, controller.N):
-            controller.set(i_stage, 'u', np.zeros((controller.acados_ocp.dims.nu,)))
+            controller.set(i_stage, 'u', np.zeros((controller.ocp.dims.nu,)))
             controller.set(i_stage, 'x', x0)
 
         for i_sim in range(Nsim):

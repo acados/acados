@@ -220,6 +220,12 @@ void {{ name }}_acados_create_set_plan(ocp_nlp_plan_t* nlp_solver_plan, const in
       {%- elif solver_options.integrator_type == "ERK_WITH_COST" %}
         nlp_solver_plan->nlp_dynamics[i] = CONTINUOUS_MODEL_WITH_COST;
         nlp_solver_plan->sim_solver_plan[i].sim_solver = ERK;
+      {%- elif solver_options.integrator_type == "IRK_WITH_DISCRETE" %}
+        nlp_solver_plan->nlp_dynamics[i] = MIXED_MODEL;
+        nlp_solver_plan->sim_solver_plan[i].sim_solver = IRK;
+      {%- elif solver_options.integrator_type == "GNSF_WITH_DISCRETE" %}
+        nlp_solver_plan->nlp_dynamics[i] = MIXED_MODEL;
+        nlp_solver_plan->sim_solver_plan[i].sim_solver = GNSF;
       {%- else %}
         nlp_solver_plan->nlp_dynamics[i] = CONTINUOUS_MODEL;
         nlp_solver_plan->sim_solver_plan[i].sim_solver = {{ solver_options.integrator_type }};
@@ -397,7 +403,7 @@ static ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver
 {%- endif %}
 
 {%- if solver_options.N_horizon > 0 %}
-{%- if solver_options.integrator_type == "GNSF" -%}
+{%- if solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 -%}
     // GNSF specific dimensions
     int gnsf_nx1 = {{ model.gnsf_model.dims.nx1 }};
     int gnsf_nz1 = {{ model.gnsf_model.dims.nz1 }};
@@ -413,6 +419,11 @@ static ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver
         ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_ny", &gnsf_ny);
         ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
     }
+{%- endif %}
+{%- if solver_options.integrator_type in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] -%}
+    int nx_cont = {{ dims.nx_cont }}; // NOTE: this needs to be set after nx and nu
+    for (int i = 0; i < N; i++)
+        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
 {%- endif %}
 {%- endif %}{# solver_options.N_horizon > 0 #}
     free(intNp1mem);
@@ -488,7 +499,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         MAP_CASADI_FNC(nl_constr_h_0_fun_jac, {{ model.name }}_constr_h_0_fun_jac_uxt_zt);
         MAP_CASADI_FNC(nl_constr_h_0_fun, {{ model.name }}_constr_h_0_fun);
 
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         MAP_CASADI_FNC(nl_constr_h_0_fun_jac_hess, {{ model.name }}_constr_h_0_fun_jac_uxt_zt_hess);
         {% endif %}
         {%- if code_gen_options.with_solution_sens_wrt_params_adj %}
@@ -518,7 +529,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         for (int i = 0; i < N-1; i++) {
             MAP_CASADI_FNC(nl_constr_h_fun[i], {{ model.name }}_constr_h_fun);
         }
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         capsule->nl_constr_h_fun_jac_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++) {
             MAP_CASADI_FNC(nl_constr_h_fun_jac_hess[i], {{ model.name }}_constr_h_fun_jac_uxt_zt_hess);
@@ -558,7 +569,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         // nonlinear least squares function
         MAP_CASADI_FNC(cost_y_0_fun, {{ model.name }}_cost_y_0_fun);
         MAP_CASADI_FNC(cost_y_0_fun_jac_ut_xt, {{ model.name }}_cost_y_0_fun_jac_ut_xt);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         MAP_CASADI_FNC(cost_y_0_hess, {{ model.name }}_cost_y_0_hess);
         {%- endif %}
 
@@ -648,7 +659,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         }
         {%- endif %}
 
-    {% elif solver_options.integrator_type == "IRK" %}
+    {% elif solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
         // implicit dae
         capsule->impl_dae_fun = (external_function_external_param_{{ model.dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model.dyn_ext_fun_type }})*N);
         for (int i = 0; i < N; i++) {
@@ -710,7 +721,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(impl_dae_fun_jac_x_xdot_u[i], {{ model.name }}_impl_dae_fun_jac_x_xdot_u);
         }
 
-    {% elif solver_options.integrator_type == "GNSF" %}
+    {% elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
         {% if model.gnsf_model.purely_linear != 1 %}
         capsule->gnsf_phi_fun = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*N);
         for (int i = 0; i < N; i++) {
@@ -738,7 +749,8 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         for (int i = 0; i < N; i++) {
             MAP_CASADI_FNC(gnsf_get_matrices_fun[i], {{ model.name }}_gnsf_get_matrices_fun);
         }
-    {% elif solver_options.integrator_type == "DISCRETE" %}
+        {%- endif %}
+        {% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
         // discrete dynamics
         capsule->discr_dyn_phi_fun = (external_function_external_param_{{ model.dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model.dyn_ext_fun_type }})*N);
         for (int i = 0; i < N; i++)
@@ -826,7 +838,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(cost_y_fun_jac_ut_xt[i], {{ model.name }}_cost_y_fun_jac_ut_xt);
         }
 
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         capsule->cost_y_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++)
         {
@@ -945,7 +957,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     MAP_CASADI_FNC(nl_constr_h_e_fun_jac, {{ model.name }}_constr_h_e_fun_jac_uxt_zt);
     MAP_CASADI_FNC(nl_constr_h_e_fun, {{ model.name }}_constr_h_e_fun);
 
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     MAP_CASADI_FNC(nl_constr_h_e_fun_jac_hess, {{ model.name }}_constr_h_e_fun_jac_uxt_zt_hess);
     {% endif %}
     {% if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -968,7 +980,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     // nonlinear least square function
     MAP_CASADI_FNC(cost_y_e_fun, {{ model.name }}_cost_y_e_fun);
     MAP_CASADI_FNC(cost_y_e_fun_jac_ut_xt, {{ model.name }}_cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     MAP_CASADI_FNC(cost_y_e_hess, {{ model.name }}_cost_y_e_hess);
     {%- endif %}
 
@@ -2251,7 +2263,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         {%- if solver_options.hessian_approx == "EXACT" or solver_options.integrator_type == "ERK_WITH_COST"%}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "expl_ode_hess", &capsule->expl_ode_hess[i]);
         {%- endif %}
-    {%- elif solver_options.integrator_type == "IRK" %}
+    {%- elif solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_z", &capsule->impl_dae_fun_jac_x_xdot_z[i]);
@@ -2267,7 +2279,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_u", &capsule->impl_dae_fun_jac_x_xdot_u[i]);
-    {%- elif solver_options.integrator_type == "GNSF" %}
+    {%- elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
         {% if model.gnsf_model.purely_linear != 1 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun", &capsule->gnsf_phi_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun_jac_y", &capsule->gnsf_phi_fun_jac_y[i]);
@@ -2279,7 +2291,8 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         {%- endif %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "gnsf_get_matrices_fun",
                                    &capsule->gnsf_get_matrices_fun[i]);
-    {%- elif solver_options.integrator_type == "DISCRETE" %}
+    {%- endif %}
+    {% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt[i]);
@@ -2308,7 +2321,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- if cost.cost_type_0 == "NONLINEAR_LS" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_fun", &capsule->cost_y_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_fun_jac", &capsule->cost_y_0_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nls_y_hess", &capsule->cost_y_0_hess);
     {%- endif %}
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -2346,7 +2359,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     {
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_fun", &capsule->cost_y_fun[i-1]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_fun_jac", &capsule->cost_y_fun_jac_ut_xt[i-1]);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nls_y_hess", &capsule->cost_y_hess[i-1]);
         {%- endif %}
     }
@@ -2402,7 +2415,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- if cost.cost_type_e == "NONLINEAR_LS" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_fun", &capsule->cost_y_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_fun_jac", &capsule->cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nls_y_hess", &capsule->cost_y_e_hess);
     {%- endif %}
 
@@ -2446,7 +2459,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     // set up nonlinear constraints for initial stage
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun_jac", &capsule->nl_constr_h_0_fun_jac);
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun", &capsule->nl_constr_h_0_fun);
-    {% if solver_options.hessian_approx == "EXACT" %}
+    {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "nl_constr_h_fun_jac_hess",
                                   &capsule->nl_constr_h_0_fun_jac_hess);
     {% endif %}
@@ -2479,7 +2492,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
                                       &capsule->nl_constr_h_fun_jac[i-1]);
         ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "nl_constr_h_fun",
                                       &capsule->nl_constr_h_fun[i-1]);
-        {% if solver_options.hessian_approx == "EXACT" %}
+        {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                       "nl_constr_h_fun_jac_hess", &capsule->nl_constr_h_fun_jac_hess[i-1]);
         {% endif %}
@@ -2516,7 +2529,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun_jac", &capsule->nl_constr_h_e_fun_jac);
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun", &capsule->nl_constr_h_e_fun);
-    {% if solver_options.hessian_approx == "EXACT" %}
+    {% if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     ocp_nlp_constraints_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "nl_constr_h_fun_jac_hess",
                                   &capsule->nl_constr_h_e_fun_jac_hess);
     {% endif %}
@@ -3798,7 +3811,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     /* free external function */
     // dynamics
 {%- if solver_options.N_horizon > 0 %}
-{%- if solver_options.integrator_type == "IRK" %}
+{%- if solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_{{ model.dyn_ext_fun_type }}_free(&capsule->impl_dae_fun[i]);
@@ -3853,7 +3866,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     free(capsule->expl_ode_hess);
     {%- endif %}
 
-{%- elif solver_options.integrator_type == "GNSF" %}
+{%- elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
     for (int i = 0; i < N; i++)
     {
         {% if model.gnsf_model.purely_linear != 1 %}
@@ -3875,7 +3888,8 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
   {%- endif %}
   {%- endif %}
     free(capsule->gnsf_get_matrices_fun);
-{%- elif solver_options.integrator_type == "DISCRETE" %}
+ {%- endif %}
+{% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_{{ model.dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun[i]);
@@ -3914,7 +3928,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if cost.cost_type_0 == "NONLINEAR_LS" %}
     external_function_external_param_casadi_free(&capsule->cost_y_0_fun);
     external_function_external_param_casadi_free(&capsule->cost_y_0_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi_free(&capsule->cost_y_0_hess);
     {%- endif %}
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
@@ -3951,13 +3965,13 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->cost_y_fun[i]);
         external_function_external_param_casadi_free(&capsule->cost_y_fun_jac_ut_xt[i]);
-        {%- if solver_options.hessian_approx == "EXACT" %}
+        {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
         external_function_external_param_casadi_free(&capsule->cost_y_hess[i]);
         {%- endif %}
     }
     free(capsule->cost_y_fun);
     free(capsule->cost_y_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     free(capsule->cost_y_hess);
     {%- endif %}
 {%- elif cost.cost_type == "CONVEX_OVER_NONLINEAR" %}
@@ -4022,7 +4036,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if cost.cost_type_e == "NONLINEAR_LS" %}
     external_function_external_param_casadi_free(&capsule->cost_y_e_fun);
     external_function_external_param_casadi_free(&capsule->cost_y_e_fun_jac_ut_xt);
-    {%- if solver_options.hessian_approx == "EXACT" %}
+    {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
     external_function_external_param_casadi_free(&capsule->cost_y_e_hess);
     {%- endif %}
 {%- elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
@@ -4062,7 +4076,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun_jac[i]);
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun[i]);
-  {%- if solver_options.hessian_approx == "EXACT" %}
+  {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
         external_function_external_param_casadi_free(&capsule->nl_constr_h_fun_jac_hess[i]);
   {%- endif %}
   {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -4077,7 +4091,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     }
     free(capsule->nl_constr_h_fun_jac);
     free(capsule->nl_constr_h_fun);
-  {%- if solver_options.hessian_approx == "EXACT" %}
+  {%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     free(capsule->nl_constr_h_fun_jac_hess);
   {%- endif %}
 
@@ -4094,7 +4108,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if constraints.constr_type_0 == "BGH" and dims.nh_0 > 0 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun_jac);
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun);
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_0_fun_jac_hess);
 {%- endif %}
 {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
@@ -4115,7 +4129,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- if constraints.constr_type_e == "BGH" and dims.nh_e > 0 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun_jac);
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun);
-{%- if solver_options.hessian_approx == "EXACT" %}
+{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
     external_function_external_param_casadi_free(&capsule->nl_constr_h_e_fun_jac_hess);
 {%- endif %}
 {%- if code_gen_options.with_solution_sens_wrt_params_forw %}

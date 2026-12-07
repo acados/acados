@@ -139,7 +139,7 @@ def test_cmake_bin_mingw():
 
     cmake_builder = ocp_get_default_cmake_builder()
     cmake_builder.generator = 'MinGW Makefiles'
-    ocp.acados_lib_path = os.path.join(get_acados_path(), 'bin').replace(os.sep, '/')
+    ocp.code_gen_options.acados_lib_path = os.path.join(get_acados_path(), 'bin').replace(os.sep, '/')
     ocp_solver = AcadosOcpSolver(ocp, cmake_builder=cmake_builder)
 
     _ = ocp_solver.solve()

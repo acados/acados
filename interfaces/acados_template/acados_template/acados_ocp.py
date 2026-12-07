@@ -13,7 +13,6 @@ from copy import deepcopy
 
 import casadi as ca
 import os, shutil, hashlib, json, warnings
-from deprecated.sphinx import deprecated
 
 from .acados_model import AcadosModel
 from .acados_ocp_cost import AcadosOcpCost
@@ -26,6 +25,7 @@ from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 
 
+from .utils import RemovedAttribute
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
@@ -56,6 +56,14 @@ class AcadosOcp:
         - :py:attr:`parameter_values` - used to initialize the parameters (can be changed)
         - :py:attr:`p_global_values` - used to initialize the global parameters (can be changed)
     """
+    # removed after deprecation
+    json_file = RemovedAttribute("AcadosOcp.code_gen_options.json_file")
+    code_export_directory = RemovedAttribute("AcadosOcp.code_gen_options.code_export_directory")
+    acados_lib_path = RemovedAttribute("AcadosOcp.code_gen_options.acados_lib_path")
+    acados_include_path = RemovedAttribute("AcadosOcp.code_gen_options.acados_include_path")
+    acados_link_libs = RemovedAttribute("AcadosOcp.code_gen_options.acados_link_libs")
+    code_gen_opts = RemovedAttribute("AcadosOcp.code_gen_options")
+
     def __init__(self,
             acados_lib_path: Optional[str] = None,
             ):
@@ -110,35 +118,6 @@ class AcadosOcp:
         self.__name = name
 
     @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options instead.")
-    def code_gen_opts(self,):
-        """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
-        return self.code_gen_options
-
-    @code_gen_opts.setter
-    def code_gen_opts(self, code_gen_opts):
-        if not isinstance(code_gen_opts, AcadosCodeGenOptions):
-            raise TypeError('Invalid code_gen_opts value, expected AcadosCodeGenOptions.\n')
-        self.code_gen_options = code_gen_opts
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_link_libs instead.")
-    def acados_link_libs(self):
-        """Dictionary with linker flags for acados external libraries."""
-        return self.code_gen_options.acados_link_libs
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self):
-        """Path to acados include directory (set automatically), type: `string`"""
-        return self.code_gen_options.acados_include_path
-
-    @acados_include_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_include_path instead.")
-    def acados_include_path(self, acados_include_path):
-        self.code_gen_options.acados_include_path = acados_include_path
-
-    @property
     def parameter_values(self):
         """:math:`p` - initial values for parameter vector - can be updated stagewise"""
         return self.__parameter_values
@@ -166,39 +145,6 @@ class AcadosOcp:
     @name.setter
     def name(self, name):
         self.__name = name
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.json_file instead.")
-    def json_file(self):
-        """Name of the json file where the problem description is stored."""
-        return self.code_gen_options.json_file
-
-    @json_file.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.json_file instead.")
-    def json_file(self, json_file):
-        self.code_gen_options.json_file = json_file
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self):
-        """Path to where code will be exported."""
-        return self.code_gen_options.code_export_directory
-
-    @code_export_directory.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.code_export_directory instead.")
-    def code_export_directory(self, code_export_directory):
-        self.code_gen_options.code_export_directory = code_export_directory
-
-    @property
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self):
-        """Path to acados library directory."""
-        return self.code_gen_options.acados_lib_path
-
-    @acados_lib_path.setter
-    @deprecated(version="0.5.4", reason="Use AcadosOcp.code_gen_options.acados_lib_path instead.")
-    def acados_lib_path(self, acados_lib_path):
-        self.code_gen_options.acados_lib_path = acados_lib_path
 
     @property
     def ros_opts(self) -> Optional[AcadosOcpRosOptions]:
@@ -1087,7 +1033,7 @@ class AcadosOcp:
         # check expression for the specified integrator type
         if opts.integrator_type == 'ERK':
             assert not is_empty(self.model.f_expl_expr), "For the ERK integrator, AcadosModel.f_expl_expr should be provided."
-        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF'}:
+        elif opts.integrator_type in {'IRK', 'LIFTED_IRK', 'GNSF', 'GNSF_WITH_DISCRETE'}:
             assert not is_empty(self.model.f_impl_expr), f"For the {opts.integrator_type} integrator, AcadosModel.f_impl_expr should be provided."
         elif opts.integrator_type == 'DISCRETE':
             assert not is_empty(self.model.disc_dyn_expr), "For the DISCRETE integrator, AcadosModel.disc_dyn_expr should be provided."
@@ -1163,7 +1109,7 @@ class AcadosOcp:
         model = self.model
         opts = self.solver_options
 
-        model.make_consistent(dims)
+        model.make_consistent(dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"})
 
         model._ensure_semi_explicit_if_needed(opts.integrator_type, opts.collocation_type, dims.nx)
 
@@ -1182,33 +1128,6 @@ class AcadosOcp:
             if ((mocp_info is None and opts.N_horizon > 1)
                 or (mocp_info is not None and mocp_info['N_list'][mocp_info['phase_idx']] > 1)):
                 raise ValueError('nx_next should be equal to nx if more than one stage is used.')
-
-        # TODO: remove the following once deprecated options are removed
-        code_gen_options_defaults = AcadosCodeGenOptions()
-        deprecated_fields = [
-                'ext_fun_compile_flags',
-                'ext_fun_expand_constr',
-                'ext_fun_expand_cost',
-                'ext_fun_expand_precompute',
-                'ext_fun_expand_dyn',
-                'model_external_shared_lib_dir',
-                'model_external_shared_lib_name',
-                'with_solution_sens_wrt_params',
-                'with_value_sens_wrt_params',
-                'sens_forw_p',
-        ]
-
-        for field in deprecated_fields:
-
-            old_val = getattr(self.solver_options, field)
-            new_val = getattr(self.code_gen_options, field)
-            default = getattr(code_gen_options_defaults, field)
-
-            if old_val != default:
-                if new_val == default:
-                    setattr(self.code_gen_options, field, old_val)
-                else:
-                    warnings.warn(f"Option {field} is provided both in solver_options and code_gen_options. Setting {field} in solver_options is deprecated. The value in code_gen_options will be used.")
 
         # parameters
         if self.parameter_values.shape[0] != dims.np:
@@ -1347,7 +1266,7 @@ class AcadosOcp:
             cost_types_to_check = [cost.cost_type_e]
             suffix = f", got cost_type_e {cost.cost_type_e}."
 
-        if opts.with_solution_sens_wrt_params:
+        if self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj:
             if dims.np_global == 0:
                 raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
@@ -1360,7 +1279,7 @@ class AcadosOcp:
             if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
                 raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
 
-        if opts.with_value_sens_wrt_params:
+        if self.code_gen_options.with_value_sens_wrt_params:
             if dims.np_global == 0:
                 raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
@@ -1739,11 +1658,15 @@ class AcadosOcp:
 
         for attr_nh, attr_nphi, stage_type in zip(nhs, nphis, stage_types):
             if getattr(self.dims, attr_nh) > 0 or getattr(self.dims, attr_nphi) > 0:
-                generate_c_code_constraint(context, model, self.constraints, stage_type)
+                # Hessians of h are only used with exact_hess_constr
+                generate_c_code_constraint(context, model, self.constraints, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_constr))
 
         for attr, stage_type in zip(cost_types, stage_types):
             if getattr(self.cost, attr) == 'NONLINEAR_LS':
-                generate_c_code_nls_cost(context, model, stage_type)
+                # Hessians of the residuals are only used with exact_hess_cost
+                generate_c_code_nls_cost(context, model, stage_type,
+                    generate_hess=context.opts.generate_hess and bool(self.solver_options.exact_hess_cost))
             elif getattr(self.cost, attr) == 'CONVEX_OVER_NONLINEAR':
                 generate_c_code_conl_cost(context, model, stage_type)
             elif getattr(self.cost, attr) == 'EXTERNAL':
@@ -1777,6 +1700,16 @@ class AcadosOcp:
                 generate_c_code_explicit_ode_with_cost_state(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK':
                 generate_c_code_implicit_ode(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
+                if self.dims.nx_cont > 0:
+                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                if self.dims.nx - self.dims.nx_cont > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
+            elif self.solver_options.integrator_type == 'GNSF_WITH_DISCRETE':
+                if self.dims.nx_cont > 0:
+                    generate_c_code_gnsf(context, model, model_dir)
+                if self.dims.nx_discr > 0:
+                    generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'LIFTED_IRK':
                 if model.t != []:
                     raise NotImplementedError("LIFTED_IRK with time-varying dynamics not implemented yet.")
@@ -2329,7 +2262,7 @@ class AcadosOcp:
         :param parametric_x0: if True, replace the value of the initial state constraint with a parameter that is appended to the model parameters.
         """
 
-        self.model.make_consistent(self.dims) # sets the correct MX/SX defaults
+        self.model.make_consistent(self.dims, mixed_dynamics=self.solver_options.integrator_type in {"IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"}) # sets the correct MX/SX defaults
         model = self.model
         cost = self.cost
         constraints = self.constraints
@@ -2997,6 +2930,10 @@ class AcadosOcp:
                         setattr(ocp, 'simulink_opts', AcadosOcpSimulinkOptions.from_dict(val))
                     elif field == 'ros_opts':
                         setattr(ocp, 'ros_opts', AcadosOcpRosOptions.from_dict(val))
+            elif isinstance(getattr(cls, field, None), RemovedAttribute):
+                # e.g. top-level code_export_directory written by the MATLAB interface,
+                # the values are contained in code_gen_options
+                continue
             else:
                 setattr(ocp, field, dict.get(field))
 
@@ -3016,8 +2953,10 @@ class AcadosOcp:
         # load json
         with open(json_file, 'r') as f:
             acados_ocp_json = json.load(f)
-        acados_ocp_json['json_file'] = os.path.abspath(json_file)
 
         ocp = cls.from_dict(acados_ocp_json)
+
+        # store absolute json path
+        ocp.code_gen_options.json_file = os.path.abspath(json_file)
 
         return ocp

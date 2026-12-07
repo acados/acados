@@ -68,7 +68,7 @@ Currently, all tests are run with Python 3.10, while we aim to support Python >=
     On Windows, make sure you append `.exe` extension to the end (`t_renderer.exe`).
     Run `export ACADOS_SOURCE_DIR=<acados_root>` such that the location of acados will be known to the Python package at run time.
 
-6. Optional: Set `acados_lib_path`, `acados_include_path`.
+6. Optional: Set `code_gen_options.acados_lib_path`, `code_gen_options.acados_include_path`.
     If you want the generated Makefile to refer to a specific path (e.g. when cross-compiling or compiling from a location different from the one where you generate the C code), you will have to set these paths accordingly in the generating Python code.
 
 ### Windows 10+ (WSL) and VSCode
