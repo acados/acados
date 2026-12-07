@@ -829,25 +829,13 @@ static void ocp_nlp_dynamics_mixed_store_sim_hess(ocp_nlp_dynamics_mixed_dims *d
     double *S_hess = work->sim_out->S_hess;
 
     blasfeo_dgese(nvar, nvar, 0.0, &work->hess_cont, 0, 0);
-    if (nu > 0)
-        blasfeo_pack_dmat(nu, nu, S_hess + nx_cont * nvar + nx_cont, nvar,
-                &work->hess_cont, 0, 0);
-    if (nx_discr > 0 && nu > 0)
-        blasfeo_pack_dmat(nx_discr, nu, S_hess + nx_cont * nvar + nx_cont + nu, nvar,
-                &work->hess_cont, nu, 0);
-    if (nx_cont > 0 && nu > 0)
-        blasfeo_pack_dmat(nx_cont, nu, S_hess + nx_cont * nvar, nvar,
-                &work->hess_cont, nu + nx_discr, 0);
-    if (nx_discr > 0)
-        blasfeo_pack_dmat(nx_discr, nx_discr,
-                S_hess + (nx_cont + nu) * nvar + nx_cont + nu, nvar,
-                &work->hess_cont, nu, nu);
-    if (nx_cont > 0 && nx_discr > 0)
-        blasfeo_pack_dmat(nx_cont, nx_discr, S_hess + (nx_cont + nu) * nvar, nvar,
-                &work->hess_cont, nu + nx_discr, nu);
-    if (nx_cont > 0)
-        blasfeo_pack_dmat(nx_cont, nx_cont, S_hess, nvar,
-                &work->hess_cont, nu + nx_discr, nu + nx_discr);
+
+    blasfeo_pack_dmat(nu, nu, S_hess + nx_cont * nvar + nx_cont, nvar, &work->hess_cont, 0, 0);
+    blasfeo_pack_dmat(nx_discr, nu, S_hess + nx_cont * nvar + nx_cont + nu, nvar, &work->hess_cont, nu, 0);
+    blasfeo_pack_dmat(nx_cont, nu, S_hess + nx_cont * nvar, nvar, &work->hess_cont, nu + nx_discr, 0);
+    blasfeo_pack_dmat(nx_discr, nx_discr, S_hess + (nx_cont + nu) * nvar + nx_cont + nu, nvar, &work->hess_cont, nu, nu);
+    blasfeo_pack_dmat(nx_cont, nx_discr, S_hess + (nx_cont + nu) * nvar, nvar, &work->hess_cont, nu + nx_discr, nu);
+    blasfeo_pack_dmat(nx_cont, nx_cont, S_hess, nvar, &work->hess_cont, nu + nx_discr, nu + nx_discr);
 
     blasfeo_dgead(nvar, nvar, 1.0, &work->hess_cont, 0, 0, &work->hess, 0, 0);
 }
