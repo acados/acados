@@ -19,9 +19,11 @@ import ctypes
 import os
 import shutil
 import subprocess
+import warnings
 from typing import Optional
 
 from .acados_ocp import AcadosOcp
+from .acados_ocp_options import AcadosOcpOptions
 from .acados_ocp_solver import AcadosOcpSolver
 from .utils import fatrop_return_flag_to_status, get_shared_lib, get_shared_lib_ext, get_shared_lib_prefix
 
@@ -31,6 +33,9 @@ _OPTIONS = {'nlp_solver_max_iter': 'max_iter', 'nlp_solver_tol_stat': 'tolerance
             'nlp_solver_tol_eq': 'constr_viol_tol', 'nlp_solver_tol_ineq': 'constr_viol_tol',
             'nlp_solver_tol_comp': 'compl_inf_tol', 'print_level': 'print_level'}
 _STATS = ('nlp_iter', 'time_tot', 'status', 'fatrop_status')
+# acados algorithm options that fatrop does not use
+_IGNORED_OPTIONS = ('nlp_solver_type', 'qp_solver', 'globalization', 'regularize_method', 'levenberg_marquardt',
+                    'with_adaptive_levenberg_marquardt', 'with_anderson_acceleration', 'fixed_hess')
 
 
 class AcadosFatropOcpSolver(AcadosOcpSolver):
@@ -47,9 +52,10 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     raises if a row changed between bounded and unbounded.
 
     Not supported: soft constraints (slacks), algebraic variables z, BGP constraints, multi-phase
-    OCPs, fixed_hess, nlp_solver_type other than SQP / SQP_RTI.
-    Ignored (fatrop uses its own algorithm): the QP solver, globalization, regularization and
-    Levenberg-Marquardt options of acados.
+    OCPs.
+    Ignored (fatrop uses its own algorithm): the acados NLP solver type, QP solver, globalization,
+    regularization, Levenberg-Marquardt, Anderson acceleration and fixed_hess options; a warning is
+    given for each of these that is not at its default value.
 
     Options: nlp_solver_max_iter -> max_iter - 1 (fatrop stops after max_iter + 1 iterations, so at
     most nlp_solver_max_iter iterations are done), nlp_solver_tol_stat -> tolerance (fatrop's overall
@@ -96,10 +102,6 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
         dims, opts, c = ocp.dims, ocp.solver_options, ocp.constraints
         if opts.N_horizon == 0:
             raise NotImplementedError('AcadosFatropOcpSolver: N_horizon = 0 is not supported.')
-        if opts.nlp_solver_type not in ('SQP', 'SQP_RTI'):
-            raise NotImplementedError('AcadosFatropOcpSolver: nlp_solver_type must be SQP or SQP_RTI.')
-        if opts.fixed_hess:
-            raise NotImplementedError('AcadosFatropOcpSolver: fixed_hess is not supported.')
         if dims.nz > 0:
             raise NotImplementedError('AcadosFatropOcpSolver: algebraic variables z are not supported.')
         if dims.ns_0 + dims.ns + dims.ns_e > 0:
@@ -107,6 +109,11 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
         for attr in ('constr_type_0', 'constr_type', 'constr_type_e'):
             if getattr(c, attr) != 'BGH':
                 raise NotImplementedError(f'AcadosFatropOcpSolver: {attr} = {getattr(c, attr)} not supported, use BGH.')
+        defaults = AcadosOcpOptions()
+        for name in _IGNORED_OPTIONS:
+            if getattr(opts, name) != getattr(defaults, name):
+                warnings.warn(f'AcadosFatropOcpSolver: option {name} = {getattr(opts, name)!r} is ignored, '
+                              'fatrop uses its own algorithm.', stacklevel=3)
 
     def _build_fatrop(self, code_dir: str, fatrop_dir: Optional[str]):
         """CMake build; the number of parallel jobs follows CMAKE_BUILD_PARALLEL_LEVEL."""
