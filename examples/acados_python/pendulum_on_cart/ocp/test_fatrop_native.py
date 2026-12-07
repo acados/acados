@@ -16,24 +16,30 @@ def raise_test_failure_message(msg: str):
     raise Exception(msg)
 
 
-def main(cost_version="LS", constraint_version="bu", hessian_approx="EXACT", integrator_type="ERK"):
+def create_ocp(cost_version, constraint_version, hessian_approx, integrator_type, name):
     ocp = formulate_ocp(cost_version=cost_version, constraint_version=constraint_version)
     ocp.solver_options.tf = T_HORIZON
     ocp.solver_options.integrator_type = integrator_type
     ocp.solver_options.hessian_approx = hessian_approx
+    # formulate_ocp sets fixed_hess for LS, which is not compatible with EXACT
     ocp.solver_options.fixed_hess = False
-    ocp.solver_options.nlp_solver_type = "SQP"
-    ocp.solver_options.globalization = "MERIT_BACKTRACKING"
-    ocp.solver_options.regularize_method = "MIRROR"
     ocp.solver_options.nlp_solver_max_iter = 200
     for tol in ["nlp_solver_tol_stat", "nlp_solver_tol_eq", "nlp_solver_tol_ineq", "nlp_solver_tol_comp"]:
         setattr(ocp.solver_options, tol, 1e-9)
+    ocp.code_gen_options.code_export_directory = f"c_generated_code_{name}"
+    ocp.code_gen_options.json_file = f"acados_ocp_{name}.json"
+    return ocp
+
+
+def main(cost_version="LS", constraint_version="bu", hessian_approx="EXACT", integrator_type="ERK"):
+    args = (cost_version, constraint_version, hessian_approx, integrator_type)
     case = f"{cost_version}_{constraint_version}_{hessian_approx}_{integrator_type}"
-    ocp.code_gen_options.code_export_directory = f"c_generated_code_fatrop_test_{case}"
-    ocp.code_gen_options.json_file = f"acados_ocp_fatrop_test_{case}.json"
-    N = ocp.solver_options.N_horizon
 
     ## solve using acados
+    ocp = create_ocp(*args, f"fatrop_test_{case}")
+    ocp.solver_options.globalization = "MERIT_BACKTRACKING"
+    ocp.solver_options.regularize_method = "MIRROR"
+    N = ocp.solver_options.N_horizon
     ocp_solver = AcadosOcpSolver(ocp, verbose=False)
     for k in range(N + 1):
         ocp_solver.set(k, "x", ocp.constraints.x0)
@@ -42,11 +48,10 @@ def main(cost_version="LS", constraint_version="bu", hessian_approx="EXACT", int
         raise_test_failure_message(f"acados solver returned status {status}.")
 
     ## solve using fatrop, from the same initial guess
-    ocp.code_gen_options.code_export_directory += "_fatrop"
-    ocp.code_gen_options.json_file = ocp.code_gen_options.json_file.replace(".json", "_fatrop.json")
-    fatrop_solver = AcadosFatropOcpSolver(ocp, verbose=False)
+    ocp_fatrop = create_ocp(*args, f"fatrop_test_{case}_fatrop")
+    fatrop_solver = AcadosFatropOcpSolver(ocp_fatrop, verbose=False)
     for k in range(N + 1):
-        fatrop_solver.set(k, "x", ocp.constraints.x0)
+        fatrop_solver.set(k, "x", ocp_fatrop.constraints.x0)
     status = fatrop_solver.solve()
     fatrop_solver.print_statistics()
     if status != 0:
