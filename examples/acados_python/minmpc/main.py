@@ -49,6 +49,8 @@ def create_model() -> AcadosModel:
     model.x = x
     model.u = u
     model.f_expl_expr = f_expl
+    model.xdot = ca.SX.sym("xdot")
+    model.f_impl_expr = f_expl - model.xdot
 
     model.cost_y_expr = x
     model.cost_y_expr_e = x
@@ -69,10 +71,9 @@ def create_solver(min_uptime: int = 2) -> tuple[AcadosOcpSolver, np.ndarray]:
     ocp.solver_options.tf = T
 
     ocp.model = create_model()
-    ocp.model.reformulate_with_discrete_dynamics(dt=TS)
-    ocp.model.f_expl_expr = []
 
-    _, u_history = ocp.model.reformulate_with_history(N_u_history=min_uptime)
+    ocp.solver_options.integrator_type = "IRK"
+    _, u_history = ocp.reformulate_with_history(N_u_history=min_uptime)
 
     idx_uptime = ocp.formulate_up_down_time_constraints(ocp.model.u, u_history, min_uptime=min_uptime)
 
@@ -93,8 +94,6 @@ def create_solver(min_uptime: int = 2) -> tuple[AcadosOcpSolver, np.ndarray]:
     ocp.constraints.ubu = np.array([1.0])
 
     # solver options
-    ocp.solver_options.integrator_type = "DISCRETE"
-
     ocp.solver_options.nlp_solver_type = "SQP_RTI"
     ocp.solver_options.hessian_approx = "GAUSS_NEWTON"
 

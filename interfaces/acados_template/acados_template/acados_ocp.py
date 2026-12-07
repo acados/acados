@@ -29,7 +29,7 @@ from .utils import RemovedAttribute
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
-                    is_none_or_empty_list)
+                    is_none_or_empty_list, check_idx)
 from .penalty_utils import symmetric_huber_penalty, one_sided_huber_penalty
 
 from .zoro_description import ZoroDescription
@@ -2804,6 +2804,118 @@ class AcadosOcp:
             model.f_impl_expr = ca.vertcat(transformed_f_impl, model.xdot[-1]) if not dt_as_control else transformed_f_impl
 
         self.solver_options.tf = self.solver_options.N_horizon
+
+    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
+        """
+        Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
+        The arrays idxx and idxu can be used to select only a subset of the states and controls.
+
+        The augmented state is ordered as
+
+            x_aug = [ x_{k-1}[idxx], ..., x_{k-N_x_history}[idxx],
+                      u_{k-1}[idxu], ..., u_{k-N_u_history}[idxu],
+                      x_k ]
+
+        and the dynamics become
+
+            x_hist_{1, k+1}      = x_k[idxx],      x_hist_{i, k+1} = x_hist_{i-1, k}
+            u_hist_{1, k+1}      = u_k[idxu],      u_hist_{i, k+1} = u_hist_{i-1, k}
+            x_{k+1}              = f(x_k, u_k)
+
+        The history entries come first, and the original state is the last nx entries of the new state.
+        Existing cost and constraint expressions remain valid, but index-based costs and constraints must account
+        for the history entries preceding the original state.
+        Only models with discrete dynamics (disc_dyn_expr) are supported.
+
+        :param N_x_history: number of past states to remember
+        :param N_u_history: number of past controls to remember
+        :param idxx: indices of states to remember (default: all)
+        :param idxu: indices of controls to remember (default: all)
+
+        :return: tuple (x_blocks, u_blocks) of symbolic expressions that give access to the history within the augmented state `self.x`.
+                 - x_blocks: list of length N_x_history. x_blocks[i] is the slice of the augmented state holding x_{k-1-i}[idxx], i.e. x_blocks[0] is the previous state and x_blocks[-1] is the oldest remembered one. Each entry has len(idxx) rows.
+                 - u_blocks: list of length N_u_history. u_blocks[i] is the slice of the augmented state holding u_{k-1-i}[idxu], i.e. u_blocks[0] is the previous control and u_blocks[-1] is the oldest remembered one. Each entry has len(idxu) rows.
+        """
+        if N_x_history < 0 or N_u_history < 0:
+            raise ValueError("N_x_history and N_u_history must be non-negative.")
+        if N_x_history == 0 and N_u_history == 0:
+            return [], []
+
+        if self.solver_options.integrator_type not in ["DISCRETE", "IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE", "GNSF"]:
+            raise ValueError(f'Can only reformulate OCPs with integrator type in "DISCRETE", "IRK", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE", "GNSF", got {self.solver_options.integrator_type}.')
+        if getattr(self.model, "dyn_ext_fun_type", "casadi") != "casadi":
+            raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
+
+        x_old = self.model.x
+        nx = x_old.shape[0]
+        nu = self.model.u.shape[0]
+
+        idxx = check_idx(idxx, nx, "idxx")
+        idxu = check_idx(idxu, nu, "idxu")
+        nx_h = len(idxx)
+        nu_h = len(idxu)
+
+        n_x_hist = N_x_history * nx_h
+        n_u_hist = N_u_history * nu_h
+        n_hist = n_x_hist + n_u_hist
+        if n_hist == 0:
+            return [], []
+
+        if isinstance(x_old, ca.SX):
+            # SX: vertcat of symbols is still purely symbolic, no substitution needed
+            x_hist = ca.SX.sym("x_hist", n_hist)
+            x_aug = ca.vertcat(x_hist, x_old)
+            x_cur = x_old
+        else:
+            # MX: vertcat of symbols is not a valid function input -> new symbol + substitution
+            x_aug = ca.MX.sym("x_aug", nx + n_hist)
+            x_hist = x_aug[0:n_hist]
+            x_cur = x_aug[n_hist:]
+
+            self.model.substitute(x_old, x_cur)
+
+        # history blocks
+        x_blocks = [x_hist[i * nx_h:(i + 1) * nx_h] for i in range(N_x_history)]
+        off = n_x_hist
+        u_blocks = [x_hist[off + i * nu_h: off + (i + 1) * nu_h] for i in range(N_u_history)]
+
+        # shifted dynamics
+        x_hist_next = []
+        if N_x_history > 0:
+            x_hist_next = [x_cur[idxx.tolist()]] + x_blocks[:-1]
+
+        u_hist_next = []
+        if N_u_history > 0:
+            u_hist_next = [self.model.u[idxu.tolist()]] + u_blocks[:-1]
+
+        self.model.x = x_aug
+        self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
+
+        if self.solver_options.integrator_type in ["GNSF", "IRK"]:
+            self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
+
+        # labels
+        x_labels = getattr(self.model, "x_labels", None)
+        if x_labels is not None and len(x_labels) == nx:
+            new_labels = []
+            for i in range(1, N_x_history + 1):
+                new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
+            new_labels += list(x_labels)
+            u_labels = getattr(self.model, "u_labels", None)
+            if u_labels is not None and len(u_labels) == nu:
+                for i in range(1, N_u_history + 1):
+                    new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
+            else:
+                new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            self.model.x_labels = new_labels
+
+        # # remove other dynamics fields and warn if not empty
+        # for f in ["f_expl_expr", "f_impl_expr", "f_expl_expr_with_cost", "xdot"]:
+        #     if casadi_length(getattr(self.model, f)) > 0:
+        #         setattr(self.model, f, [])
+        #         warnings.warn("Removing nonempty field {f} from model as augmented system with history requires discrete dynamics.")
+
+        return (x_blocks, u_blocks)
 
 
     def formulate_up_down_time_constraints(
