@@ -129,7 +129,9 @@ def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
                             t_traj_list,
                             X_ref=x_ref_traj,
                             show_legend=False,
-                            show_plot=False
+                            show_plot=False,
+                            x_labels=['$x$'],
+                            u_labels=['$u$']
                             )
     fig.axes[0].legend(loc="upper left")
     fig.axes[0].xaxis.set_minor_locator(MultipleLocator(TS))
