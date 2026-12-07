@@ -86,8 +86,8 @@ def create_solver(min_uptime: int = 2) -> tuple[AcadosOcpSolver, np.ndarray]:
     ocp.cost.yref = np.array([X_REF])
     ocp.cost.yref_e = np.array([X_REF])
 
-    # constraints: initial state plus augmented states
-    ocp.constraints.x0 = np.concatenate((np.array([X0]), np.zeros((min_uptime, ))))
+    # initial augmented state: control history followed by the current state
+    ocp.constraints.x0 = np.concatenate((np.zeros((min_uptime,)), np.array([X0])))
     ocp.constraints.idxbu = np.array([0])
     ocp.constraints.lbu = np.array([0.0])
     ocp.constraints.ubu = np.array([1.0])
@@ -161,10 +161,10 @@ def solve_open_loop(solver: AcadosOcpSolver, idx_uptime: np.ndarray, min_uptime:
 
     print(f"open-loop cost for {min_uptime=}: {solver.get_cost():.6f} (globally optimal for min_uptime = 2: 0.1765)")
 
-    x_traj = np.array(iterate.x)[:, :1]
+    x_traj = np.array(iterate.x)[:, -1:]
     u_traj = np.array(iterate.u)
 
-    x_traj_relaxed = np.array(iterate_relaxed.x)[:, :1]
+    x_traj_relaxed = np.array(iterate_relaxed.x)[:, -1:]
     u_traj_relaxed = np.array(iterate_relaxed.u)
 
     plot([x_traj_relaxed, x_traj],
@@ -197,7 +197,7 @@ def run_closed_loop(solver: AcadosOcpSolver, idx_uptime: np.ndarray, min_uptime:
         solver.reset()
 
         # warm start: solve relaxed problem without minimum uptime constraints
-        x0_aug = np.concatenate(([x_cl[0, 0]], u_history))
+        x0_aug = np.concatenate((u_history, [x_cl[0, 0]]))
 
         for n in range(N+1):
             solver.set(n, "yref", x_ref_traj[n])
@@ -216,7 +216,7 @@ def run_closed_loop(solver: AcadosOcpSolver, idx_uptime: np.ndarray, min_uptime:
         set_uptime_constraint(solver, idx_uptime, True, min_uptime, N_bin=N_bin)
 
         for k in range(N_SIM):
-            x0_aug = np.concatenate(([x_cl[k, 0]], u_history))
+            x0_aug = np.concatenate((u_history, [x_cl[k, 0]]))
 
             for n in range(N+1):
                 solver.set(n, "yref", x_ref_traj[k+n])

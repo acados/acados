@@ -1240,17 +1240,19 @@ class AcadosModel():
 
         The augmented state is ordered as
 
-            x_aug = [ x_k,
-                      x_{k-1}[idxx], ..., x_{k-N_x_history}[idxx],
-                      u_{k-1}[idxu], ..., u_{k-N_u_history}[idxu] ]
+            x_aug = [ x_{k-1}[idxx], ..., x_{k-N_x_history}[idxx],
+                      u_{k-1}[idxu], ..., u_{k-N_u_history}[idxu],
+                      x_k ]
 
         and the dynamics become
 
-            x_{k+1}              = f(x_k, u_k)
             x_hist_{1, k+1}      = x_k[idxx],      x_hist_{i, k+1} = x_hist_{i-1, k}
             u_hist_{1, k+1}      = u_k[idxu],      u_hist_{i, k+1} = u_hist_{i-1, k}
+            x_{k+1}              = f(x_k, u_k)
 
-        The original state is the first nx entries of the new state, so existing cost and constraint expressions as well as bounds (idxbx) remain valid.
+        The history entries come first, and the original state is the last nx entries of the new state.
+        Existing cost and constraint expressions remain valid, but index-based costs and constraints must account
+        for the history entries preceding the original state.
         Only models with discrete dynamics (disc_dyn_expr) are supported.
 
         :param N_x_history: number of past states to remember
@@ -1290,13 +1292,13 @@ class AcadosModel():
         if isinstance(x_old, ca.SX):
             # SX: vertcat of symbols is still purely symbolic, no substitution needed
             x_hist = ca.SX.sym("x_hist", n_hist)
-            x_aug = ca.vertcat(x_old, x_hist)
+            x_aug = ca.vertcat(x_hist, x_old)
             x_cur = x_old
         else:
             # MX: vertcat of symbols is not a valid function input -> new symbol + substitution
             x_aug = ca.MX.sym("x_aug", nx + n_hist)
-            x_cur = x_aug[0:nx]
-            x_hist = x_aug[nx:]
+            x_hist = x_aug[0:n_hist]
+            x_cur = x_aug[n_hist:]
 
             self.substitute(x_old, x_cur)
 
@@ -1315,14 +1317,15 @@ class AcadosModel():
             u_hist_next = [self.u[idxu.tolist()]] + u_blocks[:-1]
 
         self.x = x_aug
-        self.disc_dyn_expr = ca.vertcat(self.disc_dyn_expr, *x_hist_next, *u_hist_next)
+        self.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.disc_dyn_expr)
 
         # labels
         x_labels = getattr(self, "x_labels", None)
         if x_labels is not None and len(x_labels) == nx:
-            new_labels = list(x_labels)
+            new_labels = []
             for i in range(1, N_x_history + 1):
                 new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
+            new_labels += list(x_labels)
             u_labels = getattr(self, "u_labels", None)
             if u_labels is not None and len(u_labels) == nu:
                 for i in range(1, N_u_history + 1):

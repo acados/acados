@@ -14,6 +14,23 @@ from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosO
 def f_cont(x_cont, u):
     return ca.vertcat(x_cont[1], u - 1.*x_cont[1]**2)
 
+
+def test_reformulate_with_history_augmented_states_first():
+    for symbol_type in (ca.SX, ca.MX):
+        model = AcadosModel()
+        model.x = symbol_type.sym("x", 2)
+        model.u = symbol_type.sym("u", 1)
+        model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], model.x[1] + 2)
+
+        x_blocks, u_blocks = model.reformulate_with_history(N_x_history=1, N_u_history=2)
+        history = ca.Function(f"history_{symbol_type.__name__}", [model.x], [ca.vertcat(*x_blocks, *u_blocks)])
+        step = ca.Function(f"step_{symbol_type.__name__}", [model.x, model.u], [model.disc_dyn_expr])
+
+        x_aug = [10, 11, 20, 21, 30, 31]
+        assert np.array_equal(np.asarray(history(x_aug)).reshape(-1), [10, 11, 20, 21])
+        assert np.array_equal(np.asarray(step(x_aug, [3])).reshape(-1), [30, 31, 3, 20, 33, 33])
+
+
 def test_double_integrator_control_history(integrator_type, hess_approx):
     nx = 4
     nu = 1
