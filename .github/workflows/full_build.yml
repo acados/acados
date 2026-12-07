@@ -165,6 +165,7 @@ jobs:
         python example_ocp_dynamics_formulations.py --INTEGRATOR_TYPE=IRK
         python example_ocp_dynamics_formulations.py --INTEGRATOR_TYPE=ERK --QP_SOLVER=PARTIAL_CONDENSING_QPDUNES
         python example_ocp_dynamics_formulations.py --INTEGRATOR_TYPE=GNSF
+        python example_ocp_dynamics_formulations.py --INTEGRATOR_TYPE=IRK_WITH_DISCRETE
         python time_optimal_swing_up.py
         python example_ocp_dynamics_formulations.py --INTEGRATOR_TYPE DISCRETE --BUILD_SYSTEM cmake
 
@@ -212,6 +213,13 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         python main.py
+
+    - name: Mixed integrators
+      working-directory: ${{ github.workspace }}/examples/acados_python/tests
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        python test_mixed_dynamics.py
 
   py_non_ocp:
     needs: call_core_build
