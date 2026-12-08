@@ -422,8 +422,12 @@ static ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver
 {%- endif %}
 {%- if solver_options.integrator_type in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] -%}
     int nx_cont = {{ dims.nx_cont }}; // NOTE: this needs to be set after nx and nu
+    int nu_cont = {{ dims.nu_cont }};
     for (int i = 0; i < N; i++)
+    {
         ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
+        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+    }
 {%- endif %}
 {%- endif %}{# solver_options.N_horizon > 0 #}
     free(intNp1mem);

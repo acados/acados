@@ -9,7 +9,6 @@ import casadi as ca
 import numpy as np
 
 from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver
-from acados_template.acados_dims import AcadosOcpDims
 
 
 def f_cont(x_cont, u):
@@ -18,21 +17,52 @@ def f_cont(x_cont, u):
 
 def test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency():
     for depends_on_discrete_state, expected_nu_cont in ((False, 1), (True, 2)):
-        model = AcadosModel()
-        model.name = f"mixed_dynamics_dependency_{depends_on_discrete_state}"
-        model.x = ca.SX.sym("x", 2)
-        model.xdot = ca.SX.sym("xdot", 1)
-        model.u = ca.SX.sym("u", 1)
-        continuous_dynamics = model.x[1] + model.u[0]
-        if depends_on_discrete_state:
-            continuous_dynamics += model.x[0]
-        model.f_impl_expr = continuous_dynamics - model.xdot
-        model.disc_dyn_expr = model.x[0] + model.u[0]
+        iterates = {}
+        for integrator_type in ("IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"):
+            model = AcadosModel()
+            model.name = f"mixed_dynamics_{integrator_type.lower()}_{depends_on_discrete_state}"
+            model.x = ca.SX.sym("x", 2)
+            model.xdot = ca.SX.sym("xdot", 1)
+            model.u = ca.SX.sym("u", 1)
+            continuous_dynamics = model.x[1] + model.u[0]
+            if depends_on_discrete_state:
+                continuous_dynamics += model.x[0]
+            model.f_impl_expr = continuous_dynamics - model.xdot
+            model.disc_dyn_expr = model.x[0] + model.u[0]
 
-        dims = AcadosOcpDims()
-        model.make_consistent(dims, mixed_dynamics=True)
+            ocp = AcadosOcp()
+            ocp.model = model
+            ocp.solver_options.N_horizon = 5
+            ocp.solver_options.tf = 1.0
+            ocp.solver_options.integrator_type = integrator_type
+            ocp.solver_options.nlp_solver_type = "SQP"
+            ocp.solver_options.hessian_approx = "GAUSS_NEWTON"
+            ocp.solver_options.sim_method_num_stages = 4
+            ocp.solver_options.sim_method_num_steps = 2
 
-        assert dims.nu_cont == expected_nu_cont
+            ocp.cost.cost_type = "LINEAR_LS"
+            ocp.cost.Vx = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+            ocp.cost.Vu = np.array([[0.0], [0.0], [1.0]])
+            ocp.cost.W = np.diag([1.0, 1.0, 0.1])
+            ocp.cost.yref = np.zeros(3)
+            ocp.cost.cost_type_e = "LINEAR_LS"
+            ocp.cost.Vx_e = np.eye(2)
+            ocp.cost.W_e = np.eye(2)
+            ocp.cost.yref_e = np.zeros(2)
+            ocp.constraints.x0 = np.array([1.0, -0.5])
+
+            solver = AcadosOcpSolver(ocp, verbose=False)
+            assert solver.ocp.dims.nu_cont == expected_nu_cont
+            if integrator_type == "GNSF_WITH_DISCRETE":
+                expected_gnsf_nu = expected_nu_cont
+                assert solver.ocp.model.gnsf_model.u.shape[0] == expected_gnsf_nu
+
+            status = solver.solve()
+            assert status == 0, f"{integrator_type} returned status {status}"
+            iterates[integrator_type] = solver.get_iterate()
+
+        assert iterates["IRK_WITH_DISCRETE"].allclose(iterates["GNSF_WITH_DISCRETE"]), \
+            f"{integrator_type} iterates differ for discrete-state dependency={depends_on_discrete_state}."
 
 
 def test_reformulate_with_history_augmented_states_first():

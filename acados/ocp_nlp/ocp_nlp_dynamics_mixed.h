@@ -40,6 +40,7 @@ typedef struct
     void *sim;
     int nx;   // number of states at the current stage
     int nx_cont;   // number of continuous-dynamics states at the current stage
+    int nu_cont;   // number of inputs to the continuous dynamics, from (u, x_discr)
     int nz;   // number of algebraic states at the current stage
     int nu;   // number of inputs at the current stage
     int nx1;  // number of states at the next stage
