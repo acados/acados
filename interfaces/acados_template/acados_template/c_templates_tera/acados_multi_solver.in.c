@@ -2125,6 +2125,15 @@ void {{ name }}_acados_create_setup_nlp_in_numerical_values({{ name }}_solver_ca
 
 {% endif %}{# idxs* formulation #}
 
+
+{%- set_global has_binary_constraints = false %}
+{%- for jj in range(end=n_phases) %}
+    {%- if constraints[jj].idxbinu | default(value=[]) | length
+        + constraints[jj].idxbinx | default(value=[]) | length
+        + constraints[jj].idxbing | default(value=[]) | length > 0 %}
+        {%- set_global has_binary_constraints = true %}
+    {%- endif %}
+{%- endfor %}
 }
 
 
@@ -2826,6 +2835,97 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     free(sim_method_num_steps);
     free(sim_method_num_stages);
     free(sim_method_jac_reuse);
+
+
+{%- if has_binary_constraints %}
+
+    // Binary constraints: 0/1 per QP constraint.
+    // Constraint ordering: [bu, bx, g, h, phi].
+    int m_0 = {{ phases_dims[0].nbu
+        + phases_dims[0].nbx_0
+        + phases_dims[0].ng
+        + phases_dims[0].nh_0
+        + phases_dims[0].nphi_0 }};
+
+    int *qp_binary = calloc(
+        m_0
+        {%- for jj in range(end=n_phases) %}
+        + ({{ end_idx[jj] - cost_start_idx[jj] }}) *
+            ({{ phases_dims[jj].nbu
+            + phases_dims[jj].nbx
+            + phases_dims[jj].ng
+            + phases_dims[jj].nh
+            + phases_dims[jj].nphi }})
+        {%- endfor %}
+        + {{ dims_e.nbx_e + dims_e.ng_e + dims_e.nh_e + dims_e.nphi_e }},
+        sizeof(int));
+
+    int offset = 0;
+
+    // Initial node: phase 0.
+    {%- set idxbinu_0 = constraints[0].idxbinu | default(value=[]) %}
+    {%- set idxbing_0 = constraints[0].idxbing | default(value=[]) %}
+
+    {%- for k in range(end=phases_dims[0].nbu) %}
+        {% if constraints[0].idxbu[k] in idxbinu_0 %}
+    qp_binary[offset + {{ k }}] = 1;
+        {%- endif %}
+    {%- endfor %}
+
+    {%- for j in idxbing_0 %}
+    qp_binary[offset + {{ phases_dims[0].nbu + phases_dims[0].nbx_0 }} + {{ j }}] = 1;
+    {%- endfor %}
+
+    offset += m_0;
+
+    // Intermediate nodes.
+    {%- for jj in range(end=n_phases) %}
+
+    {%- set idxbinu = constraints[jj].idxbinu | default(value=[]) %}
+    {%- set idxbinx = constraints[jj].idxbinx | default(value=[]) %}
+    {%- set idxbing = constraints[jj].idxbing | default(value=[]) %}
+
+    for (int i = {{ cost_start_idx[jj] }};
+            i < {{ end_idx[jj] }};
+            i++)
+    {
+        {%- for k in range(end=phases_dims[jj].nbu) %}
+            {% if constraints[jj].idxbu[k] in idxbinu %}
+        qp_binary[offset + {{ k }}] = 1;
+            {%- endif %}
+        {%- endfor %}
+
+        {%- for k in range(end=phases_dims[jj].nbx) %}
+            {% if constraints[jj].idxbx[k] in idxbinx %}
+        qp_binary[offset + {{ phases_dims[jj].nbu + k }}] = 1;
+            {%- endif %}
+        {%- endfor %}
+
+        {%- for j in idxbing %}
+        qp_binary[offset + {{ phases_dims[jj].nbu + phases_dims[jj].nbx }} + {{ j }}] = 1;
+        {%- endfor %}
+
+        offset += {{ phases_dims[jj].nbu
+            + phases_dims[jj].nbx
+            + phases_dims[jj].ng
+            + phases_dims[jj].nh
+            + phases_dims[jj].nphi }};
+    }
+
+    {%- endfor %}
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary", qp_binary);
+    free(qp_binary);
+{%- endif %}
+
+{%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
+    // binary constraints: binary horizon and suboptimality of branch and bound (also restored by a reset)
+    int qp_solver_binary_horizon = {{ solver_options.qp_solver_binary_horizon | default(value=-1) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary_horizon", &qp_solver_binary_horizon);
+    double qp_solver_rel_subopt = {{ solver_options.qp_solver_rel_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
+    double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- endif %}
 }
 
 /**

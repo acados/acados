@@ -382,10 +382,6 @@ class AcadosMultiphaseOcp:
             ocp.p_global_values = self.p_global_values
             ocp.solver_options = self.solver_options
 
-            # check for binary constraints
-            if self.constraints[i].has_binaries:
-                raise NotImplemented("Binary constraints not implemented for MOCPs.")
-
             # set phase dependent options
             ocp.solver_options.integrator_type = self.mocp_opts.integrator_type[i]
             ocp.solver_options.collocation_type = self.mocp_opts.collocation_type[i]

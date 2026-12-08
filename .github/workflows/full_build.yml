@@ -221,6 +221,14 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         python test_mixed_dynamics.py
 
+    - name: mixed-integer examples
+      working-directory: ${{ github.workspace }}/examples/acados_python/minmpc
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        python main.py
+        python multiphase_main.py
+
   py_non_ocp:
     needs: call_core_build
     runs-on: ubuntu-22.04

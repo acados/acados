@@ -3080,6 +3080,7 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
         free(qp_binary);
     }
 {%- endif %}
+
 {%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
     // binary constraints: binary horizon and suboptimality of branch and bound (also restored by a reset)
     int qp_solver_binary_horizon = {{ solver_options.qp_solver_binary_horizon | default(value=-1) }};
