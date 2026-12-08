@@ -8,7 +8,7 @@
 import numpy as np
 import casadi as ca
 
-from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver, casadi_length, latexify_plot
+from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver, latexify_plot
 import matplotlib.pyplot as plt
 
 latexify_plot()
