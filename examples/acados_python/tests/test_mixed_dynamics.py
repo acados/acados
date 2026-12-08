@@ -8,7 +8,7 @@
 import casadi as ca
 import numpy as np
 
-from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver
+from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpDims, AcadosOcpSolver
 
 
 def f_cont(x_cont, u):
@@ -62,7 +62,103 @@ def test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_depende
             iterates[integrator_type] = solver.get_iterate()
 
         assert iterates["IRK_WITH_DISCRETE"].allclose(iterates["GNSF_WITH_DISCRETE"]), \
-            f"{integrator_type} iterates differ for discrete-state dependency={depends_on_discrete_state}."
+            f"IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE iterates differ for discrete-state dependency={depends_on_discrete_state}."
+
+
+def test_mixed_dynamics_dependency_detection_supports_mx():
+    model = AcadosModel()
+    model.name = "mixed_dynamics_mx_dependency"
+    model.x = ca.MX.sym("x", 3)
+    model.xdot = ca.MX.sym("xdot", 2)
+    model.u = ca.MX.sym("u", 1)
+    model.f_impl_expr = ca.vertcat(model.x[0] + model.u[0] - model.xdot[0],
+                                   model.x[1] + model.xdot[1])
+    model.disc_dyn_expr = model.x[:1]
+
+    dims = AcadosOcpDims()
+    model.make_consistent(dims, mixed_dynamics=True)
+
+    assert dims.nu_cont == 2
+
+
+def test_mixed_dynamics_dimension_check_precedes_mx_dependency_analysis():
+    model = AcadosModel()
+    model.name = "mixed_dynamics_invalid_dimensions"
+    model.x = ca.MX.sym("x", 3)
+    model.xdot = ca.MX.sym("xdot", 1)
+    model.u = ca.MX.sym("u", 1)
+    model.f_impl_expr = model.x[0] + model.u[0] - model.xdot[0]
+    model.disc_dyn_expr = model.x[:1]
+
+    try:
+        model.make_consistent(AcadosOcpDims(), mixed_dynamics=True)
+    except ValueError as exc:
+        assert "nx_discr + nx_cont must match nx" in str(exc)
+    else:
+        raise AssertionError("invalid mixed-dynamics dimensions were accepted")
+
+
+def test_mixed_dynamics_with_only_discrete_states_needs_no_implicit_model():
+    model = AcadosModel()
+    model.name = "mixed_dynamics_fully_discrete"
+    model.x = ca.SX.sym("x", 2)
+    model.u = ca.SX.sym("u", 1)
+    model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], model.x[1])
+
+    dims = AcadosOcpDims()
+    model.make_consistent(dims, mixed_dynamics=True)
+
+    assert dims.nx_cont == 0
+    assert dims.nu_cont == dims.nu
+
+def test_mixed_dynamics_exact_hessian_with_non_square_control_state_block():
+    model = AcadosModel()
+    model.name = "mixed_dynamics_exact_hess_non_square"
+    model.x = ca.SX.sym("x", 5)
+    model.xdot = ca.SX.sym("xdot", 2)
+    model.u = ca.SX.sym("u", 2)
+    model.f_impl_expr = ca.vertcat(
+        model.x[0] * model.u[0] + model.x[1] * model.u[1] - model.xdot[0],
+        model.x[0] * model.u[1] + model.x[2] * model.u[0] - model.xdot[1],
+    )
+    model.disc_dyn_expr = model.x[:3]
+
+    ocp = AcadosOcp()
+    ocp.model = model
+    ocp.solver_options.N_horizon = 1
+    ocp.solver_options.tf = 1.0
+    ocp.solver_options.integrator_type = "IRK_WITH_DISCRETE"
+    ocp.solver_options.nlp_solver_type = "SQP"
+    ocp.solver_options.hessian_approx = "EXACT"
+    ocp.solver_options.sim_method_num_stages = 4
+    ocp.solver_options.sim_method_num_steps = 1
+
+    ocp.cost.cost_type = "LINEAR_LS"
+    ocp.cost.Vx = np.vstack((np.eye(5), np.zeros((2, 5))))
+    ocp.cost.Vu = np.vstack((np.zeros((5, 2)), np.eye(2)))
+    ocp.cost.W = np.eye(7)
+    ocp.cost.yref = np.zeros(7)
+    ocp.cost.cost_type_e = "LINEAR_LS"
+    ocp.cost.Vx_e = np.eye(5)
+    ocp.cost.W_e = np.eye(5)
+    ocp.cost.yref_e = np.zeros(5)
+    ocp.constraints.x0 = np.ones(5)
+
+    solver = AcadosOcpSolver(ocp, verbose=False)
+    assert solver.ocp.dims.nu_cont == 5
+    solver.set_flat("pi", np.array([0.0, 0.0, 0.0, 1.3, -0.7]))
+    solver.options_set("nlp_solver_max_iter", 1)
+    status = solver.solve()
+    assert status in (0, 2), f"mixed dynamics solver returned status {status}"
+
+    # For T=1, the continuous transition has the same mixed x_discr/u
+    # Hessian as its right-hand side. The linear least-squares cost adds
+    # no cross terms, so this block is an independent exact oracle.
+    expected_S_discrete = np.array([
+        [1.3, 0.0, -0.7],
+        [-0.7, 1.3, 0.0],
+    ])
+    np.testing.assert_allclose(solver.get_last_qp()["S_0"][:, :3], expected_S_discrete, atol=1e-10)
 
 
 def test_reformulate_with_history_augmented_states_first():
@@ -272,6 +368,12 @@ def test_double_integrator_control_history_multiphase(hess_approx):
 
 
 if __name__ == "__main__":
+
+    test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency()
+    test_mixed_dynamics_dependency_detection_supports_mx()
+    test_mixed_dynamics_dimension_check_precedes_mx_dependency_analysis()
+    test_mixed_dynamics_exact_hessian_with_non_square_control_state_block()
+    test_mixed_dynamics_with_only_discrete_states_needs_no_implicit_model()
 
     for hess_approx in ["GAUSS_NEWTON", "EXACT"]:
         iterate_ref, qp_ref = test_double_integrator_control_history(integrator_type = "DISCRETE", hess_approx=hess_approx)

@@ -322,7 +322,7 @@ def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, m
     x = model.x if nx_cont is None else model.x[-nx_cont:]
     xdot = model.xdot
 
-    if nx_cont is None or nu_cont <= casadi_length(model.u):
+    if nx_cont is None or nu_cont is None or nu_cont <= casadi_length(model.u):
         u = model.u
     else:
         u = ca.vertcat(model.u, model.x[:-nx_cont])

@@ -188,7 +188,7 @@ class AcadosOcpDims:
 
     @property
     def nx_cont(self):
-        """:math:`n_{x, \text{cont}}` - number of continuous states.
+        r""":math:`n_{x, \text{cont}}` - number of continuous states.
         Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nx.
         Type: int; default: None"""
         return self.__nx_cont
@@ -200,7 +200,7 @@ class AcadosOcpDims:
 
     @property
     def nu_cont(self):
-        """:math:`n_{u, \text{cont}}` - number of continuous controls.
+        r""":math:`n_{u, \text{cont}}` - number of inputs to the continuous dynamics, including discrete states when needed.
         Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nu.
         Type: int; default: None"""
         return self.__nu_cont

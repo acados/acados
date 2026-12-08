@@ -261,7 +261,9 @@ classdef AcadosModel < handle
             % mixed dynamics not implemented in MATLAB, still need dimensions for templates
             dims.nx_cont = dims.nx;
             dims.nx_discr = dims.nx;
-            dims.nu = dims.nu;
+            if isa(dims, 'AcadosOcpDims')
+                dims.nu_cont = dims.nu;
+            end
 
             % model output dimension nx_next: dimension of the next state
             if isa(dims, 'AcadosOcpDims')
