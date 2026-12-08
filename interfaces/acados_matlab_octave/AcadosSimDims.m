@@ -6,15 +6,10 @@
 % Licensed under the 2-Clause BSD License.
 
 
-% TODO this class is not used yet!
 classdef AcadosSimDims < handle
     properties
 
         nx     % number of states
-
-        nx_cont
-        nx_discr
-
         nu     % number of inputs
         nz     % number of algebraic variables
         np     % number of parameters
@@ -26,8 +21,6 @@ classdef AcadosSimDims < handle
 
             obj.nx = [];
             obj.nu = [];
-            obj.nx_cont = 0;
-            obj.nx_discr = 0;
             obj.nz = 0;
             obj.np = 0;
             obj.np_global = 0;
