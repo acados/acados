@@ -2916,6 +2916,16 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary", qp_binary);
     free(qp_binary);
 {%- endif %}
+
+{%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
+    // binary constraints: binary horizon and suboptimality of branch and bound (also restored by a reset)
+    int qp_solver_binary_horizon = {{ solver_options.qp_solver_binary_horizon | default(value=-1) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_binary_horizon", &qp_solver_binary_horizon);
+    double qp_solver_rel_subopt = {{ solver_options.qp_solver_rel_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
+    double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- endif %}
 }
 
 /**
