@@ -1046,17 +1046,6 @@ class AcadosModel():
             if casadi_length(self.xdot) != dims.nx and not mixed_dynamics:
                 raise ValueError(f"model.xdot must have length nx = {dims.nx}, got {casadi_length(self.xdot)}")
 
-        if mixed_dynamics:
-            dims.nx_cont = casadi_length(self.xdot)
-            dims.nx_discr = casadi_length(self.disc_dyn_expr)
-
-            if dims.nx_cont + dims.nx_discr != dims.nx:
-                raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
-        else:
-            # if no mixed dynamics are used, we need to set both nx_discr and nx_cont
-            dims.nx_discr = dims.nx
-            dims.nx_cont = dims.nx
-
         # nu
         if is_empty(self.u):
             self.u = casadi_symbol('u', 0, 1)
@@ -1076,6 +1065,24 @@ class AcadosModel():
         if is_empty(self.p_global):
             self.p_global = casadi_symbol('p_global', 0, 1)
         dims.np_global = casadi_length(self.p_global)
+
+        #  nx_cont, nu_cont, nx_discr
+        if mixed_dynamics:
+            dims.nx_cont = casadi_length(self.xdot)
+            dims.nx_discr = casadi_length(self.disc_dyn_expr)
+
+            if ca.depends_on(self.f_impl_expr, self.x[:dims.nx_discr]):
+                dims.nu_cont = dims.nx_cont + dims.nu_cont
+            else:
+                dims.nu_cont = dims.nu
+
+            if dims.nx_cont + dims.nx_discr != dims.nx:
+                raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
+        else:
+            # if no mixed dynamics are used, we still need to set these for the templates to work
+            dims.nx_discr = dims.nx
+            dims.nx_cont = dims.nx
+            dims.nu_cont = dims.nu
 
         # model output dimension nx_next: dimension of the next state
         if isinstance(dims, AcadosOcpDims):
