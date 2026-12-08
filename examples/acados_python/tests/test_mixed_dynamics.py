@@ -9,10 +9,30 @@ import casadi as ca
 import numpy as np
 
 from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpSolver
+from acados_template.acados_dims import AcadosOcpDims
 
 
 def f_cont(x_cont, u):
     return ca.vertcat(x_cont[1], u - 1.*x_cont[1]**2)
+
+
+def test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency():
+    for depends_on_discrete_state, expected_nu_cont in ((False, 1), (True, 2)):
+        model = AcadosModel()
+        model.name = f"mixed_dynamics_dependency_{depends_on_discrete_state}"
+        model.x = ca.SX.sym("x", 2)
+        model.xdot = ca.SX.sym("xdot", 1)
+        model.u = ca.SX.sym("u", 1)
+        continuous_dynamics = model.x[1] + model.u[0]
+        if depends_on_discrete_state:
+            continuous_dynamics += model.x[0]
+        model.f_impl_expr = continuous_dynamics - model.xdot
+        model.disc_dyn_expr = model.x[0] + model.u[0]
+
+        dims = AcadosOcpDims()
+        model.make_consistent(dims, mixed_dynamics=True)
+
+        assert dims.nu_cont == expected_nu_cont
 
 
 def test_reformulate_with_history_augmented_states_first():
@@ -99,6 +119,11 @@ def test_double_integrator_control_history(integrator_type, hess_approx):
     ocp.constraints.ug = max_deviation * np.ones(2)
 
     solver = AcadosOcpSolver(ocp, verbose=False)
+
+    if integrator_type in ("IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"):
+        assert solver.ocp.dims.nu_cont == nu
+        if integrator_type == "GNSF_WITH_DISCRETE":
+            assert solver.ocp.model.gnsf_model.u.shape[0] == nu
 
     # initializat at nonzero values to test exact Hessian
     solver.set_flat("u", 0.01*np.ones((nu*N_horizon)))

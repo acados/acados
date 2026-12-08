@@ -1071,8 +1071,8 @@ class AcadosModel():
             dims.nx_cont = casadi_length(self.xdot)
             dims.nx_discr = casadi_length(self.disc_dyn_expr)
 
-            if ca.depends_on(self.f_impl_expr, self.x[:dims.nx_discr]):
-                dims.nu_cont = dims.nx_cont + dims.nu_cont
+            if dims.nx_discr > 0 and ca.depends_on(self.f_impl_expr, self.x[:dims.nx_discr]):
+                dims.nu_cont = dims.nu + dims.nx_discr
             else:
                 dims.nu_cont = dims.nu
 
