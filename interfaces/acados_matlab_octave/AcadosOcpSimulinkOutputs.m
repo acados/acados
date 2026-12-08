@@ -28,6 +28,7 @@ classdef AcadosOcpSimulinkOutputs < handle
         sqp_iter
         hpipm_lq_sum
         hpipm_itref_c_sum
+        qp_iter_sum
         parameter_traj
         zoRO_Pk_matrices
         zoRO_K_matrices
@@ -53,6 +54,7 @@ classdef AcadosOcpSimulinkOutputs < handle
             obj.sqp_iter = 1;
             obj.hpipm_lq_sum = 0;
             obj.hpipm_itref_c_sum = 0;
+            obj.qp_iter_sum = 0;
             obj.parameter_traj = 0;
             obj.zoRO_Pk_matrices = 0;
             obj.zoRO_K_matrices = 0;

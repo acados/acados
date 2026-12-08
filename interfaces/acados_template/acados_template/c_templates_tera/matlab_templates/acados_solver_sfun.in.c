@@ -364,6 +364,10 @@ static void mdlInitializeSizes (SimStruct *S)
     {%- set n_outputs = n_outputs + 1 %}
   {%- endif %}
 
+  {%- if simulink_opts.outputs.qp_iter_sum == 1 %}
+    {%- set n_outputs = n_outputs + 1 %}
+  {%- endif %}
+
   {% if simulink_opts.outputs.parameter_traj == 1 %}
     {%- set n_outputs = n_outputs + 1 %}
   {%- endif %}
@@ -722,6 +726,11 @@ static void mdlInitializeSizes (SimStruct *S)
   {%- endif %}
 
   {%- if simulink_opts.outputs.hpipm_itref_c_sum == 1 %}
+    {%- set i_output = i_output + 1 %}
+    ssSetOutputPortVectorDimension(S, {{ i_output }}, 1 );
+  {%- endif %}
+
+  {%- if simulink_opts.outputs.qp_iter_sum == 1 %}
     {%- set i_output = i_output + 1 %}
     ssSetOutputPortVectorDimension(S, {{ i_output }}, 1 );
   {%- endif %}
@@ -1537,6 +1546,12 @@ static void mdlOutputs(SimStruct *S, int_T tid)
     {%- set i_output = i_output + 1 %}
     out_ptr = ssGetOutputPortRealSignal(S, {{ i_output }});
     ocp_nlp_get(nlp_solver, "hpipm_itref_c_sum", (void *) out_ptr);
+  {%- endif %}
+
+  {%- if simulink_opts.outputs.qp_iter_sum == 1 %}
+    {%- set i_output = i_output + 1 %}
+    out_ptr = ssGetOutputPortRealSignal(S, {{ i_output }});
+    ocp_nlp_get(nlp_solver, "qp_iter_sum", (void *) out_ptr);
   {%- endif %}
 
   {% if simulink_opts.outputs.parameter_traj == 1 %}

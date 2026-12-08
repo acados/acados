@@ -43,6 +43,7 @@ for i = 1:numel(output_names)
 end
 ocp.simulink_opts.outputs.hpipm_lq_sum = 1;
 ocp.simulink_opts.outputs.hpipm_itref_c_sum = 1;
+ocp.simulink_opts.outputs.qp_iter_sum = 1;
 
 ocp_solver = AcadosOcpSolver(ocp);
 ocp_solver.solve();
@@ -51,6 +52,7 @@ if ocp_solver.get('status') ~= 0
 end
 expected_lq_sum = ocp_solver.get('hpipm_lq_sum');
 expected_itref_c_sum = ocp_solver.get('hpipm_itref_c_sum');
+expected_qp_iter_sum = sum(ocp_solver.get('qp_iter_all'));
 if expected_lq_sum <= 0
     error('The BALANCE reference solve did not report an LQ fallback.');
 end
@@ -72,24 +74,33 @@ add_block('simulink/Sinks/To Workspace', [simulink_model '/hpipm_lq_sum_sink'], 
     'VariableName', 'hpipm_lq_sum_sim', 'SaveFormat', 'Timeseries');
 add_block('simulink/Sinks/To Workspace', [simulink_model '/hpipm_itref_c_sum_sink'], ...
     'VariableName', 'hpipm_itref_c_sum_sim', 'SaveFormat', 'Timeseries');
+add_block('simulink/Sinks/To Workspace', [simulink_model '/qp_iter_sum_sink'], ...
+    'VariableName', 'qp_iter_sum_sim', 'SaveFormat', 'Timeseries');
 add_line(simulink_model, [ocp.name '_ocp_solver/1'], 'hpipm_lq_sum_sink/1', 'autorouting', 'on');
 add_line(simulink_model, [ocp.name '_ocp_solver/2'], 'hpipm_itref_c_sum_sink/1', 'autorouting', 'on');
+add_line(simulink_model, [ocp.name '_ocp_solver/3'], 'qp_iter_sum_sink/1', 'autorouting', 'on');
 
 sim_output = sim(simulink_model, 'StopTime', '1', 'ReturnWorkspaceOutputs', 'on');
 lq_output = sim_output.get('hpipm_lq_sum_sim');
 itref_c_output = sim_output.get('hpipm_itref_c_sum_sim');
+qp_iter_sum_output = sim_output.get('qp_iter_sum_sim');
 fprintf('hpipm_lq_sum expected: %.16g, Simulink samples: %s\n', ...
     expected_lq_sum, mat2str(lq_output.Data(:)', 16));
 fprintf('hpipm_itref_c_sum expected: %.16g, Simulink samples: %s\n', ...
     expected_itref_c_sum, mat2str(itref_c_output.Data(:)', 16));
+fprintf('qp_iter_sum expected: %.16g, Simulink samples: %s\n', ...
+    expected_qp_iter_sum, mat2str(qp_iter_sum_output.Data(:)', 16));
 if isempty(lq_output.Data) || abs(lq_output.Data(1) - expected_lq_sum) > 1e-10
     error('First Simulink hpipm_lq_sum sample does not match the reference solve.');
 end
 if isempty(itref_c_output.Data) || abs(itref_c_output.Data(1) - expected_itref_c_sum) > 1e-10
     error('First Simulink hpipm_itref_c_sum sample does not match the reference solve.');
 end
+if isempty(qp_iter_sum_output.Data) || abs(qp_iter_sum_output.Data(1) - expected_qp_iter_sum) > 1e-10
+    error('First Simulink qp_iter_sum sample does not match the reference solve.');
+end
 
 close_system(simulink_model, 0);
 cd(original_directory);
 rmdir(ocp.code_gen_options.code_export_directory, 's');
-disp('HPIPM Simulink output ports match the reference SQP solve.');
+disp('HPIPM and QP iteration Simulink output ports match the reference SQP solve.');

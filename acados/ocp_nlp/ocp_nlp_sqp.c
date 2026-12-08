@@ -976,6 +976,14 @@ void ocp_nlp_sqp_get(void *config_, void *dims_, void *mem_, const char *field, 
         int *value = return_value_;
         *value = mem->stat_n;
     }
+    else if (!strcmp("qp_iter_sum", field))
+    {
+        double *value = return_value_;
+        *value = 0.0;
+        int n_rows = nlp_mem->iter < mem->stat_m ? nlp_mem->iter : mem->stat_m - 1;
+        for (int iter = 1; iter <= n_rows; iter++)
+            *value += mem->stat[iter * mem->stat_n + 5];
+    }
     else if (!strcmp("hpipm_lq_sum", field))
     {
         double *value = return_value_;
