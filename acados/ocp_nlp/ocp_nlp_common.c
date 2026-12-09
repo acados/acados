@@ -2123,6 +2123,10 @@ ocp_nlp_memory *ocp_nlp_memory_assign(ocp_nlp_config *config, ocp_nlp_dims *dims
 
     mem->compute_hess = 1;
 
+    mem->oscillation_residual_count = 0;
+    mem->oscillation_period2_count = 0;
+    mem->oscillation_lm_damping = 0;
+
     return mem;
 }
 
@@ -3017,33 +3021,114 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
     }
 }
 
+
+// oscillation detection tuning (residual compared in log10 units)
+static const double OSC_STALL_LOG_DECREASE = 0.3;      // require residual to drop by 10^0.3 (~2x) over the window
+static const double OSC_TWO_CYCLE_TOL = 0.02;          // r_k ~ r_{k-2}
+static const double OSC_TWO_CYCLE_MIN_AMPLITUDE = 0.04; // |r_k - r_{k-1}| must clearly exceed the tolerance
+static const int    OSC_TWO_CYCLE_MIN_COUNT = 2;       // consecutive iterations the 2-cycle must be seen
+static const double OSC_RESIDUAL_FLOOR = 1e-16;
+static const double OSC_DAMPING_COST_FACTOR = 9.0;
+static const double OSC_DAMPING_MIN = 1e-4;
+
+
+static void ocp_nlp_oscillation_reset(ocp_nlp_memory *mem)
+{
+    mem->oscillation_residual_count = 0;
+    mem->oscillation_period2_count = 0;
+}
+
+
+// Pushes the current residual into the window, returns true if the residual stagnates or cycles.
+static bool ocp_nlp_oscillation_detected(ocp_nlp_opts *opts, ocp_nlp_memory *mem, double residual)
+{
+    const int W = OCP_NLP_OSCILLATION_WINDOW;
+    double *r = mem->oscillation_log_residuals;
+
+    // non-finite or already converged: nothing to detect, restart the window
+    double tol = fmin(fmin(opts->tol_stat, opts->tol_eq), fmin(opts->tol_ineq, opts->tol_comp));
+    if (!isfinite(residual) || residual <= tol)
+    {
+        ocp_nlp_oscillation_reset(mem);
+        return false;
+    }
+
+    double log_residual = log10(fmax(residual, OSC_RESIDUAL_FLOOR));
+    if (mem->oscillation_residual_count == W)
+    {
+        memmove(r, r + 1, (W - 1) * sizeof(double));
+        r[W - 1] = log_residual;
+    }
+    else
+    {
+        r[mem->oscillation_residual_count++] = log_residual;
+    }
+
+    if (mem->oscillation_residual_count < W)
+        return false;
+
+    // no sufficient decrease over the whole window
+    bool stalled = r[W - 1] - r[0] > -OSC_STALL_LOG_DECREASE;
+
+    // alternating residuals: r_k ~ r_{k-2} ~ r_{k-4}, but r_k != r_{k-1}
+    bool two_cycle = fabs(r[W - 1] - r[W - 3]) < OSC_TWO_CYCLE_TOL &&
+                     fabs(r[W - 2] - r[W - 4]) < OSC_TWO_CYCLE_TOL &&
+                     fabs(r[W - 1] - r[W - 2]) > OSC_TWO_CYCLE_MIN_AMPLITUDE;
+    mem->oscillation_period2_count = two_cycle ? mem->oscillation_period2_count + 1 : 0;
+
+    return stalled || mem->oscillation_period2_count >= OSC_TWO_CYCLE_MIN_COUNT;
+}
+
+
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,
     ocp_nlp_workspace *work, double alpha, int iter, ocp_qp_in *qp_in)
 {
-    double scaling_factor;
+    if (iter == 0)
+    {
+        ocp_nlp_oscillation_reset(mem);
+        mem->oscillation_lm_damping = 0.0;
+    }
+
+    // regular (possibly adaptive) LM parameter
     if (opts->with_adaptive_levenberg_marquardt)
     {
         adaptive_levenberg_marquardt_update_mu(iter, alpha, opts, mem);
-        double reg_param = opts->adaptive_levenberg_marquardt_obj_scalar*mem->cost_value*mem->adaptive_levenberg_marquardt_mu;
-        opts->levenberg_marquardt = reg_param;
+        opts->levenberg_marquardt = opts->adaptive_levenberg_marquardt_obj_scalar *
+                                    mem->cost_value * mem->adaptive_levenberg_marquardt_mu;
     }
+
+    // oscillation detection: once triggered, the damping stays active until the next solve
+    if (opts->with_oscillation_detection && mem->oscillation_lm_damping == 0.0)
+    {
+        if (ocp_nlp_oscillation_detected(opts, mem, out->inf_norm_res))
+        {
+            ocp_nlp_get_cost_value_from_submodules(config, dims, in, out, opts, mem, work);
+            mem->oscillation_lm_damping = fmax(OSC_DAMPING_MIN,
+                OSC_DAMPING_COST_FACTOR * fmax(opts->levenberg_marquardt, fabs(mem->cost_value)));
+        }
+    }
+
+    // effective LM value
+    double lm = opts->levenberg_marquardt;
+    if (mem->oscillation_lm_damping > 0.0)
+        lm = fmax(lm, mem->oscillation_lm_damping);
+
     // Only add the Levenberg-Marquardt term when it is bigger than zero
-    if (mem->compute_hess && opts->levenberg_marquardt > 0.0)
+    if (mem->compute_hess && lm > 0.0)
     {
         int N = dims->N;
         int *nx = dims->nx;
         int *nu = dims->nu;
+        double scaling_factor;
         for (int i = 0; i <= N; i++)
         {
             config->cost[i]->model_get(config->cost[i], dims->cost[i], in->cost[i], "scaling", &scaling_factor);
-            // Levenberg Marquardt term: scaling_factor * levenberg_marquardt * eye()
-            blasfeo_ddiare(nu[i] + nx[i], scaling_factor * opts->levenberg_marquardt,
-                            mem->qp_in->RSQrq+i, 0, 0);
+            // Levenberg Marquardt term: scaling_factor * lm * eye()
+            blasfeo_ddiare(nu[i] + nx[i], scaling_factor * lm, qp_in->RSQrq+i, 0, 0);
         }
-    } // else: do nothing
+    }
 }
-
 
 
 static void collect_integrator_timings(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_memory *mem)
@@ -4959,4 +5044,12 @@ void ocp_nlp_timings_reset(ocp_nlp_timings *timings)
     timings->time_sim = 0.0;
     timings->time_sim_la = 0.0;
     timings->time_sim_ad = 0.0;
+}
+
+void ocp_nlp_memory_reset(ocp_nlp_memory *memory, ocp_nlp_opts *opts)
+{
+    ocp_nlp_oscillation_reset(memory);
+
+    // TODO add globalization memory, adaptive LM, etc.
+    // TODO call this on solver reset
 }

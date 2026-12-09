@@ -37,59 +37,6 @@
 #include "acados_c/ocp_qp_interface.h"
 
 
-enum { SQP_OSCILLATION_WINDOW = 6 };
-
-static const double sqp_oscillation_delta = 0.3;
-static const double sqp_oscillation_tau = 0.02;
-static const double sqp_oscillation_lm_damping_floor = 1e-4;
-static const double sqp_oscillation_lm_damping_multiplier = 9.0;
-
-typedef struct
-{
-    double log_residuals[SQP_OSCILLATION_WINDOW];
-    int count;
-    int period2_count;
-} sqp_residual_oscillation_detector;
-
-
-static bool sqp_detect_residual_oscillation(sqp_residual_oscillation_detector *detector, ocp_nlp_res *nlp_res)
-{
-    double residual = fmax(fmax(nlp_res->inf_norm_res_stat, nlp_res->inf_norm_res_eq),
-                           fmax(nlp_res->inf_norm_res_ineq, nlp_res->inf_norm_res_comp));
-    if (!isfinite(residual))
-    {
-        detector->count = 0;
-        detector->period2_count = 0;
-        return false;
-    }
-
-    double log_residual = log10(fmax(residual, 1e-16));
-    if (detector->count == SQP_OSCILLATION_WINDOW)
-    {
-        memmove(detector->log_residuals, detector->log_residuals + 1,
-                (SQP_OSCILLATION_WINDOW - 1) * sizeof(double));
-        detector->log_residuals[SQP_OSCILLATION_WINDOW - 1] = log_residual;
-    }
-    else
-    {
-        detector->log_residuals[detector->count++] = log_residual;
-        if (detector->count < SQP_OSCILLATION_WINDOW)
-            return false;
-    }
-
-    bool stalled = detector->log_residuals[SQP_OSCILLATION_WINDOW - 1] - detector->log_residuals[0]
-                   > -sqp_oscillation_delta;
-    bool two_cycle = fabs(detector->log_residuals[SQP_OSCILLATION_WINDOW - 1] -
-                          detector->log_residuals[SQP_OSCILLATION_WINDOW - 3]) < sqp_oscillation_tau &&
-                     fabs(detector->log_residuals[SQP_OSCILLATION_WINDOW - 1] -
-                          detector->log_residuals[SQP_OSCILLATION_WINDOW - 2]) > 2.0 * sqp_oscillation_tau;
-    detector->period2_count = two_cycle ? detector->period2_count + 1 : 0;
-
-    return stalled || detector->period2_count >= 2;
-}
-
-
-
 /************************************************
  * options
  ************************************************/
@@ -566,9 +513,6 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     nlp_mem->iter = 0;
     double prev_levenberg_marquardt = 0.0;
     int globalization_status;
-    sqp_residual_oscillation_detector oscillation_detector = {0};
-    double oscillation_lm_damping = 0.0;
-
     double timeout_previous_time_tot = 0.;
     double timeout_time_prev_iter = 0.;
 
@@ -595,33 +539,14 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             {
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
-            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
-            nlp_timings->time_lin += acados_toc(&timer1);
-
             // compute nlp residuals
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
 
-            if (nlp_opts->with_oscillation_detection)
-            {
-                bool residual_stagnating = sqp_detect_residual_oscillation(&oscillation_detector, nlp_res);
-                if (residual_stagnating && oscillation_lm_damping == 0.0)
-                {
-                    ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out,
-                        nlp_opts, nlp_mem, nlp_work);
-                    oscillation_lm_damping = fmax(sqp_oscillation_lm_damping_floor,
-                        sqp_oscillation_lm_damping_multiplier *
-                        fmax(nlp_opts->levenberg_marquardt, fabs(nlp_mem->cost_value)));
-                }
-                if (oscillation_lm_damping > 0.0)
-                {
-                    ocp_nlp_opts oscillation_lm_opts = *nlp_opts;
-                    oscillation_lm_opts.with_adaptive_levenberg_marquardt = false;
-                    oscillation_lm_opts.levenberg_marquardt = oscillation_lm_damping;
-                    ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out,
-                        &oscillation_lm_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
-                }
-            }
+            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out,
+                nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
+
+            nlp_timings->time_lin += acados_toc(&timer1);
         }
 
         // Initialize globalization strategies (do not move outside the SQP loop)
@@ -644,7 +569,8 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         {
             print_iteration(nlp_mem->iter, config, nlp_res, mem, nlp_opts, prev_levenberg_marquardt, qp_status, qp_iter);
         }
-        prev_levenberg_marquardt = nlp_opts->levenberg_marquardt + oscillation_lm_damping;
+
+        prev_levenberg_marquardt = fmax(nlp_opts->levenberg_marquardt, nlp_mem->oscillation_lm_damping);
 
         // QP scaling
         acados_tic(&timer1);

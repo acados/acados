@@ -44,6 +44,7 @@ extern "C" {
 #include "acados/utils/external_function_generic.h"
 #include "acados/utils/types.h"
 
+#define OCP_NLP_OSCILLATION_WINDOW 4
 
 /************************************************
  * config
@@ -416,6 +417,7 @@ void ocp_nlp_timings_get(ocp_nlp_config *config, ocp_nlp_timings *timings, const
 void ocp_nlp_timings_reset(ocp_nlp_timings *timings);
 
 
+
 /************************************************
  * memory
  ************************************************/
@@ -485,6 +487,11 @@ typedef struct ocp_nlp_memory
     double adaptive_levenberg_marquardt_mu;
     double adaptive_levenberg_marquardt_mu_bar;
 
+    double oscillation_log_residuals[OCP_NLP_OSCILLATION_WINDOW];
+    int oscillation_residual_count;
+    int oscillation_period2_count;
+    double oscillation_lm_damping;  // 0.0: inactive, otherwise LM value that overrides the regular one
+
     bool *set_sim_guess; // indicate if there is new explicitly provided guess for integration variables
     double *primal_step_norm;
     double *dual_step_norm;
@@ -503,6 +510,9 @@ ocp_nlp_memory *ocp_nlp_memory_assign(ocp_nlp_config *config, ocp_nlp_dims *dims
 void ocp_nlp_memory_get(ocp_nlp_config *config, ocp_nlp_memory *nlp_mem, const char *field, void *return_value_);
 //
 void ocp_nlp_memory_get_at_stage(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_memory *nlp_mem, int stage, const char *field, void *return_value_);
+
+
+void ocp_nlp_memory_reset(ocp_nlp_memory *memory, ocp_nlp_opts *opts);
 
 /************************************************
  * workspace
