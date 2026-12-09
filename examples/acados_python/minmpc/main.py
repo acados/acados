@@ -13,6 +13,7 @@ Reference tracking of  x_dot = x^3 - u,  u in {0,1}
     s.t.  x_0 = 0.9
           x_{k+1} = F_RK4(x_k, u_k),   k = 0..N-1
           0 <= u_k <= 1
+          u_k binary, minimum uptime of the binary input
 
 N = 30, t_s = 0.05 s  ->  T = 1.5 s
 
@@ -20,14 +21,18 @@ Example taken from Ghezzi et al.:
 A sequential Benders-based mixed-integer quadratic programming algorithm and its implementation in the CAMINO toolbox
 
 inspired by a textbook example of the MPC book by Rawlings, Mayne, Diehl
+
+The dwell times are given per binary input, here only for input 0:
+    AcadosMixedIntegerOcpSolver(ocp, dwell_times={0: DwellTime(min_uptime=2)})
+The solver augments the state with the history of this input only. The history is passed to the solver as an array
+of shape (N_u_history, number of inputs with history), newest value first, and is updated with solver.update_u_history.
 """
 
 import numpy as np
 import casadi as ca
 import matplotlib.pyplot as plt
-from acados_template import AcadosOcp, AcadosModel, AcadosMixedIntegerOcpSolver, plot_trajectories, AcadosSim, AcadosSimSolver
-import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
+from acados_template import AcadosOcp, AcadosModel, AcadosMixedIntegerOcpSolver, plot_trajectories, AcadosSim, AcadosSimSolver, DwellTime
 
 
 N = 30
@@ -56,7 +61,7 @@ def create_model() -> AcadosModel:
     model.cost_y_expr_e = x
     return model
 
-def create_plant() -> ca.Function:
+def create_plant() -> AcadosSimSolver:
     sim = AcadosSim()
     sim.model = create_model()
     sim.solver_options.T = TS
@@ -72,8 +77,8 @@ def create_solver(min_uptime: int = 2) -> AcadosMixedIntegerOcpSolver:
 
     ocp.model = create_model()
 
+    # IRK becomes IRK_WITH_DISCRETE: the history states are discrete, x is integrated
     ocp.solver_options.integrator_type = "IRK"
-    ocp.constraints.idxbinu = np.array([0])
 
     # cost: 0.5 * W * (x - x_ref)^2 with W = 2  ->  (x - x_ref)^2
     ocp.cost.cost_type = "NONLINEAR_LS"
@@ -83,11 +88,15 @@ def create_solver(min_uptime: int = 2) -> AcadosMixedIntegerOcpSolver:
     ocp.cost.yref = np.array([X_REF])
     ocp.cost.yref_e = np.array([X_REF])
 
-    # initial augmented state: control history followed by the current state
+    # initial state of the original model; the control history is initialized as "off" and
+    # passed to solve_for_x0 via u_history
     ocp.constraints.x0 = np.array([X0])
+
+    # binary input: bounds [0, 1] and declared binary. The dwell times are given per binary input below.
     ocp.constraints.idxbu = np.array([0])
     ocp.constraints.lbu = np.array([0.0])
     ocp.constraints.ubu = np.array([1.0])
+    ocp.constraints.idxbinu = np.array([0])
 
     # solver options
     ocp.solver_options.nlp_solver_type = "SQP_RTI"
@@ -101,7 +110,7 @@ def create_solver(min_uptime: int = 2) -> AcadosMixedIntegerOcpSolver:
     ocp.solver_options.qp_solver_iter_max = 100
     ocp.solver_options.cost_scaling = np.ones((N+1,))
 
-    return AcadosMixedIntegerOcpSolver(ocp, min_uptime=min_uptime)
+    return AcadosMixedIntegerOcpSolver(ocp, dwell_times={0: DwellTime(min_uptime=min_uptime)})
 
 
 def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
@@ -122,15 +131,17 @@ def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
     fig.tight_layout()
 
 
+def zero_history(solver: AcadosMixedIntegerOcpSolver) -> np.ndarray:
+    """History of the binary inputs before the first step: all off. Shape (N_u_history, n inputs with history)."""
+    return np.zeros((solver.N_u_history, len(solver.history_inputs)))
+
+
 def solve_open_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
 
-    # solve relaxed problem without minimum uptime constraints
-    # u_history = np.zeros(min_uptime)
-    # x0_aug = np.concatenate((u_history, [X0]))
-
+    # solve relaxed problem without minimum uptime constraints, history is "off" as given by the x0 of the ocp
     num_iter_relaxed = 10
     for _ in range(num_iter_relaxed):
-        solver.solve_for_x0_relaxed(np.array([X0]))
+        solver.solve_for_x0_relaxed(np.array([X0]), u_history=zero_history(solver))
 
     iterate_relaxed = solver.get_iterate()
 
@@ -172,7 +183,7 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
         u_cl = np.zeros((N_SIM, 1))
         x_cl[0] = X0
 
-        u_history = np.zeros(min_uptime)
+        u_history = zero_history(solver)
 
         solver.reset()
 
@@ -202,9 +213,10 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
             # simulate the plant
             x_cl[k + 1] = plant.simulate(x_cl[k], u0)
 
-            if min_uptime > 0:
-                u_history[1:] = u_history[:-1]
-                u_history[0] = u0.item()
+            # newest applied value first, oldest dropped (no-op if the dwell times need no history)
+            u_history = solver.update_u_history(u_history, u0)
+
+        check_min_uptime(u_cl, min_uptime)
 
         cl_cost = np.sum((x_cl - x_ref_traj[:N_SIM+1]) ** 2)
         print(f"{N_bin =}: closed-loop cost over {N_SIM} steps: {cl_cost:.6f}")
@@ -217,6 +229,22 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
           [np.arange(N_SIM + 1) * TS]*2,
           x_ref_traj[:N_SIM+1]
     )
+
+
+def check_min_uptime(u_cl: np.ndarray, min_uptime: int):
+    """Every completed run of ones in the closed-loop input has to last at least min_uptime samples."""
+    u = np.round(u_cl.reshape(-1)).astype(int)
+    k = 0
+    while k < len(u):
+        if u[k] == 1 and (k == 0 or u[k - 1] == 0):
+            end = k
+            while end < len(u) and u[end] == 1:
+                end += 1
+            if end < len(u) and end - k < min_uptime:  # run ended inside the simulation
+                raise AssertionError(f"minimum uptime violated: run of ones of length {end - k} at step {k}")
+            k = end
+        else:
+            k += 1
 
 
 def main():

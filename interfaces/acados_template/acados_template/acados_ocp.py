@@ -3015,9 +3015,9 @@ class AcadosOcp:
                 raise ValueError(f"{name} must be at least 1 or None, got {val}.")
 
         # time grid, in multiples of dt0
+        if self.solver_options.time_steps is None or np.size(self.solver_options.time_steps) == 0:
+            self._make_consistent_discretization()
         time_steps = self.solver_options.time_steps
-        if time_steps is None or np.size(time_steps) == 0:
-            raise ValueError("solver_options.time_steps must be set (or call _make_consistent_discretization()).")
         time_steps = np.asarray(time_steps, dtype=float)
         if time_steps.ndim != 1 or not np.all(np.isfinite(time_steps)) or np.any(time_steps <= 0):
             raise ValueError("time_steps must be a 1D array of finite, strictly positive values.")
