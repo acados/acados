@@ -1138,7 +1138,7 @@ class AcadosOcpOptions:
 
         When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start > 1.
+        NOTE: Only used if qp_solver_warm_start < 2.
 
         Type: int >= 0
         Default: 2
@@ -2894,7 +2894,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
         When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start > 1.
+        NOTE: Only used if qp_solver_warm_start < 2.
 
         Type: int >= 0
         Default: :code:`None`
