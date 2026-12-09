@@ -162,7 +162,7 @@ def main(formulation='s_slack', plot_traj=True):
         slack_cost = ocp_solver.get_cost(per_stage=False, slacks_cost_only=True)
         slack_cost_per_stage = ocp_solver.get_cost(per_stage=True, slacks_cost_only=True)
 
-        assert np.sum(slack_cost_per_stage) == slack_cost
+        assert np.allclose(np.sum(slack_cost_per_stage), slack_cost)
 
         iterate = ocp_solver.get_iterate().flatten()
         # only l1 penalty wit weight 1, so summed and scaled violation equals the slack cost
