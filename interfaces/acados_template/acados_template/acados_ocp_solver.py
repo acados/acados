@@ -129,9 +129,9 @@ class AcadosOcpSolver:
                     dims_gnsf = copy.copy(dims)
                     nx_discr = dims.nx_discr
                     model_gnsf.x = model.x[nx_discr:]
-                    model_gnsf.u = ca.vertcat(model.u, model.x[:nx_discr])
+                    model_gnsf.u = ca.vertcat(model.u, model.x[:nx_discr]) if dims.nu_cont > dims.nu else model.u
                     dims_gnsf.nx = dims.nx_cont
-                    dims_gnsf.nu = dims.nu + nx_discr
+                    dims_gnsf.nu = dims.nu_cont
                     detect_gnsf_structure(model_gnsf, dims_gnsf)
                     model.gnsf_model = model_gnsf.gnsf_model
                 elif integrator_type == 'GNSF':
@@ -149,9 +149,9 @@ class AcadosOcpSolver:
                     dims = copy.copy(ocp.dims)
                     nx_discr = ocp.dims.nx_discr
                     model.x = ocp.model.x[nx_discr:]
-                    model.u = ca.vertcat(ocp.model.u, ocp.model.x[:nx_discr])
+                    model.u = ca.vertcat(ocp.model.u, ocp.model.x[:nx_discr]) if dims.nu_cont > dims.nu else ocp.model.u
                     dims.nx = ocp.dims.nx_cont
-                    dims.nu = ocp.dims.nu + nx_discr
+                    dims.nu = ocp.dims.nu_cont
                     detect_gnsf_structure(model, dims)
                     ocp.model.gnsf_model = model.gnsf_model
                 elif ocp.solver_options.integrator_type == 'GNSF':

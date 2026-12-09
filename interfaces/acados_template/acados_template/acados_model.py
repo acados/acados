@@ -1046,17 +1046,6 @@ class AcadosModel():
             if casadi_length(self.xdot) != dims.nx and not mixed_dynamics:
                 raise ValueError(f"model.xdot must have length nx = {dims.nx}, got {casadi_length(self.xdot)}")
 
-        if mixed_dynamics:
-            dims.nx_cont = casadi_length(self.xdot)
-            dims.nx_discr = casadi_length(self.disc_dyn_expr)
-
-            if dims.nx_cont + dims.nx_discr != dims.nx:
-                raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
-        else:
-            # if no mixed dynamics are used, we need to set both nx_discr and nx_cont
-            dims.nx_discr = dims.nx
-            dims.nx_cont = dims.nx
-
         # nu
         if is_empty(self.u):
             self.u = casadi_symbol('u', 0, 1)
@@ -1076,6 +1065,38 @@ class AcadosModel():
         if is_empty(self.p_global):
             self.p_global = casadi_symbol('p_global', 0, 1)
         dims.np_global = casadi_length(self.p_global)
+
+        #  nx_cont, nu_cont, nx_discr
+        if mixed_dynamics:
+            dims.nx_cont = casadi_length(self.xdot)
+            dims.nx_discr = casadi_length(self.disc_dyn_expr)
+
+            if dims.nx_cont + dims.nx_discr != dims.nx:
+                raise ValueError("With mixed dynamics, nx_discr + nx_cont must match nx.")
+
+            if dims.nx_cont == 0:
+                dims.nu_cont = dims.nu
+            elif not is_empty(self.f_impl_expr):
+                jac_x = ca.jacobian(self.f_impl_expr, self.x)
+                depends_on_discrete_states = jac_x[:, :dims.nx_discr].sparsity().nnz() > 0
+                dims.nu_cont = dims.nu + dims.nx_discr if depends_on_discrete_states else dims.nu
+            elif self.gnsf_model is not None:
+                dims.nu_cont = casadi_length(self.gnsf_model.u)
+                if not dims.nu <= dims.nu_cont <= dims.nu + dims.nx_discr:
+                    raise ValueError(
+                        "With mixed dynamics, gnsf_model.u must contain model.u and "
+                        "between zero and nx_discr discrete-state inputs."
+                    )
+            else:
+                raise ValueError(
+                    "With mixed dynamics, model.f_impl_expr must be provided unless "
+                    "a user-supplied gnsf_model is used."
+                )
+        else:
+            # if no mixed dynamics are used, we still need to set these for the templates to work
+            dims.nx_discr = dims.nx
+            dims.nx_cont = dims.nx
+            dims.nu_cont = dims.nu
 
         # model output dimension nx_next: dimension of the next state
         if isinstance(dims, AcadosOcpDims):

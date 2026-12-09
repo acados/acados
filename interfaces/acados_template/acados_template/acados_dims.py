@@ -84,6 +84,7 @@ class AcadosOcpDims:
         self.__nx_next = None
 
         self.__nx_cont = None
+        self.__nu_cont = None
         self.__nx_discr = None
 
         # cost
@@ -187,7 +188,8 @@ class AcadosOcpDims:
 
     @property
     def nx_cont(self):
-        """:math:`n_{x, \text{cont}}` - number of continuous states.
+        r""":math:`n_{x, \text{cont}}` - number of continuous states.
+        Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nx.
         Type: int; default: None"""
         return self.__nx_cont
 
@@ -197,8 +199,22 @@ class AcadosOcpDims:
         self.__nx_cont = nx_cont
 
     @property
+    def nu_cont(self):
+        r""":math:`n_{u, \text{cont}}` - number of inputs to the continuous dynamics, including discrete states when needed.
+        Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nu.
+        Currently, nu_cont takes values in [nu, nu + nx_discr].
+        Type: int; default: None"""
+        return self.__nu_cont
+
+    @nu_cont.setter
+    def nu_cont(self, nu_cont):
+        check_int_value("nu_cont", nu_cont, nonnegative=True)
+        self.__nu_cont = nu_cont
+
+    @property
     def nx_discr(self):
         """:math:`n_{x, \text{discr}}` - number of discrete states.
+        Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nx.
         Type: int; default: None"""
         return self.__nx_discr
 

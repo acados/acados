@@ -17,6 +17,7 @@ classdef AcadosOcpDims < handle
         nx_cont
         nx_discr
         nu     % number of inputs
+        nu_cont
         nz     % number of algebraic variables
         np     % number of parameters
         nx_next % number of states at next time step
@@ -76,6 +77,7 @@ classdef AcadosOcpDims < handle
             obj.nx_cont = 0;
             obj.nx_discr = 0;
             obj.nu = 0;
+            obj.nu_cont = 0;
             obj.nz = 0;
             obj.np = 0;
             obj.nx_next = [];

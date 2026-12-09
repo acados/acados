@@ -25,12 +25,17 @@
  * x = (y, z)
  * dot z = f(z, y_k, u_k) on [t_k, t_{k+1}]
  * y_{k+1} = g(z_k, y_k, u_k)
- * NOTE: discrete states are first such that ux = (u, y, z) as the integrator treats (u,y) as controls
+ * NOTE: discrete states are first such that ux = (u, y, z) as the integrator treats the first nu_cont components of (u,y) as controls
+ * NOTE: If used via the python interface, nu_cont takes values in {nu, nu+nx_discr}.
+ * The implementation here is more general and also allows nu_cont in {0, 1, ..., nu+nx_discr}
  ************************************************/
 
 /************************************************
  * dims
  ************************************************/
+
+
+
 
 acados_size_t ocp_nlp_dynamics_mixed_dims_calculate_size(void *config_)
 {
@@ -69,8 +74,11 @@ void *ocp_nlp_dynamics_mixed_dims_assign(void *config_, void *raw_memory)
     // set defaults, otherwise values might be not defined when setting nx, nx_cont, nx_discr
     dims->nx = 0;
     dims->nx_cont = 0;
+    dims->nu_cont = -1;
     dims->nu = 0;
-
+    dims->nx_discr = -1;
+    dims->nx_discr_sens = -1;
+    dims->nu_sens = -1;
     return dims;
 }
 
@@ -103,6 +111,11 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
     {
         dims->nu = *value;
     }
+    else if (!strcmp(field, "nu_cont"))
+    {
+        dims->nu_cont = *value;
+        sim_config_->dims_set(sim_config_, dims->sim, "nu", value);
+    }
     else if (!strcmp(field, "nu1"))
     {
         dims->nu1 = *value;
@@ -118,11 +131,13 @@ void ocp_nlp_dynamics_mixed_dims_set(void *config_, void *dims_, const char *fie
         sim_config_->dims_set(sim_config_, dims->sim, field, value);
     }
 
-    if (!strcmp(field, "nx") || !strcmp(field, "nx_cont") || !strcmp(field, "nu"))
-    {
-        int nu_sim = dims->nu + dims->nx - dims->nx_cont;
-        sim_config_->dims_set(sim_config_, dims->sim, "nu", &nu_sim);
-    }
+    // update dependent dimensions
+    dims->nx_discr = dims->nx - dims->nx_cont;
+    dims->nu_sens = dims->nu_cont < dims->nu ? dims->nu_cont : dims->nu;
+    dims->nx_discr_sens = dims->nu_cont > dims->nu ? dims->nu_cont - dims->nu : 0;
+
+    if (dims->nx_discr_sens > dims->nx_discr)
+        dims->nx_discr_sens = dims->nx_discr;
 }
 
 
@@ -141,6 +156,10 @@ void ocp_nlp_dynamics_mixed_dims_get(void *config_, void *dims_, const char *fie
     else if (!strcmp(field, "nx_cont"))
     {
         *value = dims->nx_cont;
+    }
+    else if (!strcmp(field, "nu_cont"))
+    {
+        *value = dims->nu_cont;
     }
     else if (!strcmp(field, "nx1"))
     {
@@ -339,6 +358,11 @@ acados_size_t ocp_nlp_dynamics_mixed_memory_calculate_size(void *config_, void *
     int nu = dims->nu;
     int nx1 = dims->nx1;
 
+    if (dims->nu_cont < nu || dims->nu_cont > nu + dims->nx_discr)
+    {
+        exit(1);
+    }
+
     acados_size_t size = 0;
 
     size += sizeof(ocp_nlp_dynamics_mixed_memory);
@@ -413,11 +437,7 @@ struct blasfeo_dvec *ocp_nlp_dynamics_mixed_memory_get_adj_ptr(void *memory_)
 
 void ocp_nlp_dynamics_mixed_memory_set(void *config_, void *dims_, void *mem_, const char *field, void* value)
 {
-    // ocp_nlp_dynamics_config *config = config_;
-    // ocp_nlp_dynamics_mixed_dims *dims = dims_;
     ocp_nlp_dynamics_mixed_memory *mem = mem_;
-
-    // sim_config *sim = config->sim_solver;
 
     if (!strcmp(field, "ux_ptr"))
     {
@@ -659,11 +679,10 @@ static void ocp_nlp_dynamics_mixed_prepare_sim_input(ocp_nlp_dynamics_config *co
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = dims->nx - dims->nx_cont;
+    int nx_discr = dims->nx_discr;
     work->sim_in->model = model->sim_model;
     work->sim_in->T = model->T;
-    blasfeo_unpack_dvec(dims->nu, mem->ux, 0, work->sim_in->u, 1);
-    blasfeo_unpack_dvec(nx_discr, mem->ux, dims->nu, work->sim_in->u + dims->nu, 1);
+    blasfeo_unpack_dvec(dims->nu_cont, mem->ux, 0, work->sim_in->u, 1);
     blasfeo_unpack_dvec(dims->nx_cont, mem->ux, dims->nu + nx_discr, work->sim_in->x, 1);
 
     if (mem->set_sim_guess != NULL && mem->set_sim_guess[0])
@@ -679,7 +698,7 @@ static void ocp_nlp_dynamics_mixed_evaluate_discrete(ocp_nlp_dynamics_mixed_dims
         ocp_nlp_dynamics_mixed_model *model, ocp_nlp_dynamics_mixed_memory *mem,
         ocp_nlp_dynamics_mixed_workspace *work, int compute_jac, int compute_hess)
 {
-    if (dims->nx - dims->nx_cont == 0)
+    if (dims->nx_discr == 0)
         return;
 
     ext_fun_arg_t ext_fun_type_in[3];
@@ -754,10 +773,10 @@ static void ocp_nlp_dynamics_mixed_evaluate_sim(ocp_nlp_dynamics_config *config,
     if (dims->nx_cont == 0)
         return;
 
-    int nvar = dims->nu + dims->nx;
+    int nvar_sim = dims->nu_cont + dims->nx_cont;
     if (compute_forw)
     {
-        for (int jj = 0; jj < dims->nx_cont * nvar; jj++)
+        for (int jj = 0; jj < dims->nx_cont * nvar_sim; jj++)
             work->sim_in->S_forw[jj] = 0.0;
         for (int jj = 0; jj < dims->nx_cont; jj++)
             work->sim_in->S_forw[jj * (dims->nx_cont + 1)] = 1.0;
@@ -766,10 +785,10 @@ static void ocp_nlp_dynamics_mixed_evaluate_sim(ocp_nlp_dynamics_config *config,
 
     if (compute_hess)
     {
-        for (int jj = 0; jj < nvar; jj++)
+        for (int jj = 0; jj < nvar_sim; jj++)
             work->sim_in->S_adj[jj] = 0.0;
         blasfeo_unpack_dvec(dims->nx_cont, mem->pi,
-                dims->nx - dims->nx_cont, work->sim_in->S_adj, 1);
+                dims->nx_discr, work->sim_in->S_adj, 1);
     }
 
     bool sens_forw_bkp = false;
@@ -804,14 +823,19 @@ static void ocp_nlp_dynamics_mixed_store_sim_jac(ocp_nlp_dynamics_mixed_dims *di
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = dims->nx - dims->nx_cont;
+    int nx_discr = dims->nx_discr;
+
     blasfeo_pack_tran_dmat(dims->nx_cont, dims->nx_cont, work->sim_out->S_forw,
             dims->nx_cont, mem->BAbt, dims->nu + nx_discr, nx_discr);
-    blasfeo_pack_tran_dmat(dims->nx_cont, dims->nu,
+
+    blasfeo_dgese(dims->nu, dims->nx_cont, 0.0, mem->BAbt, 0, nx_discr);
+    blasfeo_pack_tran_dmat(dims->nx_cont, dims->nu_sens,
             work->sim_out->S_forw + dims->nx_cont * dims->nx_cont,
             dims->nx_cont, mem->BAbt, 0, nx_discr);
-    blasfeo_pack_tran_dmat(dims->nx_cont, nx_discr,
-            work->sim_out->S_forw + dims->nx_cont * (dims->nx_cont + dims->nu),
+
+    blasfeo_dgese(nx_discr, dims->nx_cont, 0.0, mem->BAbt, dims->nu, nx_discr);
+    blasfeo_pack_tran_dmat(dims->nx_cont, dims->nx_discr_sens,
+            work->sim_out->S_forw + dims->nx_cont * (dims->nx_cont + dims->nu_sens),
             dims->nx_cont, mem->BAbt, dims->nu, nx_discr);
 }
 
@@ -822,20 +846,31 @@ static void ocp_nlp_dynamics_mixed_store_sim_hess(ocp_nlp_dynamics_mixed_dims *d
     if (dims->nx_cont == 0)
         return;
 
-    int nx_discr = dims->nx - dims->nx_cont;
+    int nx_discr = dims->nx_discr;
     int nx_cont = dims->nx_cont;
+    int nx = dims->nx;
     int nu = dims->nu;
-    int nvar = dims->nx + nu;
+    int nvar_sim = nx_cont + dims->nu_cont;
+    int nvar = nx + nu;
     double *S_hess = work->sim_out->S_hess;
 
     blasfeo_dgese(nvar, nvar, 0.0, &work->hess_cont, 0, 0);
 
-    blasfeo_pack_dmat(nu, nu, S_hess + nx_cont * nvar + nx_cont, nvar, &work->hess_cont, 0, 0);
-    blasfeo_pack_dmat(nx_discr, nu, S_hess + nx_cont * nvar + nx_cont + nu, nvar, &work->hess_cont, nu, 0);
-    blasfeo_pack_dmat(nx_cont, nu, S_hess + nx_cont * nvar, nvar, &work->hess_cont, nu + nx_discr, 0);
-    blasfeo_pack_dmat(nx_discr, nx_discr, S_hess + (nx_cont + nu) * nvar + nx_cont + nu, nvar, &work->hess_cont, nu, nu);
-    blasfeo_pack_dmat(nx_cont, nx_discr, S_hess + (nx_cont + nu) * nvar, nvar, &work->hess_cont, nu + nx_discr, nu);
-    blasfeo_pack_dmat(nx_cont, nx_cont, S_hess, nvar, &work->hess_cont, nu + nx_discr, nu + nx_discr);
+    blasfeo_pack_dmat(dims->nu_sens, dims->nu_sens, S_hess + nx_cont * nvar_sim + nx_cont,
+            nvar_sim, &work->hess_cont, 0, 0);
+    blasfeo_pack_dmat(dims->nx_discr_sens, dims->nu_sens,
+            S_hess + nx_cont * nvar_sim + nx_cont + dims->nu_sens,
+            nvar_sim, &work->hess_cont, nu, 0);
+    blasfeo_pack_dmat(nx_cont, dims->nu_sens, S_hess + nx_cont * nvar_sim,
+            nvar_sim, &work->hess_cont, nu + nx_discr, 0);
+    blasfeo_pack_dmat(dims->nx_discr_sens, dims->nx_discr_sens,
+            S_hess + (nx_cont + dims->nu_sens) * nvar_sim + nx_cont + dims->nu_sens,
+            nvar_sim, &work->hess_cont, nu, nu);
+    blasfeo_pack_dmat(nx_cont, dims->nx_discr_sens,
+            S_hess + (nx_cont + dims->nu_sens) * nvar_sim,
+            nvar_sim, &work->hess_cont, nu + nx_discr, nu);
+    blasfeo_pack_dmat(nx_cont, nx_cont, S_hess, nvar_sim,
+            &work->hess_cont, nu + nx_discr, nu + nx_discr);
 
     blasfeo_dgead(nvar, nvar, 1.0, &work->hess_cont, 0, 0, &work->hess, 0, 0);
 }
@@ -847,14 +882,17 @@ static void ocp_nlp_dynamics_mixed_store_sim_algebraic_sens(ocp_nlp_dynamics_mix
     if (dims->nz == 0 || dims->nx_cont == 0)
         return;
 
-    int nx_discr = dims->nx - dims->nx_cont;
+    int nx_discr = dims->nx_discr;
+    blasfeo_dgese(dims->nu + dims->nx, dims->nz, 0.0, mem->dzduxt, 0, 0);
     blasfeo_pack_tran_dmat(dims->nz, dims->nx_cont, work->sim_out->S_algebraic,
             dims->nz, mem->dzduxt, dims->nu + nx_discr, 0);
-    blasfeo_pack_tran_dmat(dims->nz, dims->nu,
+
+    blasfeo_pack_tran_dmat(dims->nz, dims->nu_sens,
             work->sim_out->S_algebraic + dims->nx_cont * dims->nz,
             dims->nz, mem->dzduxt, 0, 0);
-    blasfeo_pack_tran_dmat(dims->nz, nx_discr,
-            work->sim_out->S_algebraic + (dims->nx_cont + dims->nu) * dims->nz,
+
+    blasfeo_pack_tran_dmat(dims->nz, dims->nx_discr_sens,
+            work->sim_out->S_algebraic + (dims->nx_cont + dims->nu_sens) * dims->nz,
             dims->nz, mem->dzduxt, dims->nu, 0);
 }
 
@@ -862,7 +900,7 @@ static void ocp_nlp_dynamics_mixed_store_sim_algebraic_sens(ocp_nlp_dynamics_mix
 static void ocp_nlp_dynamics_mixed_store_fun_residual(ocp_nlp_dynamics_mixed_dims *dims,
         ocp_nlp_dynamics_mixed_memory *mem, ocp_nlp_dynamics_mixed_workspace *work)
 {
-    int nx_discr = dims->nx - dims->nx_cont;
+    int nx_discr = dims->nx_discr;
     if (dims->nx_cont > 0)
         blasfeo_pack_dvec(dims->nx_cont, work->sim_out->xn, 1, &mem->fun, nx_discr);
     blasfeo_daxpy(dims->nx1, -1.0, mem->ux1, dims->nu1, &mem->fun, 0, &mem->fun, 0);

@@ -40,6 +40,10 @@ typedef struct
     void *sim;
     int nx;   // number of states at the current stage
     int nx_cont;   // number of continuous-dynamics states at the current stage
+    int nx_discr;   // number of discrete-dynamics states at the current stage, computed as nx - nx_cont
+    int nu_cont;   // number of inputs to the continuous dynamics, first nu_cont components of (u, x_discr)
+    int nu_sens;   // number of input sensitivities in the continuous dynamics, computed as min(nu_cont, nu)
+    int nx_discr_sens;   // number of discrete-state sensitivities, computed as min(max(nu_cont - nu, 0), nx_discr)
     int nz;   // number of algebraic states at the current stage
     int nu;   // number of inputs at the current stage
     int nx1;  // number of states at the next stage

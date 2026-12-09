@@ -1702,7 +1702,7 @@ class AcadosOcp:
                 generate_c_code_implicit_ode(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
                 if self.dims.nx_cont > 0:
-                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont, nu_cont=self.dims.nu_cont)
                 if self.dims.nx - self.dims.nx_cont > 0:
                     generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'GNSF_WITH_DISCRETE':

@@ -214,10 +214,6 @@ classdef AcadosModel < handle
                 error('model.x should be column vector of dimension > 0.');
             end
 
-            % mixed dynamics not implemented in MATLAB, still need dimensions for templates
-            dims.nx_cont = dims.nx;
-            dims.nx_discr = dims.nx;
-
             if isempty(obj.p)
                 dims.np = 0;
                 obj.p = empty_var;
@@ -260,6 +256,13 @@ classdef AcadosModel < handle
                 dims.nu = size(obj.u, 1);
             else
                 error('model.u should be column vector.');
+            end
+
+            % mixed dynamics not implemented in MATLAB, still need dimensions for templates
+            dims.nx_cont = dims.nx;
+            dims.nx_discr = dims.nx;
+            if isa(dims, 'AcadosOcpDims')
+                dims.nu_cont = dims.nu;
             end
 
             % model output dimension nx_next: dimension of the next state
