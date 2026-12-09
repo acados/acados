@@ -1,3 +1,12 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
+
+
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 import numpy as np
 import casadi as ca
