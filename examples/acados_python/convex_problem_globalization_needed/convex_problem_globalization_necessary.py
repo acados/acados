@@ -1,9 +1,9 @@
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 import numpy as np
-from casadi import *
-import casadi as cs
+import casadi as ca
 from itertools import product
-# Simplest Convex NLP where full-step SQP fails
+
+# Simplest convex NLP where full-step SQP fails
 #
 # min log(exp(x) + exp(-x))
 #
@@ -30,7 +30,7 @@ def solve_problem_with_setting(setting):
 
     # set model
     model = AcadosModel()
-    x = SX.sym('x')
+    x = ca.SX.sym('x')
 
     # dynamics: identity, no control input
     model.disc_dyn_expr = x
@@ -46,7 +46,7 @@ def solve_problem_with_setting(setting):
 
     # cost
     ocp.cost.cost_type_e = 'EXTERNAL'
-    ocp.model.cost_expr_ext_cost_e = cs.log(cs.exp(x) + cs.exp(-x))
+    ocp.model.cost_expr_ext_cost_e = ca.log(ca.exp(x) + ca.exp(-x))
 
     # set options
     ocp.solver_options.qp_solver = 'FULL_CONDENSING_HPIPM'
@@ -57,7 +57,7 @@ def solve_problem_with_setting(setting):
     ocp.solver_options.nlp_solver_type = 'SQP'
     ocp.solver_options.globalization = globalization
     ocp.solver_options.qp_solver_iter_max = 400
-    ocp.solver_options.regularize_method = 'MIRROR'
+    # ocp.solver_options.regularize_method = 'MIRROR'
     ocp.solver_options.qp_tol = 5e-7
 
     ocp.solver_options.nlp_solver_max_iter = 100
