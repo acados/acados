@@ -115,6 +115,7 @@ classdef AcadosOcpOptions < handle
         log_dual_step_norm
         store_iterates
         eval_residual_at_max_iter
+        with_oscillation_detection
         with_anderson_acceleration
         anderson_activation_threshold
 
@@ -254,6 +255,7 @@ classdef AcadosOcpOptions < handle
             obj.log_dual_step_norm = 0;
             obj.store_iterates = false;
             obj.eval_residual_at_max_iter = [];
+            obj.with_oscillation_detection = false;
             obj.with_anderson_acceleration = 0;
             obj.anderson_activation_threshold = 1e1;
             obj.timeout_max_time = 0.;
