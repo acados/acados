@@ -314,6 +314,9 @@ typedef struct ocp_nlp_opts
     int with_value_sens_wrt_params;
     double solution_sens_qp_t_lam_min;
 
+    // oscillation detection
+    bool with_oscillation_detection;
+
     int ext_qp_res;
     int qp_warm_start;
     ocp_nlp_qp_tol_strategy_t nlp_qp_tol_strategy; // strategy for setting the QP tolerances

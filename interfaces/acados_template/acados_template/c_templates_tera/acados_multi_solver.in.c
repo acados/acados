@@ -2691,6 +2691,9 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_only_available_residuals", &rti_log_only_available_residuals);
 {%- endif %}
 
+    bool with_oscillation_detection = {{ solver_options.with_oscillation_detection }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_oscillation_detection", &with_oscillation_detection);
+
     bool with_anderson_acceleration = {{ solver_options.with_anderson_acceleration }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_anderson_acceleration", &with_anderson_acceleration);
 

@@ -1245,6 +1245,9 @@ void ocp_nlp_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->adaptive_levenberg_marquardt_obj_scalar = 2.0;
     opts->with_adaptive_levenberg_marquardt = false;
 
+    // oscillation detection
+    opts->with_oscillation_detection = false;
+
     opts->ext_qp_res = 0;
     opts->qp_warm_start = 0;
     opts->store_iterates = false;
@@ -1594,6 +1597,11 @@ void ocp_nlp_opts_set(void *config_, void *opts_, const char *field, void* value
         {
             int* with_value_sens_wrt_params = (int *) value;
             opts->with_value_sens_wrt_params = *with_value_sens_wrt_params;
+        }
+        else if (!strcmp(field, "with_oscillation_detection"))
+        {
+            bool* with_oscillation_detection = (bool *) value;
+            opts->with_oscillation_detection = *with_oscillation_detection;
         }
         else if (!strcmp(field, "with_anderson_acceleration"))
         {
