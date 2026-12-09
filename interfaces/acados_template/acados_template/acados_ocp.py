@@ -862,7 +862,6 @@ class AcadosOcp:
     def _make_consistent_slacks_terminal(self):
         constraints = self.constraints
         dims = self.dims
-        cost = self.cost
 
         nbx_e = dims.nbx_e
         nh_e = dims.nh_e
@@ -2956,110 +2955,200 @@ class AcadosOcp:
 
         return (x_blocks, u_blocks)
 
-
     def formulate_up_down_time_constraints(
         self,
-        b_k,
+        b_k: ca.SX | ca.MX,
         b_hist: list,
         min_uptime: int = 0,
         min_downtime: int = 0,
         max_uptime: Optional[int] = None,
         max_downtime: Optional[int] = None,
-    ) -> np.ndarray:
-        """
-        Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.
-        The constraints are appended to self.constraints.C, self.constraints.D, self.constraints.lg and
-        self.constraints.ug.
+    ) -> tuple[np.ndarray, list, list]:
+            """
+            Formulate minimum/maximum uptime/downtime constraints for a binary signal
+            on a non-uniform time grid.
 
-        Requires a model augmented with the history of the signal, see AcadosModel.reformulate_with_history.
-        The signal expressions must be scalar affine functions of model.x and model.u. These constraints
-        apply at path stages only; no terminal constraints are added.
-        With b_hist[i] = b_{k-1-i}, the constraints at stage k are (for j = 1, ..., L-1 etc.):
+            Durations are expressed in multiples of dt0.
 
-            min uptime L:     b_{k-j} - b_{k-j-1} <= b_k          (a switch-on at k-j forces b_k = 1)
-            min downtime D:   b_{k-j-1} - b_{k-j} <= 1 - b_k      (a switch-off at k-j forces b_k = 0)
-            max uptime U:     sum_{j=0}^{U} b_{k-j} <= U          (no U+1 consecutive ones)
-            max downtime D:   sum_{j=0}^{D} b_{k-j} >= 1          (no D+1 consecutive zeros)
+            Returns:
+                indices: Indices of the added constraints.
+                lg_stagewise: List of stagewise lower bounds.
+                ug_stagewise: List of stagewise upper bounds.
 
-        :param b_k: scalar expression of the current binary signal b_k, e.g. model.u[0].
-        :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state,
-                       e.g. [blk[0] for blk in u_blocks] with u_blocks returned by reformulate_with_history.
-        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: no constraint).
-        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: no constraint).
-        :param max_uptime: maximum number of consecutive time steps the signal can be 1 (None: no constraint).
-        :param max_downtime: maximum number of consecutive time steps the signal can be 0 (None: no constraint).
+            The constraint matrices C and D are constant. The returned bounds vary
+            along the shooting horizon.
+            """
+            # Validate durations
+            for name, val in [
+                ("min_uptime", min_uptime),
+                ("min_downtime", min_downtime),
+            ]:
+                if val < 0:
+                    raise ValueError(f"{name} must be non-negative, got {val}.")
 
-        :return: indices of the added constraints within the linear constraints vector g
-        """
-        for name, val in [("min_uptime", min_uptime), ("min_downtime", min_downtime)]:
-            if val < 0:
-                raise ValueError(f"{name} must be non-negative, got {val}.")
-        for name, val in [("max_uptime", max_uptime), ("max_downtime", max_downtime)]:
-            if val is not None and val < 1:
-                raise ValueError(f"{name} must be at least 1 or None, got {val}.")
+            for name, val in [
+                ("max_uptime", max_uptime),
+                ("max_downtime", max_downtime),
+            ]:
+                if val is not None and val < 1:
+                    raise ValueError(f"{name} must be at least 1 or None, got {val}.")
 
-        # history length needed: min up/downtime of L needs b_{k-L}, max up/downtime of U needs b_{k-U}
-        n_required = max(min_uptime if min_uptime > 1 else 0,
-                         min_downtime if min_downtime > 1 else 0,
-                         max_uptime if max_uptime is not None else 0,
-                         max_downtime if max_downtime is not None else 0)
+            # Validate time grid
+            time_steps = np.asarray(self.solver_options.time_steps, dtype=float)
 
-        if len(b_hist) < n_required:
-            raise ValueError(
-                f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
-                "Increase N_u_history in reformulate_with_history."
+            if time_steps.ndim != 1 or len(time_steps) == 0:
+                raise ValueError("time_steps must be a non-empty 1D array.")
+
+            if not np.all(np.isfinite(time_steps)) or np.any(time_steps <= 0):
+                raise ValueError("All time steps must be finite and strictly positive.")
+
+            dt0 = time_steps[0]
+
+            if np.any(np.diff(time_steps) < 0):
+                raise ValueError("time_steps must be monotonically non-decreasing.")
+
+            multiples = time_steps / dt0
+            rounded = np.rint(multiples)
+
+            if not np.allclose(multiples, rounded, rtol=1e-9, atol=1e-9):
+                raise ValueError(
+                    "Every time step must be an integer multiple of time_steps[0]."
+                )
+
+            q = rounded.astype(int)
+            N = len(q)
+
+            # Maximum number of historical samples needed
+            n_required = max(
+                min_uptime - 1,
+                min_downtime - 1,
+                max_uptime if max_uptime is not None else 0,
+                max_downtime if max_downtime is not None else 0,
             )
 
-        g, lg, ug = [], [], []
+            if len(b_hist) < n_required:
+                raise ValueError(
+                    f"Constraints need a history of length {n_required}, "
+                    f"but only {len(b_hist)} past values were provided. "
+                    "Increase N_u_history in reformulate_with_history."
+                )
 
-        # minimum uptime
-        for j in range(1, min_uptime):
-            g.append(b_k - b_hist[j - 1] + b_hist[j])  # >= 0
-            lg.append(0.0)
-            ug.append(ACADOS_INFTY)
+            # Fixed number of constraint rows
+            n_min_up = max(min_uptime - 1, 0)
+            n_min_down = max(min_downtime - 1, 0)
 
-        # minimum downtime
-        for j in range(1, min_downtime):
-            g.append(b_k + b_hist[j] - b_hist[j - 1])  # <= 1
-            lg.append(-ACADOS_INFTY)
-            ug.append(1.0)
+            n_constraints = (
+                n_min_up
+                + n_min_down
+                + int(max_uptime is not None)
+                + int(max_downtime is not None)
+            )
 
-        # maximum uptime
-        if max_uptime is not None:
-            g.append(b_k + sum(b_hist[:max_uptime]))  # <= U
-            lg.append(-ACADOS_INFTY)
-            ug.append(float(max_uptime))
+            if n_constraints == 0:
+                return np.array([]), [], []
 
-        # maximum downtime
-        if max_downtime is not None:
-            g.append(b_k + sum(b_hist[:max_downtime]))  # >= 1
-            lg.append(1.0)
-            ug.append(ACADOS_INFTY)
+            # Construct expressions
+            g = []
 
-        if len(g) == 0:
-            return np.array([])
+            # Minimum uptime
+            for j in range(1, min_uptime):
+                g.append(b_k - b_hist[j - 1] + b_hist[j])
 
-        x, u = self.model.x, self.model.u
-        variables = ca.vertcat(x, u)
-        nx = casadi_length(x)
-        C_rows, D_rows, lg_rows, ug_rows = [], [], [], []
+            # Minimum downtime
+            for j in range(1, min_downtime):
+                g.append(b_k + b_hist[j] - b_hist[j - 1])
 
-        for expr, lower, upper in zip(g, lg, ug):
-            jacobian = ca.simplify(ca.jacobian(expr, variables))
-            offset = ca.substitute(expr, variables, ca.DM.zeros(variables.shape))
-            coefficients = np.asarray(ca.DM(jacobian)).reshape(-1)
-            C_rows.append(coefficients[:nx])
-            D_rows.append(coefficients[nx:])
-            offset = float(ca.DM(offset))
-            lg_rows.append(lower - offset)
-            ug_rows.append(upper - offset)
+            # Maximum uptime
+            if max_uptime is not None:
+                g.append(b_k + sum(b_hist[:max_uptime]))
 
-        return self.add_linear_constraint(
-            np.asarray(C_rows),
-            np.asarray(D_rows),
-            np.asarray(lg_rows),
-            np.asarray(ug_rows),
-        )
+            # Maximum downtime
+            if max_downtime is not None:
+                g.append(b_k + sum(b_hist[:max_downtime]))
+
+            # Extract affine coefficients and constant offsets
+            x, u = self.model.x, self.model.u
+            variables = ca.vertcat(x, u)
+            nx = casadi_length(x)
+            zero_vars = ca.DM.zeros(variables.shape)
+
+            C_rows, D_rows, offsets = [], [], []
+
+            for expr in g:
+                jacobian = ca.simplify(ca.jacobian(expr, variables))
+                offset = float(ca.DM(ca.substitute(expr, variables, zero_vars)))
+                coefficients = np.asarray(ca.DM(jacobian)).reshape(-1)
+
+                C_rows.append(coefficients[:nx])
+                D_rows.append(coefficients[nx:])
+                offsets.append(offset)
+
+            C = np.asarray(C_rows)
+            D = np.asarray(D_rows)
+
+            # Register constraints with inactive bounds.
+            # Bounds are returned separately for each shooting stage.
+            indices = self.add_linear_constraint(
+                C,
+                D,
+                np.full(n_constraints, -ACADOS_INFTY),
+                np.full(n_constraints, ACADOS_INFTY),
+            )
+
+            # Stagewise bounds
+            lg_stagewise = []
+            ug_stagewise = []
+
+            for k in range(N):
+                lg = np.full(n_constraints, -ACADOS_INFTY)
+                ug = np.full(n_constraints, ACADOS_INFTY)
+
+                row = 0
+
+                # Minimum uptime
+                for j in range(1, min_uptime):
+                    elapsed = int(np.sum(q[max(0, k - j) : k]))
+                    if elapsed < min_uptime:
+                        lg[row] = 0.0 - offsets[row]
+                    row += 1
+
+                # Minimum downtime
+                for j in range(1, min_downtime):
+                    elapsed = int(np.sum(q[max(0, k - j) : k]))
+                    if elapsed < min_downtime:
+                        ug[row] = 1.0 - offsets[row]
+                    row += 1
+
+                # Maximum uptime
+                if max_uptime is not None:
+                    elapsed = 0
+                    j = 0
+                    while j < max_uptime and elapsed < max_uptime:
+                        idx = k - j - 1
+                        elapsed += int(q[idx]) if idx >= 0 else int(q[0])
+                        j += 1
+
+                    if elapsed >= max_uptime:
+                        ug[row] = float(max_uptime) - offsets[row]
+                    row += 1
+
+                # Maximum downtime
+                if max_downtime is not None:
+                    elapsed = 0
+                    j = 0
+                    while j < max_downtime and elapsed < max_downtime:
+                        idx = k - j - 1
+                        elapsed += int(q[idx]) if idx >= 0 else int(q[0])
+                        j += 1
+
+                    if elapsed >= max_downtime:
+                        lg[row] = 1.0 - offsets[row]
+                    row += 1
+
+                lg_stagewise.append(lg.tolist())
+                ug_stagewise.append(ug.tolist())
+
+            return indices, lg_stagewise, ug_stagewise
 
     @classmethod
     def from_dict(cls, dict: dict) -> 'AcadosOcp':

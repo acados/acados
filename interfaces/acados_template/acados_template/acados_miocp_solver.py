@@ -20,8 +20,20 @@ from .acados_ocp_solver import AcadosOcpSolver
 from .utils import ACADOS_INFTY, make_object_json_dumpable, status_to_str
 
 
-class MiOcpSolver(AcadosOcpSolver):
+class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     """OCP solver with dwell-time constraints and binary controls.
+
+    The OCP is formulated on the *original* model. The constructor augments the
+    state with the control history (see ``AcadosOcp.reformulate_with_history``) and
+    maps all state-dependent numerical data to the augmented state, which is ordered as
+    ``x_aug = [u_{k-1}, ..., u_{k-N_u_history}, x_k]``. This covers:
+
+    - ``constraints.x0`` (original size, or augmented size including the history),
+    - ``constraints.idxbx_0``, ``idxbx``, ``idxbx_e`` and ``idxbinx``,
+    - linear constraints ``C`` and ``C_e``,
+    - ``cost.Vx_0``, ``cost.Vx`` and ``cost.Vx_e`` (LINEAR_LS costs).
+
+    Symbolic cost and constraint expressions that use the original state stay valid.
 
     State accessors expose only the original state by default. Pass
     ``full_iterate=True`` to access the augmented history states as well.
@@ -43,37 +55,102 @@ class MiOcpSolver(AcadosOcpSolver):
         self.N_u_history = N_u_history
         self._nx_original = nx_original
         self._n_history = N_u_history * nu
-        initial_x0 = None
-        if ocp.constraints.has_x0:
-            initial_x0 = np.asarray(ocp.constraints.x0).copy()
-            expected_nx0 = nx_original + self._n_history
-            if initial_x0.size != expected_nx0:
-                raise ValueError(
-                    f"ocp.constraints.x0 must include the {self._n_history} control-history "
-                    f"states (expected length {expected_nx0}, got {initial_x0.size})."
-                )
-            ocp.constraints.x0 = np.array([])
 
-        try:
+        x0_augmented = self._augmented_x0(ocp)
+
+        # reformulate_with_history does not remap numerical data and warns about it.
+        # All affected fields are handled in _lift_to_augmented_state below.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="reformulate_with_history does not", category=UserWarning)
             _, u_history = ocp.reformulate_with_history(N_u_history=N_u_history)
-        finally:
-            if initial_x0 is not None:
-                ocp.constraints.x0 = initial_x0
 
-        self.idx_dwell_time_constraints = np.asarray(
-            ocp.formulate_up_down_time_constraints(
-                ocp.model.u,
-                u_history,
-                min_uptime=min_uptime,
-                min_downtime=min_downtime,
-                max_uptime=max_uptime,
-                max_downtime=max_downtime,
-            ),
-            dtype=int,
+        # must happen before formulate_up_down_time_constraints, which appends to C and D
+        self._lift_to_augmented_state(ocp, x0_augmented)
+
+        if ocp.solver_options.time_steps is None:
+            ocp.solver_options.time_steps = ocp.solver_options.tf / ocp.solver_options.N_horizon * np.ones((ocp.solver_options.N_horizon,))
+        (
+            dwell_time_indices,
+            self._dwell_lg_stagewise,
+            self._dwell_ug_stagewise,
+        ) = ocp.formulate_up_down_time_constraints(
+            ocp.model.u,
+            u_history,
+            min_uptime=min_uptime,
+            min_downtime=min_downtime,
+            max_uptime=max_uptime,
+            max_downtime=max_downtime,
         )
-        self._dwell_lg = np.asarray(ocp.constraints.lg[self.idx_dwell_time_constraints]).copy()
-        self._dwell_ug = np.asarray(ocp.constraints.ug[self.idx_dwell_time_constraints]).copy()
+        self.idx_dwell_time_constraints = np.asarray(dwell_time_indices, dtype=int)
+
         super().__init__(ocp, verbose=False)
+
+    def _augmented_x0(self, ocp: AcadosOcp) -> Optional[np.ndarray]:
+        """Return ocp.constraints.x0 as an augmented initial state, or None if x0 is not set.
+
+        An x0 of the original size is padded with a zero control history (all controls off).
+        An x0 that already includes the control history is used as is.
+        """
+        if not ocp.constraints.has_x0:
+            return None
+        x0 = np.asarray(ocp.constraints.x0, dtype=float).reshape(-1)
+        if x0.size == self._nx_original + self._n_history:
+            return x0
+        if x0.size == self._nx_original:
+            return np.concatenate((np.zeros(self._n_history), x0))
+        raise ValueError(
+            f"ocp.constraints.x0 must have length {self._nx_original} (original state, "
+            f"zero control history is assumed) or {self._nx_original + self._n_history} "
+            f"(including the {self._n_history} control-history states), got {x0.size}."
+        )
+
+    @staticmethod
+    def _pad_history_columns(matrix, n_history: int, nx_original: int, name: str):
+        """Prepend n_history zero columns to a matrix that acts on the original state."""
+        matrix = np.asarray(matrix)
+        if matrix.ndim != 2 or matrix.shape[1] != nx_original:
+            raise ValueError(
+                f"{name} must have {nx_original} columns (the original state) when passed to "
+                f"AcadosMixedIntegerOcpSolver, got shape {matrix.shape}."
+            )
+        return np.hstack((np.zeros((matrix.shape[0], n_history)), matrix))
+
+    @staticmethod
+    def _shift_state_indices(idx, n_history: int) -> np.ndarray:
+        """Shift indices into the original state by the length of the history that precedes it."""
+        idx = np.asarray(idx)
+        return idx if idx.size == 0 else idx + n_history
+
+    def _lift_to_augmented_state(self, ocp: AcadosOcp, x0_augmented: Optional[np.ndarray]) -> None:
+        """Map state-dependent numerical OCP data from the original to the augmented state."""
+        n_history = self._n_history
+        nx_original = self._nx_original
+        if n_history == 0:
+            return
+
+        constraints = ocp.constraints
+        cost = ocp.cost
+
+        # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently
+        if x0_augmented is not None:
+            constraints.x0 = x0_augmented
+        else:
+            constraints.idxbx_0 = self._shift_state_indices(constraints.idxbx_0, n_history)
+
+        # state bounds and binary states (indices refer to the state vector)
+        constraints.idxbx = self._shift_state_indices(constraints.idxbx, n_history)
+        constraints.idxbx_e = self._shift_state_indices(constraints.idxbx_e, n_history)
+        constraints.idxbinx = self._shift_state_indices(constraints.idxbinx, n_history)
+
+        # linear constraints lg <= C x + D u <= ug (D, lg, ug are unaffected) and
+        # LINEAR_LS cost y = Vx x + Vu u + Vz z; only non-empty data is touched
+        for owner, field in [(constraints, "C"), (constraints, "C_e"),
+                             (cost, "Vx_0"), (cost, "Vx"), (cost, "Vx_e")]:
+            value = getattr(owner, field)
+            if value is None or np.asarray(value).size == 0:
+                continue
+            setattr(owner, field,
+                    self._pad_history_columns(value, n_history, nx_original, f"{owner.__class__.__name__}.{field}"))
 
     def _full_state(self, stage: int, value: np.ndarray, full_iterate: bool) -> np.ndarray:
         value = np.asarray(value).reshape(-1)
@@ -95,8 +172,8 @@ class MiOcpSolver(AcadosOcpSolver):
             lg = self.constraints_get(stage, "lg")
             ug = self.constraints_get(stage, "ug")
             if stage < active_horizon:
-                lg[self.idx_dwell_time_constraints] = self._dwell_lg
-                ug[self.idx_dwell_time_constraints] = self._dwell_ug
+                lg[self.idx_dwell_time_constraints] = self._dwell_lg_stagewise[stage]
+                ug[self.idx_dwell_time_constraints] = self._dwell_ug_stagewise[stage]
             else:
                 lg[self.idx_dwell_time_constraints] = -ACADOS_INFTY
                 ug[self.idx_dwell_time_constraints] = ACADOS_INFTY

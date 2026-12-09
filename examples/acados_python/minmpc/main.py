@@ -25,7 +25,7 @@ inspired by a textbook example of the MPC book by Rawlings, Mayne, Diehl
 import numpy as np
 import casadi as ca
 import matplotlib.pyplot as plt
-from acados_template import AcadosOcp, AcadosModel, MiOcpSolver, plot_trajectories, AcadosSim, AcadosSimSolver
+from acados_template import AcadosOcp, AcadosModel, AcadosMixedIntegerOcpSolver, plot_trajectories, AcadosSim, AcadosSimSolver
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
 
@@ -64,7 +64,7 @@ def create_plant() -> ca.Function:
 
     return AcadosSimSolver(sim, verbose=False)
 
-def create_solver(min_uptime: int = 2) -> MiOcpSolver:
+def create_solver(min_uptime: int = 2) -> AcadosMixedIntegerOcpSolver:
     ocp = AcadosOcp()
     ocp.name = "nonlinear_unstable_miocp"
     ocp.solver_options.N_horizon = N
@@ -84,7 +84,7 @@ def create_solver(min_uptime: int = 2) -> MiOcpSolver:
     ocp.cost.yref_e = np.array([X_REF])
 
     # initial augmented state: control history followed by the current state
-    ocp.constraints.x0 = np.concatenate((np.zeros((min_uptime,)), np.array([X0])))
+    ocp.constraints.x0 = np.array([X0])
     ocp.constraints.idxbu = np.array([0])
     ocp.constraints.lbu = np.array([0.0])
     ocp.constraints.ubu = np.array([1.0])
@@ -101,7 +101,7 @@ def create_solver(min_uptime: int = 2) -> MiOcpSolver:
     ocp.solver_options.qp_solver_iter_max = 100
     ocp.solver_options.cost_scaling = np.ones((N+1,))
 
-    return MiOcpSolver(ocp, min_uptime=min_uptime)
+    return AcadosMixedIntegerOcpSolver(ocp, min_uptime=min_uptime)
 
 
 def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
@@ -122,12 +122,15 @@ def plot(x_traj_list, u_traj_list, labels_list, t_traj_list, x_ref_traj):
     fig.tight_layout()
 
 
-def solve_open_loop(solver: MiOcpSolver, min_uptime: int = 2):
+def solve_open_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
 
     # solve relaxed problem without minimum uptime constraints
+    # u_history = np.zeros(min_uptime)
+    # x0_aug = np.concatenate((u_history, [X0]))
+
     num_iter_relaxed = 10
     for _ in range(num_iter_relaxed):
-        solver.solve_relaxed()
+        solver.solve_for_x0_relaxed(np.array([X0]))
 
     iterate_relaxed = solver.get_iterate()
 
@@ -152,7 +155,7 @@ def solve_open_loop(solver: MiOcpSolver, min_uptime: int = 2):
         )
 
 
-def run_closed_loop(solver: MiOcpSolver, min_uptime: int = 2):
+def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
 
     plant = create_plant()
 
