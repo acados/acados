@@ -177,24 +177,20 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
         solver.reset()
 
         # warm start: solve relaxed problem without minimum uptime constraints
-        x0_aug = np.concatenate((u_history, [x_cl[0, 0]]))
-
         for n in range(N+1):
             solver.set(n, "yref", x_ref_traj[n])
 
         num_iter_relaxed = 3
         for _ in range(num_iter_relaxed):
-            solver.solve_for_x0_relaxed(x0_aug, full_iterate=True)
+            solver.solve_for_x0_relaxed(x_cl[0], u_history=u_history)
 
         for k in range(N_SIM):
-            x0_aug = np.concatenate((u_history, [x_cl[k, 0]]))
-
             for n in range(N+1):
                 solver.set(n, "yref", x_ref_traj[k+n])
 
             u0 = solver.solve_for_x0(
-                x0_aug,
-                full_iterate=True,
+                x_cl[k],
+                u_history=u_history,
                 N_horizon_binary=N_bin,
             )
 

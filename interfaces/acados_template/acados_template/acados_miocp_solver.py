@@ -152,17 +152,28 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             setattr(owner, field,
                     self._pad_history_columns(value, n_history, nx_original, f"{owner.__class__.__name__}.{field}"))
 
-    def _full_state(self, stage: int, value: np.ndarray, full_iterate: bool) -> np.ndarray:
+    def _full_state(self, stage: int, value: np.ndarray, full_iterate: bool,
+                    u_history: Optional[np.ndarray] = None) -> np.ndarray:
         value = np.asarray(value).reshape(-1)
+        if u_history is not None:
+            u_history = np.asarray(u_history).reshape(-1)
+            if u_history.size != self._n_history:
+                raise ValueError(
+                    f"Expected a control history of length {self._n_history}, got {u_history.size}."
+                )
         if full_iterate:
-            return value
-        if value.size != self._nx_original:
-            raise ValueError(
-                f"Expected an original state of length {self._nx_original}, got {value.size}. "
-                "Pass full_iterate=True to set the augmented state."
-            )
-        augmented = super().get(stage, "x")
-        augmented[self._n_history:] = value
+            augmented = value
+        else:
+            if value.size != self._nx_original:
+                raise ValueError(
+                    f"Expected an original state of length {self._nx_original}, got {value.size}. "
+                    "Pass full_iterate=True to set the augmented state."
+                )
+            augmented = super().get(stage, "x")
+            augmented[self._n_history:] = value
+        if u_history is not None:
+            augmented = augmented.copy()
+            augmented[:self._n_history] = u_history
         return augmented
 
     def _set_dwell_time_constraints(self, active_horizon: int) -> None:
@@ -208,8 +219,10 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def solve_for_x0(self, x0_bar, fail_on_nonzero_status=True,
                      print_stats_on_failure=True, full_iterate: bool = False,
-                     N_horizon_binary: Optional[int] = None):
-        x0_bar = self._full_state(0, x0_bar, full_iterate)
+                     N_horizon_binary: Optional[int] = None,
+                     u_history: Optional[np.ndarray] = None):
+        """Solve from x0_bar, optionally setting history in newest-to-oldest order."""
+        x0_bar = self._full_state(0, x0_bar, full_iterate, u_history)
         self.set(0, "lbx", x0_bar)
         self.set(0, "ubx", x0_bar)
         self._status = self.solve(N_horizon_binary)
@@ -217,8 +230,10 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         return self.get(0, "u")
 
     def solve_for_x0_relaxed(self, x0_bar, fail_on_nonzero_status=True,
-                             print_stats_on_failure=True, full_iterate: bool = False):
-        x0_bar = self._full_state(0, x0_bar, full_iterate)
+                             print_stats_on_failure=True, full_iterate: bool = False,
+                             u_history: Optional[np.ndarray] = None):
+        """Solve the relaxed problem from x0_bar, optionally setting newest-to-oldest history."""
+        x0_bar = self._full_state(0, x0_bar, full_iterate, u_history)
         self.set(0, "lbx", x0_bar)
         self.set(0, "ubx", x0_bar)
         self._status = self.solve_relaxed()
