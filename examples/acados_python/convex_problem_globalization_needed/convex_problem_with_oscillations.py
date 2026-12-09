@@ -1,52 +1,70 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
+
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 import numpy as np
 import casadi as ca
 
 
-def run_oscillation_test(x0=0.8, eps=1e-4, max_iter=15):
+def create_solver(eps=1e-6, globalization="FIXED_STEP", with_oscillation_detection=False):
     ocp = AcadosOcp()
 
     model = AcadosModel()
     x = ca.SX.sym("x")
     model.x = x
     model.disc_dyn_expr = x
-    model.name = "oscillating_fixed_step_sqp"
+    model.name = f"steepening_convex_{globalization}_{with_oscillation_detection}"
     ocp.model = model
 
     ocp.solver_options.N_horizon = 0
     ocp.solver_options.tf = 1.0
 
-    # Smooth approximation of |x|^(3/2): ((x^2 + eps^2)^(1/2))^(3/2)
-    r2 = x * x + eps * eps
+    # Strictly convex smooth approximation of |x|^(3/2): (x^2 + eps^2)^(3/4)
     ocp.cost.cost_type_e = "EXTERNAL"
-    ocp.model.cost_expr_ext_cost_e = r2 ** 0.75
+    ocp.model.cost_expr_ext_cost_e = (x * x + eps * eps) ** 0.75
 
     ocp.solver_options.qp_solver = "FULL_CONDENSING_HPIPM"
     ocp.solver_options.hessian_approx = "EXACT"
     ocp.solver_options.integrator_type = "DISCRETE"
     ocp.solver_options.nlp_solver_type = "SQP"
-    ocp.solver_options.globalization = "FIXED_STEP"
-    ocp.solver_options.nlp_solver_max_iter = max_iter
+    ocp.solver_options.globalization = globalization
+    ocp.solver_options.nlp_solver_max_iter = 10
     # ocp.solver_options.regularize_method = "MIRROR"
-    ocp.solver_options.tol = 1e-8
-    ocp.solver_options.qp_tol = 1e-9
+    ocp.solver_options.tol = 1e-10
+    ocp.solver_options.qp_tol = 1e-11
     ocp.solver_options.print_level = 0
     ocp.solver_options.store_iterates = True
+    ocp.solver_options.with_oscillation_detection = with_oscillation_detection
+
+    return AcadosOcpSolver(ocp, verbose=False)
 
 
-    solver = AcadosOcpSolver(ocp, verbose=False)
+def main(with_oscillation_detection):
+    eps = 1e-6
+    x0 = 1.0
 
+    solver = create_solver(eps=eps, globalization="FIXED_STEP", with_oscillation_detection=with_oscillation_detection)
     solver.set(0, "x", np.array([x0]))
+
     solver.solve()
     solver.print_statistics()
 
     iterates = solver.get_iterates()
 
-    # breakpoint()
-    for i, iterate in enumerate(iterates.iterate_list):
-        print(f"{i=}: {iterate.x[0].item():.5f}")
+    l_grad = ca.Function("l_grad", [solver.ocp.model.x], [ca.jacobian(solver.ocp.model.cost_expr_ext_cost_e, solver.ocp.model.x)])
 
+    for i, iterate in enumerate(iterates.iterate_list):
+        x_k = iterate.x[0].item()
+        print(f"{i=}: iterate  = {x_k:.5f}, grad = {l_grad(x_k).full().item():.3f}")
 
 
 if __name__ == "__main__":
-    run_oscillation_test()
+
+    for with_oscillation_detection in [False, True]:
+        print(f"Running example with {with_oscillation_detection = }")
+        main(with_oscillation_detection)
