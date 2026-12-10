@@ -35,6 +35,175 @@
 {%- endif %}
 
 #include "simstruc.h"
+{#- Solver options exposed as S-function dialog parameters.
+    Mirrors AcadosOcpSolver.options_set(), restricted to the options that the
+    generated solver accepts at runtime. Entries are "type:name" with type in int, double, bool.
+    NOTE: this block is duplicated in acados_solver_sfun.in.c and make_sfun.in.m, keep them in sync! #}
+{%- set sfun_opts = ["int:print_level"] %}
+{%- if solver_options.nlp_solver_type == "SQP_RTI" %}
+  {%- if not simulink_opts.inputs.rti_phase and custom_update_filename == "" %}
+    {%- set sfun_opts = sfun_opts | concat(with="int:rti_phase") %}
+  {%- endif %}
+  {%- set sfun_opts = sfun_opts | concat(with="int:as_rti_level") %}
+{%- else %}
+  {%- set sfun_opts = sfun_opts | concat(with="int:nlp_solver_max_iter") %}
+{%- endif %}
+{%- set sfun_opts = sfun_opts | concat(with=["int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"]) %}
+{%- if solver_options.globalization == "FIXED_STEP" %}
+  {%- set sfun_opts = sfun_opts | concat(with="double:globalization_fixed_step_length") %}
+{%- elif solver_options.globalization == "FUNNEL_L1PEN_LINESEARCH" %}
+  {%- set sfun_opts = sfun_opts | concat(with=["double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"]) %}
+{%- endif %}
+{%- if not simulink_opts.inputs.levenberg_marquardt %}
+  {%- set sfun_opts = sfun_opts | concat(with="double:levenberg_marquardt") %}
+{%- endif %}
+{%- set sfun_opts = sfun_opts | concat(with=["bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"]) %}
+{#- NLP tolerances are forwarded to the QP solver, so they have to come before the QP tolerances #}
+{%- set sfun_opts = sfun_opts | concat(with=["double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"]) %}
+{%- if solver_options.qp_solver is containing("HPIPM") %}
+  {%- set sfun_opts = sfun_opts | concat(with=["double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"]) %}
+{%- endif %}
+{%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
+  {%- set sfun_opts = sfun_opts | concat(with=["int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"]) %}
+{%- endif %}
+{%- set n_sfun_opts = sfun_opts | length %}
+
+
+#include <math.h>
+#include <stdio.h>
+
+/*
+ * Solver options as S-function dialog parameters.
+ * The block accepts either no parameters (all options keep the values from code generation)
+ * or exactly NUM_SOLVER_OPTS_PARAMS real scalar parameters, in the order listed below.
+ * A NaN value keeps the current value of the respective option.
+ * The parameters are tunable, i.e. they can be changed without recompiling, even during simulation.
+ */
+#define NUM_SOLVER_OPTS_PARAMS {{ n_sfun_opts }}
+{%- for entry in sfun_opts %}
+// parameter {{ loop.index }}: {{ entry | split(pat=":") | last }} ({{ entry | split(pat=":") | first }})
+{%- endfor %}
+
+static double get_solver_opts_param(SimStruct *S, int i)
+{
+    return mxGetPr(ssGetSFcnParam(S, i))[0];
+}
+
+#if defined(MATLAB_MEX_FILE)
+#define MDL_CHECK_PARAMETERS
+static void mdlCheckParameters(SimStruct *S)
+{
+    static char msg[256];
+    int n_params = ssGetSFcnParamsCount(S);
+    if (n_params == 0)
+        return;
+    if (n_params != NUM_SOLVER_OPTS_PARAMS)
+    {
+        snprintf(msg, sizeof(msg), "acados_solver_sfunction_{{ name }}: expected 0 or %d S-function parameters (solver options), got %d.", NUM_SOLVER_OPTS_PARAMS, n_params);
+        ssSetErrorStatus(S, msg);
+        return;
+    }
+    for (int i = 0; i < n_params; i++)
+    {
+        const mxArray *param = ssGetSFcnParam(S, i);
+        if (!mxIsDouble(param) || mxIsComplex(param) || mxGetNumberOfElements(param) != 1)
+        {
+            snprintf(msg, sizeof(msg), "acados_solver_sfunction_{{ name }}: S-function parameter %d (solver option) must be a real double scalar.", i+1);
+            ssSetErrorStatus(S, msg);
+            return;
+        }
+    }
+    double value;
+{%- for entry in sfun_opts %}
+  {%- set opt_type = entry | split(pat=":") | first %}
+  {%- set opt_name = entry | split(pat=":") | last %}
+    // {{ opt_name }}
+    value = get_solver_opts_param(S, {{ loop.index0 }});
+    if (!isnan(value))
+    {
+  {%- if opt_type == "bool" %}
+        if (value != 0.0 && value != 1.0)
+        {
+            ssSetErrorStatus(S, "acados_solver_sfunction_{{ name }}: solver option {{ opt_name }} must be 0, 1 or NaN.");
+            return;
+        }
+  {%- elif opt_type == "int" %}
+        if (value != floor(value))
+        {
+            ssSetErrorStatus(S, "acados_solver_sfunction_{{ name }}: solver option {{ opt_name }} must be an integer or NaN.");
+            return;
+        }
+  {%- endif %}
+  {%- set check = "" %}
+  {%- set check_msg = "" %}
+  {%- if opt_name == "print_level" or opt_name == "qp_print_level" %}
+    {%- set check = "value < 0" %}{% set check_msg = "must be >= 0" %}
+  {%- elif opt_name == "nlp_solver_max_iter" %}
+    {%- set check = "value < 0 || value > " ~ solver_options.nlp_solver_max_iter %}
+    {%- set check_msg = "must be in [0, " ~ solver_options.nlp_solver_max_iter ~ "], it cannot be increased above the value used for code generation" %}
+  {%- elif opt_name == "rti_phase" %}
+    {%- if solver_options.as_rti_level == 4 %}
+      {%- set check = "value < 0 || value > 2" %}{% set check_msg = "must be 0, 1 or 2" %}
+    {%- else %}
+      {%- set check = "value < 1 || value > 2" %}{% set check_msg = "must be 1 or 2 for AS-RTI" %}
+    {%- endif %}
+  {%- elif opt_name == "as_rti_level" %}
+    {%- set check = "value < 0 || value > 4" %}{% set check_msg = "must be in [0, 4]" %}
+  {%- elif opt_name == "qp_warm_start" %}
+    {%- set check = "value < 0 || value > 2" %}{% set check_msg = "must be 0, 1 or 2" %}
+  {%- elif opt_name == "qp_binary_horizon" %}
+    {%- set check = "value < -1" %}{% set check_msg = "must be >= -1" %}
+  {%- elif opt_name == "globalization_fixed_step_length" or opt_name == "globalization_funnel_initial_penalty_parameter" %}
+    {%- set check = "value < 0.0 || value > 1.0" %}{% set check_msg = "must be in [0, 1]" %}
+  {%- elif opt_name == "globalization_funnel_init_increase_factor" %}
+    {%- set check = "value <= 1.0" %}{% set check_msg = "must be > 1" %}
+  {%- elif opt_name == "globalization_funnel_init_upper_bound" %}
+    {%- set check = "value <= 0.0" %}{% set check_msg = "must be > 0" %}
+  {%- elif opt_name == "globalization_funnel_sufficient_decrease_factor" or opt_name == "globalization_funnel_kappa" or opt_name == "globalization_funnel_fraction_switching_condition" %}
+    {%- set check = "value <= 0.0 || value >= 1.0" %}{% set check_msg = "must be in (0, 1)" %}
+  {%- endif %}
+  {%- if check != "" %}
+        if ({{ check }})
+        {
+            ssSetErrorStatus(S, "acados_solver_sfunction_{{ name }}: solver option {{ opt_name }} {{ check_msg }}.");
+            return;
+        }
+  {%- endif %}
+    }
+{%- endfor %}
+}
+#endif /* MATLAB_MEX_FILE */
+
+
+// set all solver options that are given as S-function parameters and not NaN
+static void apply_solver_opts_params(SimStruct *S, ocp_nlp_config *nlp_config, void *nlp_opts)
+{
+    if (ssGetSFcnParamsCount(S) != NUM_SOLVER_OPTS_PARAMS)
+        return;
+
+    double value;
+    int tmp_int;
+    double tmp_double;
+    bool tmp_bool;
+{%- for entry in sfun_opts %}
+  {%- set opt_type = entry | split(pat=":") | first %}
+  {%- set opt_name = entry | split(pat=":") | last %}
+    value = get_solver_opts_param(S, {{ loop.index0 }});
+    if (!isnan(value))
+    {
+  {%- if opt_type == "int" %}
+        tmp_int = (int) value;
+        ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "{{ opt_name }}", &tmp_int);
+  {%- elif opt_type == "bool" %}
+        tmp_bool = (bool) value;
+        ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "{{ opt_name }}", &tmp_bool);
+  {%- else %}
+        tmp_double = value;
+        ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "{{ opt_name }}", &tmp_double);
+  {%- endif %}
+    }
+{%- endfor %}
+}
 
 {% if simulink_opts.samplingtime == "t0" -%}
 #define SAMPLINGTIME {{ solver_options.time_steps[0] }}
@@ -133,6 +302,24 @@ typedef struct {
 
 static void mdlInitializeSizes (SimStruct *S)
 {
+    // solver options as tunable S-function parameters: either 0 or NUM_SOLVER_OPTS_PARAMS
+    ssSetNumSFcnParams(S, -1);
+    int n_params = ssGetSFcnParamsCount(S);
+    if (n_params != 0 && n_params != NUM_SOLVER_OPTS_PARAMS)
+    {
+        static char msg[256];
+        snprintf(msg, sizeof(msg), "acados_solver_sfunction_{{ name }}: expected 0 or %d S-function parameters (solver options), got %d.", NUM_SOLVER_OPTS_PARAMS, n_params);
+        ssSetErrorStatus(S, msg);
+        return;
+    }
+#if defined(MATLAB_MEX_FILE)
+    mdlCheckParameters(S);
+    if (ssGetErrorStatus(S) != NULL)
+        return;
+#endif
+    for (int i = 0; i < n_params; i++)
+        ssSetSFcnParamTunable(S, i, SS_PRM_TUNABLE);
+
     // specify the number of continuous and discrete states
     ssSetNumContStates(S, 0);
     ssSetNumDiscStates(S, 0);
@@ -831,6 +1018,19 @@ static void mdlStart(SimStruct *S)
     ocp_data->buffer = malloc({{ buffer_size}} * sizeof(double));
 
     ssSetUserData(S, (void*)ocp_data);
+
+    // solver options given as S-function parameters
+    apply_solver_opts_params(S, {{ name }}_acados_get_nlp_config(ocp_data->capsule), {{ name }}_acados_get_nlp_opts(ocp_data->capsule));
+}
+
+
+#define MDL_PROCESS_PARAMETERS
+static void mdlProcessParameters(SimStruct *S)
+{
+    AcadosOcpData *ocp_data = ssGetUserData(S);
+    if (ocp_data == NULL)
+        return;
+    apply_solver_opts_params(S, {{ name }}_acados_get_nlp_config(ocp_data->capsule), {{ name }}_acados_get_nlp_opts(ocp_data->capsule));
 }
 
 
@@ -1214,6 +1414,11 @@ static void mdlOutputs(SimStruct *S, int_T tid)
     if (reset)
     {
         {{ name }}_acados_reset(capsule, (int) *in_sign[0], (int) *in_sign[1], (int) *in_sign[2], (int) *in_sign[3]);
+        if ((int) *in_sign[2])
+        {
+            // reset_solver_options restores the values from code generation -> apply S-function parameters again
+            apply_solver_opts_params(S, nlp_config, capsule->nlp_opts);
+        }
     }
   {%- elif simulink_opts.inputs.reset_solver %}  {#- reset_solver with default flags #}
     // reset_solver
