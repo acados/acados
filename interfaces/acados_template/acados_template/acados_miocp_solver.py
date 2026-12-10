@@ -703,7 +703,15 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         active_horizon = self.N if binary_horizon == -1 else min(binary_horizon, self.N)
         self.options_set("qp_binary_horizon", binary_horizon)
         self._set_dwell_time_constraints(active_horizon)
-        return super().solve()
+
+        self.options_set("nlp_solver_max_iter", 1)
+        status =  super().solve()
+        self.options_set("nlp_solver_max_iter", self.ocp.solver_options.nlp_solver_max_iter)
+
+        self._status = status if status != 2 else 0
+
+        return self.status
+
 
     def solve_relaxed(self) -> int:
         """Solve the relaxed QP with binary and dwell-time constraints disabled."""
