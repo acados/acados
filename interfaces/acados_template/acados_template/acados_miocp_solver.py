@@ -363,7 +363,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             augmented[:self._n_history] = self._history_vector(u_history)
         return augmented
 
-    # ---------------------------------------------------------------- solving
+
     def _set_dwell_time_constraints(self, active_horizon: int) -> None:
         """Activate the dwell-time rows at the stages < active_horizon, deactivate them at all others."""
         dwell = self._dwell
@@ -382,10 +382,22 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             self.constraints_set(stage, "ug", ug)
         self._dwell_applied_horizon = active_horizon
 
+
+    def shift_solution(self,):
+        """Warm start: shift the previous solution by one stage and repeat the last one."""
+        iterate = self.get_iterate(full_iterate=True)
+        xs = iterate.x
+        us = iterate.u
+
+        self.set_flat("x", np.asarray(xs[1:] + [xs[-1]]).flatten(), full_iterate=True)
+        self.set_flat("u", np.asarray(us[1:] + [us[-1]]).flatten())
+
+
     def reset(self, *args, **kwargs):
         """Reset the solver. A reset may restore the original constraint bounds, so the dwell bounds are set again."""
         self._dwell_applied_horizon = None
         return super().reset(*args, **kwargs)
+
 
     def solve(self, N_horizon_binary: Optional[int] = None) -> int:
         """Solve an MI-QP arising from linearization at the current initial guess.
