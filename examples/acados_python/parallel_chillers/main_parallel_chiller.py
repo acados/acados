@@ -52,8 +52,7 @@ latexify_plot()
 # ------------------------------------------------------------------------------------------------------------------
 N = 15                      # prediction horizon (intervals)
 N_SIM = 480                 # closed-loop steps (24 h)
-WITH_RAMP_LIMITS = False    # Sec. 4.3 of the paper: limit cooling change per interval (experimental: the
-                            # SQP does not converge reliably with it, tuning needed)
+WITH_RAMP_LIMITS = False    # limit cooling change per interval (True: not implemented)
 MIN_UPTIME = 2              # optional dwell times of the non-permanent units, multiples of dt (0: none)
 MIN_DOWNTIME = 2
 N_HORIZON_BINARY = N // 2       # binary constraints are enforced at stages 0..N_HORIZON_BINARY-1 (rest relaxed)
@@ -284,11 +283,10 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     opts.reg_adaptive_eps = True
     opts.cost_scaling = np.ones(N + 1)
     opts.nlp_solver_max_iter = 50
-    # The stationarity residual contains the multipliers of the binary bounds, which do not vanish for a MIQP.
-    # SQP is therefore stopped on feasibility (eq/ineq/comp) only.
-    opts.nlp_solver_tol_stat = 1e6
-    opts.nlp_solver_tol_eq = 1e-4
-    opts.nlp_solver_tol_ineq = 1e-4
+    opts.nlp_solver_tol_comp = 1e-5
+    opts.nlp_solver_tol_eq = 1e-5
+    opts.nlp_solver_tol_stat = 1e-5
+    opts.nlp_solver_tol_ineq = 1e-5
 
     # optional dwell times (units that are always on cannot have them: their v is fixed to 1)
     dwell_times = {}
