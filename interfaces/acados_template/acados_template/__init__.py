@@ -24,7 +24,7 @@ from .acados_sim import AcadosSim, AcadosSimOptions
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 
 from .acados_ocp_solver import AcadosOcpSolver
-from .acados_miocp_solver import AcadosMixedIntegerOcpSolver, DwellTime
+from .acados_miocp_solver import AcadosMixedIntegerOcpSolver, DwellTime, SwitchingPenalty
 from .acados_casadi_ocp import AcadosCasadiOcp
 from .acados_casadi_ocp_solver import AcadosCasadiOcpSolver
 from .acados_casadi_ocp_qp import AcadosCasadiOcpQp
