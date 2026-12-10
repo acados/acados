@@ -101,6 +101,7 @@ void *ocp_nlp_cost_ls_model_assign(void *config_, void *dims_, void *raw_memory)
     // initialize to 1 to update Hessian in precompute
     model->W_changed = 1;
     model->Cyt_or_scaling_changed = 0;
+    model->y_ref_changed = 0;
 
     // assert
     assert((char *) raw_memory +
@@ -191,6 +192,7 @@ int ocp_nlp_cost_ls_model_set(void *config_, void *dims_, void *model_,
     {
         double *y_ref = (double *) value_;
         blasfeo_pack_dvec(ny, y_ref, 1, &model->y_ref, 0);
+        model->y_ref_changed = 1;
     }
     else if (!strcmp(field, "scaling"))
     {
@@ -309,7 +311,6 @@ acados_size_t ocp_nlp_cost_ls_memory_calculate_size(void *config_,
     size += 1 * blasfeo_memsize_dmat(ny, ny);            // W_chol
     size += 1 * blasfeo_memsize_dvec(ny);                // res
     size += 1 * blasfeo_memsize_dvec(ny);                // y_eval
-    size += 1 * blasfeo_memsize_dvec(ny);                // y_ref_used
     size += ocp_nlp_cost_common_memory_calculate_size(dims);
     size += 1 * blasfeo_memsize_dvec(ny);                // W_chol_diag
 
@@ -350,9 +351,6 @@ void *ocp_nlp_cost_ls_memory_assign(void *config_, void *dims_, void *opts_,
     // y_eval
     assign_and_advance_blasfeo_dvec_mem(ny, &memory->y_eval, &c_ptr);
     blasfeo_dvecse(ny, 0.0, &memory->y_eval, 0);
-    // y_ref_used
-    assign_and_advance_blasfeo_dvec_mem(ny, &memory->y_ref_used, &c_ptr);
-    blasfeo_dvecse(ny, 0.0, &memory->y_ref_used, 0);
     // common
     memory->common = ocp_nlp_cost_common_memory_assign(dims, &c_ptr);
 
@@ -585,7 +583,7 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
     struct blasfeo_dmat *Cyt = &model->Cyt;
     ocp_nlp_cost_common_opts *opts = opts_;
 
-    blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_used, 0);
+    model->y_ref_changed = 0;
 
     if (opts->integrator_cost)
     {
@@ -702,16 +700,7 @@ void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims_,
     int nz = dims->nz;
     int ny = dims->ny;
 
-    bool y_ref_changed = false;
-    for (int i = 0; i < ny; i++)
-    {
-        if (BLASFEO_DVECEL(&model->y_ref, i) != BLASFEO_DVECEL(&memory->y_ref_used, i))
-        {
-            y_ref_changed = true;
-            break;
-        }
-    }
-    if (!y_ref_changed)
+    if (!model->y_ref_changed)
     {
         return;
     }
@@ -721,6 +710,7 @@ void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims_,
 #ifndef ACADOS_SILENT
         printf("ocp_nlp_cost_ls_update_qp_vectors: updating y_ref between preparation and feedback phase is not supported with integrator_cost != 0.\n");
 #endif
+        model->y_ref_changed = 0;
         return;
     }
 
@@ -737,7 +727,7 @@ void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims_,
 
     // res = y_eval - y_ref
     blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_eval, 0, &memory->res, 0);
-    blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_used, 0);
+    model->y_ref_changed = 0;
 
     // tmp_ny = W * res
     blasfeo_dsymv_l(ny, 1.0, &model->W, 0, 0, &memory->res, 0,

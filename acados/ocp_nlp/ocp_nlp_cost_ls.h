@@ -50,6 +50,7 @@ typedef struct
     double outer_hess_is_diag;
     int W_changed;                      ///< flag indicating whether W has changed and needs to be refactorized
     int Cyt_or_scaling_changed;         ///< flag indicating whether Cyt or scaling has changed and Hessian needs to be recomputed
+    int y_ref_changed;                  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_ls_model;
 
 //
@@ -90,7 +91,6 @@ typedef struct
     struct blasfeo_dvec W_chol_diag;    ///< W_chol_diag
     struct blasfeo_dvec res;            ///< ls residual r(x)
     struct blasfeo_dvec y_eval;         ///< cached output evaluation without y_ref
-    struct blasfeo_dvec y_ref_used;     ///< y_ref used in last update_qp_matrices / update_qp_vectors
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_ls_memory;
 

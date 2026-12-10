@@ -49,6 +49,7 @@ typedef struct
     double t; // time (always zero) to match signature of external function wrt cost integration
     double outer_hess_is_diag;    // flag indicating if outer_hess_is_diag; Note: double for compatibility with CONL cost
     int W_changed;                      ///< flag indicating whether W has changed and needs to be refactorized
+    int y_ref_changed;                  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_nls_model;
 
 //
@@ -83,7 +84,6 @@ typedef struct
     struct blasfeo_dmat Jt;      // jacobian of nls fun
     struct blasfeo_dvec res;     // nls residual r(x)
     struct blasfeo_dvec y_eval;  // cached nls evaluation y(x,u,z,t) without y_ref
-    struct blasfeo_dvec y_ref_used;  // y_ref used in last update_qp_matrices / update_qp_vectors
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_nls_memory;
 

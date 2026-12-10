@@ -45,6 +45,7 @@ typedef struct
     struct blasfeo_dvec y_ref;
     ocp_nlp_cost_common_model *common;  ///< fields shared across cost modules
     double t; // time (always zero) to match signature of external function wrt cost integration
+    int y_ref_changed;  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_conl_model;
 
 //
@@ -78,7 +79,6 @@ typedef struct
     struct blasfeo_dmat W_chol;        // cholesky factor of hessian of outer loss function
     struct blasfeo_dvec W_chol_diag;   // cholesky factor of hessian of outer loss function if Hessian is diagonal
         // NOTE: could be in work, but needed for compatibility with NLS and cost integration
-    struct blasfeo_dvec y_ref_used;    // y_ref used in last update_qp_matrices / update_qp_vectors
     double outer_hess_is_diag;
 } ocp_nlp_cost_conl_memory;
 
