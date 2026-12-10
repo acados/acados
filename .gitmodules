@@ -42,3 +42,6 @@
 [submodule "external/Clarabel.cpp"]
 	path = external/Clarabel.cpp
 	url = https://github.com/acados/Clarabel.cpp.git
+[submodule "external/fatrop"]
+	path = external/fatrop
+	url = https://github.com/meco-group/fatrop.git
