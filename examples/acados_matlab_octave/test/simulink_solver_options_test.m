@@ -15,11 +15,11 @@ check_acados_requirements()
 %% OCP
 ocp = create_pendulum_ocp();
 ocp.name = 'sfun_solver_opts';
-ocp.solver_options.nlp_solver_max_iter = 50;
-ocp.solver_options.nlp_solver_tol_stat = 1e-8;
-ocp.solver_options.nlp_solver_tol_eq = 1e-8;
-ocp.solver_options.nlp_solver_tol_ineq = 1e-8;
-ocp.solver_options.nlp_solver_tol_comp = 1e-8;
+ocp.solver_options.nlp_solver_max_iter = 200;
+ocp.solver_options.nlp_solver_tol_stat = 1e-5;
+ocp.solver_options.nlp_solver_tol_eq = 1e-5;
+ocp.solver_options.nlp_solver_tol_ineq = 1e-5;
+ocp.solver_options.nlp_solver_tol_comp = 1e-5;
 
 % no input ports, x0 is fixed from code generation
 ocp.simulink_opts = AcadosOcpSimulinkOptions();
@@ -101,7 +101,7 @@ set_param(sfun_block, 'nlp_solver_max_iter', 'NaN');
 
 %% 3) loose NLP tolerances
 for name = {'tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp'}
-    set_param(sfun_block, name{1}, '1e2');
+    set_param(sfun_block, name{1}, '1e-1');
 end
 [status, sqp_iter] = run_sim(simulink_model);
 fprintf('loose tolerances: status %d, sqp_iter %d\n', status, sqp_iter);
