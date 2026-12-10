@@ -2972,6 +2972,7 @@ class AcadosOcp:
         min_downtime: int = 0,
         max_uptime: Optional[int] = None,
         max_downtime: Optional[int] = None,
+        time_steps: Optional[np.ndarray] = None
     ) -> tuple:
         """
         Formulate minimum/maximum uptime/downtime constraints for ONE binary signal b as linear path constraints
@@ -3003,6 +3004,7 @@ class AcadosOcp:
         :param min_downtime: minimum number of dt0 the signal stays 0 after switching off (<= 1: no constraint).
         :param max_uptime: maximum number of dt0 the signal can stay 1 (None: no constraint).
         :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
+        :param time_steps: optional time steps with respect to which the constraints should be formulated. If None, self.time_steps is used. This is needed to formulated MOCP problems.
 
         :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and lists of length N
                  holding, for every stage, the lower/upper bounds of these rows.
@@ -3015,18 +3017,24 @@ class AcadosOcp:
                 raise ValueError(f"{name} must be at least 1 or None, got {val}.")
 
         # time grid, in multiples of dt0
-        if self.solver_options.time_steps is None or np.size(self.solver_options.time_steps) == 0:
-            self._make_consistent_discretization()
-        time_steps = self.solver_options.time_steps
+
+        if time_steps is None:
+            if self.solver_options.time_steps is None or np.size(self.solver_options.time_steps) == 0:
+                self._make_consistent_discretization()
+            time_steps = self.solver_options.time_steps
+
         time_steps = np.asarray(time_steps, dtype=float)
         if time_steps.ndim != 1 or not np.all(np.isfinite(time_steps)) or np.any(time_steps <= 0):
             raise ValueError("time_steps must be a 1D array of finite, strictly positive values.")
         if np.any(np.diff(time_steps) < 0):
             raise ValueError("time_steps must be monotonically non-decreasing.")
+
         multiples = time_steps / time_steps[0]
         q = np.rint(multiples).astype(int)
+
         if not np.allclose(multiples, q, rtol=1e-9, atol=1e-9):
             raise ValueError("Every time step must be an integer multiple of time_steps[0].")
+
         N = len(q)
 
         def dur(i: int) -> int:
@@ -3038,11 +3046,10 @@ class AcadosOcp:
                          min_downtime if min_downtime > 1 else 0,
                          max_uptime or 0,
                          max_downtime or 0)
+
         if len(b_hist) < n_required:
-            raise ValueError(
-                f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
-                "Increase N_u_history in reformulate_with_history."
-            )
+            raise ValueError(f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
+                "Increase N_u_history in reformulate_with_history.")
 
         def window(k: int, L: int) -> int:
             """Smallest m >= 0 such that nodes k-m, ..., k together last longer than L (m <= L since dur >= 1)."""
