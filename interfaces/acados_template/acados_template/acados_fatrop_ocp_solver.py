@@ -20,8 +20,9 @@ import os
 import shutil
 import subprocess
 import warnings
-from typing import Optional
+from typing import Optional, Union
 
+from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp import AcadosOcp
 from .acados_ocp_options import AcadosOcpOptions
 from .acados_ocp_solver import AcadosOcpSolver
@@ -40,7 +41,7 @@ _IGNORED_OPTIONS = ('nlp_solver_type', 'qp_solver', 'globalization', 'regularize
 
 class AcadosFatropOcpSolver(AcadosOcpSolver):
     """
-    Solve an `AcadosOcp` with fatrop.
+    Solve an `AcadosOcp` or `AcadosMultiphaseOcp` with fatrop.
 
     Everything except `solve` is inherited from `AcadosOcpSolver`: set the initial guess, parameters,
     cost and constraint data with `set`, `cost_set`, `constraints_set`, read the solution with `get`
@@ -51,8 +52,9 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     solver is created are dropped, all others are inequalities. This structure is fixed: `solve`
     raises if a row changed between bounded and unbounded.
 
-    Not supported: soft constraints (slacks), algebraic variables z, BGP constraints, multi-phase
-    OCPs.
+    Multi-phase OCPs are supported, including transition stages between phases of different nx.
+
+    Not supported: soft constraints (slacks), algebraic variables z, BGP constraints.
     Ignored (fatrop uses its own algorithm): the acados NLP solver type, QP solver, globalization,
     regularization, Levenberg-Marquardt, Anderson acceleration and fixed_hess options; a warning is
     given for each of these that is not at its default value.
@@ -74,11 +76,11 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     :param build: build the acados solver and the fatrop backend; other arguments as in `AcadosOcpSolver`
     """
 
-    def __init__(self, ocp: AcadosOcp, fatrop_dir: Optional[str] = None,
+    def __init__(self, ocp: Union[AcadosOcp, AcadosMultiphaseOcp], fatrop_dir: Optional[str] = None,
                  fatrop_options: Optional[dict] = None, build: bool = True, generate: bool = True,
                  verbose: bool = True):
-        if not isinstance(ocp, AcadosOcp):
-            raise TypeError('ocp should be of type AcadosOcp.')
+        if not isinstance(ocp, (AcadosOcp, AcadosMultiphaseOcp)):
+            raise TypeError('ocp should be of type AcadosOcp or AcadosMultiphaseOcp.')
         self._fatrop_handle = None
         super().__init__(ocp, build=build, generate=generate, verbose=verbose)
         self._check_supported()
@@ -99,16 +101,21 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     # ------------------------------------------------------------------ setup
     def _check_supported(self):
         ocp = self.ocp
-        dims, opts, c = ocp.dims, ocp.solver_options, ocp.constraints
+        opts = ocp.solver_options
         if opts.N_horizon == 0:
             raise NotImplementedError('AcadosFatropOcpSolver: N_horizon = 0 is not supported.')
-        if dims.nz > 0:
-            raise NotImplementedError('AcadosFatropOcpSolver: algebraic variables z are not supported.')
-        if dims.ns_0 + dims.ns + dims.ns_e > 0:
-            raise NotImplementedError('AcadosFatropOcpSolver: soft constraints (slacks) are not supported.')
-        for attr in ('constr_type_0', 'constr_type', 'constr_type_e'):
-            if getattr(c, attr) != 'BGH':
-                raise NotImplementedError(f'AcadosFatropOcpSolver: {attr} = {getattr(c, attr)} not supported, use BGH.')
+        if isinstance(ocp, AcadosMultiphaseOcp):
+            phases = zip(ocp.phases_dims, ocp.constraints)
+        else:
+            phases = [(ocp.dims, ocp.constraints)]
+        for dims, c in phases:
+            if dims.nz > 0:
+                raise NotImplementedError('AcadosFatropOcpSolver: algebraic variables z are not supported.')
+            if dims.ns_0 + dims.ns + dims.ns_e > 0:
+                raise NotImplementedError('AcadosFatropOcpSolver: soft constraints (slacks) are not supported.')
+            for attr in ('constr_type_0', 'constr_type', 'constr_type_e'):
+                if getattr(c, attr) != 'BGH':
+                    raise NotImplementedError(f'AcadosFatropOcpSolver: {attr} = {getattr(c, attr)} not supported, use BGH.')
         defaults = AcadosOcpOptions()
         for name in _IGNORED_OPTIONS:
             if getattr(opts, name) != getattr(defaults, name):

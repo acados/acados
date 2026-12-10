@@ -260,6 +260,7 @@ Alternative solver backend built directly on CasADi, without generating C code.
 ## Native fatrop OCP solver
 [`AcadosFatropOcpSolver`](#acados_template.acados_fatrop_ocp_solver.AcadosFatropOcpSolver) is an `AcadosOcpSolver` that solves the OCP with [fatrop](https://github.com/meco-group/fatrop) instead of the acados NLP solver.
 fatrop's NLP interface is implemented on top of the acados NLP modules, so the OCP is evaluated by the same code as in the acados SQP, and setting data and getting the solution work as for `AcadosOcpSolver`.
+Multi-phase OCPs (`AcadosMultiphaseOcp`) are supported, including transition stages between phases with different state dimensions.
 It needs fatrop built against the BLASFEO of acados: configure acados with `-DACADOS_WITH_FATROP=ON` (after `git submodule update --init external/fatrop`), which installs fatrop with acados, where it is found by default.
 Another fatrop installation can be used by passing `fatrop_dir` (the directory containing `fatropConfig.cmake`), setting the environment variable `FATROP_DIR` or adding its install prefix to `CMAKE_PREFIX_PATH`; it has to be a static library built against the BLASFEO of acados.
 
