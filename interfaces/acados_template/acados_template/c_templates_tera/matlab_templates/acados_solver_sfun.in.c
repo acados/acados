@@ -303,7 +303,6 @@ typedef struct {
 static void mdlInitializeSizes (SimStruct *S)
 {
     // solver options as tunable S-function parameters: either 0 or NUM_SOLVER_OPTS_PARAMS
-    ssSetNumSFcnParams(S, -1);
     int n_params = ssGetSFcnParamsCount(S);
     if (n_params != 0 && n_params != NUM_SOLVER_OPTS_PARAMS)
     {
@@ -312,6 +311,8 @@ static void mdlInitializeSizes (SimStruct *S)
         ssSetErrorStatus(S, msg);
         return;
     }
+    // Simulink requires the declared number of parameters to match the dialog -> declare the actual count
+    ssSetNumSFcnParams(S, n_params);
 #if defined(MATLAB_MEX_FILE)
     mdlCheckParameters(S);
     if (ssGetErrorStatus(S) != NULL)
