@@ -19,7 +19,8 @@ set(ACADOS_LIB_PATH "" CACHE PATH "acados lib directory")
 
 # fatrop and acados share acados' BLASFEO
 set(blasfeo_DIR ${ACADOS_LIB_PATH}/../share/cmake/blasfeo CACHE PATH "BLASFEO of acados")
-find_package(fatrop REQUIRED)
+# fatrop_DIR or CMAKE_PREFIX_PATH take precedence over the fatrop installed with acados
+find_package(fatrop REQUIRED HINTS ${ACADOS_LIB_PATH}/cmake/fatrop)
 
 add_library(acados_fatrop SHARED acados_fatrop_adapter.cpp)
 target_include_directories(acados_fatrop PRIVATE

@@ -65,11 +65,11 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     Status: fatrop's return flag is mapped by :py:func:`acados_template.utils.fatrop_return_flag_to_status`;
     the raw flag is available as get_stats('fatrop_status').
 
-    fatrop has to be built against the BLASFEO of acados, see the documentation.
+    fatrop has to be built against the BLASFEO of acados: build acados with -DACADOS_WITH_FATROP=ON.
 
     :param ocp: the OCP
     :param fatrop_dir: directory containing fatropConfig.cmake (default: env FATROP_DIR, else
-        CMake's default search path)
+        CMAKE_PREFIX_PATH, else the fatrop installed with acados)
     :param fatrop_options: dict of fatrop options, applied after the acados options
     :param build: build the acados solver and the fatrop backend; other arguments as in `AcadosOcpSolver`
     """
