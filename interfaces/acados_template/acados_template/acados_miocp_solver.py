@@ -632,6 +632,15 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         return super().reset(*args, **kwargs)
 
 
+    def _binary_horizon(self, N_horizon_binary: Optional[int]) -> tuple:
+        """Return (binary_horizon, active_horizon): the option value (-1: all stages) and the number of stages."""
+        binary_horizon = -1 if N_horizon_binary is None else int(N_horizon_binary)
+        if binary_horizon < -1:
+            raise ValueError("N_horizon_binary must be -1 or non-negative.")
+        active_horizon = self.N if binary_horizon == -1 else min(binary_horizon, self.N)
+        return binary_horizon, active_horizon
+
+
     def solve(self, N_horizon_binary: Optional[int] = None) -> int:
         """Solve an MI-QP arising from linearization at the current initial guess.
 
@@ -639,10 +648,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             0, ..., N_horizon_binary - 1 only (later stages are relaxed). None or -1: all stages.
             The switching penalty is part of the cost and stays active at all stages.
         """
-        binary_horizon = -1 if N_horizon_binary is None else int(N_horizon_binary)
-        if binary_horizon < -1:
-            raise ValueError("N_horizon_binary must be -1 or non-negative.")
-        active_horizon = self.N if binary_horizon == -1 else min(binary_horizon, self.N)
+        binary_horizon, active_horizon = self._binary_horizon(N_horizon_binary)
         self.options_set("qp_binary_horizon", binary_horizon)
         self._set_dwell_time_constraints(active_horizon)
 
@@ -655,11 +661,78 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         return self.status
 
 
-    def solve_relaxed(self) -> int:
-        """Solve the relaxed QP with binary and dwell-time constraints disabled."""
+    # absolute tolerance for a binary input to count as being at one of its bounds, see solve_relaxed
+    BINARY_TOL = 1e-6
+
+    def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, tuple]:
+        """
+        Fix every binary input to its value in the current u trajectory by setting lbu = ubu at the stages
+        0, ..., active_horizon - 1.
+        Raise a ValueError, without changing any bounds, if the trajectory violates the binary constraints, i.e.
+        a binary input is not at its lower or upper bound.
+
+        :return: the original bounds per stage, {stage: (lbu, ubu)}, to be restored with _restore_input_bounds.
+        """
+        binary_inputs = self._dwell.binary_inputs
+        if binary_inputs.size == 0:
+            return {}
+        idxbu = np.asarray(self.ocp.constraints.idxbu, dtype=int)
+        pos = np.array([np.flatnonzero(idxbu == i)[0] for i in binary_inputs], dtype=int)  # positions in lbu, ubu
+
+        # check the whole trajectory first, such that no bounds are changed if it is infeasible
+        original, fixed = {}, {}
+        for stage in range(active_horizon):
+            u_bin = np.asarray(self.get(stage, "u"), dtype=float).reshape(-1)[binary_inputs]
+            lbu = np.asarray(self.constraints_get(stage, "lbu"), dtype=float).reshape(-1)
+            ubu = np.asarray(self.constraints_get(stage, "ubu"), dtype=float).reshape(-1)
+            at_lower = np.abs(u_bin - lbu[pos]) <= self.BINARY_TOL
+            at_upper = np.abs(u_bin - ubu[pos]) <= self.BINARY_TOL
+            violated = ~(at_lower | at_upper)
+            if np.any(violated):
+                details = ", ".join(f"u[{i}] = {u_bin[m]:.6g} not in {{{lbu[pos[m]]:.6g}, {ubu[pos[m]]:.6g}}}"
+                                    for m, i in enumerate(binary_inputs) if violated[m])
+                raise ValueError(f"Cannot fix binary inputs: the current u trajectory violates the binary "
+                                 f"constraints at stage {stage}: {details}.")
+            value = np.where(at_lower, lbu[pos], ubu[pos])  # snap to the exact bound
+            lbu_fixed, ubu_fixed = lbu.copy(), ubu.copy()
+            lbu_fixed[pos] = value
+            ubu_fixed[pos] = value
+            original[stage] = (lbu, ubu)
+            fixed[stage] = (lbu_fixed, ubu_fixed)
+
+        for stage, (lbu_fixed, ubu_fixed) in fixed.items():
+            self.constraints_set(stage, "lbu", lbu_fixed)
+            self.constraints_set(stage, "ubu", ubu_fixed)
+        return original
+
+    def _restore_input_bounds(self, original: Dict[int, tuple]) -> None:
+        for stage, (lbu, ubu) in original.items():
+            self.constraints_set(stage, "lbu", lbu)
+            self.constraints_set(stage, "ubu", ubu)
+
+    def solve_relaxed(self, fix_binaries: bool = False, N_horizon_binary: Optional[int] = None) -> int:
+        """Solve the relaxed QP with binary and dwell-time constraints disabled.
+
+        :param fix_binaries: if True, the binary inputs are fixed to their values in the current u trajectory
+            (via lbu = ubu at the stages 0, ..., N_horizon_binary - 1) during the solve, such that only the
+            continuous variables, and the binary inputs at later stages, are optimized; the bounds are restored
+            afterwards. Within the binary horizon, the current trajectory must satisfy the binary constraints,
+            i.e. every binary input is at its lower or upper bound (tolerance ``BINARY_TOL``), otherwise a
+            ValueError is raised.
+        :param N_horizon_binary: binary horizon for ``fix_binaries``, see ``solve``. None or -1: all stages.
+            Ignored if ``fix_binaries`` is False.
+        """
+        _, active_horizon = self._binary_horizon(N_horizon_binary)
         self.options_set("qp_binary_horizon", 0)
         self._set_dwell_time_constraints(active_horizon=0)
-        return super().solve()
+        if not fix_binaries:
+            return super().solve()
+
+        original_bounds = self._fix_binary_inputs(active_horizon)
+        try:
+            return super().solve()
+        finally:
+            self._restore_input_bounds(original_bounds)
 
     @staticmethod
     def _check_status(status: int, fail_on_nonzero_status: bool, print_stats_on_failure: bool, solver) -> None:
@@ -692,10 +765,13 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def solve_for_x0_relaxed(self, x0_bar, fail_on_nonzero_status=True,
                              print_stats_on_failure=True, full_iterate: bool = False,
-                             u_history: Optional[np.ndarray] = None):
-        """Solve the relaxed problem from x0_bar and return u0."""
+                             u_history: Optional[np.ndarray] = None,
+                             fix_binaries: bool = False,
+                             N_horizon_binary: Optional[int] = None):
+        """Solve the relaxed problem from x0_bar and return u0.
+        See ``solve_relaxed`` for ``fix_binaries`` and ``N_horizon_binary``."""
         self._set_x0(x0_bar, full_iterate, u_history)
-        status = self.solve_relaxed()
+        status = self.solve_relaxed(fix_binaries=fix_binaries, N_horizon_binary=N_horizon_binary)
         self._check_status(status, fail_on_nonzero_status, print_stats_on_failure, self)
         return self.get(0, "u")
 
