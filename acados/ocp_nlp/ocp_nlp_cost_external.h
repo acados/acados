@@ -114,6 +114,9 @@ void ocp_nlp_cost_external_initialize(void *config_, void *dims, void *model_,
 void ocp_nlp_cost_external_update_qp_matrices(void *config_, void *dims, void *model_,
                                                void *opts_, void *memory_, void *work_);
 //
+void ocp_nlp_cost_external_update_qp_vectors(void *config_, void *dims, void *model_,
+                                              void *opts_, void *memory_, void *work_);
+//
 void ocp_nlp_cost_external_compute_fun(void *config_, void *dims, void *model_,
                                        void *opts_, void *memory_, void *work_);
 //

@@ -190,6 +190,7 @@ acados_size_t ocp_nlp_cost_conl_memory_calculate_size(void *config_, void *dims_
 
     size += 1 * blasfeo_memsize_dmat(ny, ny);            // W_chol
     size += 1 * blasfeo_memsize_dvec(ny);                // W_chol_diag
+    size += 1 * blasfeo_memsize_dvec(ny);                // y_ref_used
 
     return size;
 }
@@ -217,6 +218,10 @@ void *ocp_nlp_cost_conl_memory_assign(void *config_, void *dims_, void *opts_, v
 
     // W_chol_diag
     assign_and_advance_blasfeo_dvec_mem(ny, &memory->W_chol_diag, &c_ptr);
+
+    // y_ref_used
+    assign_and_advance_blasfeo_dvec_mem(ny, &memory->y_ref_used, &c_ptr);
+    blasfeo_dvecse(ny, 0.0, &memory->y_ref_used, 0);
 
     // common
     memory->common = ocp_nlp_cost_common_memory_assign(dims, &c_ptr);
@@ -399,6 +404,9 @@ void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims_, void *mode
     int nz = dims->nz;
     int nu = dims->nu;
     int ny = dims->ny;
+
+    blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_used, 0);
+
     if (opts->integrator_cost == 0)
     {
         ext_fun_arg_t conl_fun_jac_hess_type_in[5];
@@ -780,6 +788,47 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
 }
 
 
+void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims_, void *model_, void *opts_,
+                                         void *memory_, void *work_)
+{
+    ocp_nlp_cost_dims *dims = dims_;
+    ocp_nlp_cost_conl_model *model = model_;
+    ocp_nlp_cost_conl_memory *memory = memory_;
+    ocp_nlp_cost_conl_workspace *work = work_;
+    ocp_nlp_cost_common_opts *opts = (ocp_nlp_cost_common_opts *) opts_;
+
+    int ny = dims->ny;
+
+    bool y_ref_changed = false;
+    for (int i = 0; i < ny; i++)
+    {
+        if (BLASFEO_DVECEL(&model->y_ref, i) != BLASFEO_DVECEL(&memory->y_ref_used, i))
+        {
+            y_ref_changed = true;
+            break;
+        }
+    }
+    if (!y_ref_changed)
+    {
+        return;
+    }
+
+    if (opts->integrator_cost != 0)
+    {
+#ifndef ACADOS_SILENT
+        printf("ocp_nlp_cost_conl_update_qp_vectors: updating y_ref between preparation and feedback phase is not supported with integrator_cost != 0.\n");
+#endif
+        return;
+    }
+
+    blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_used, 0);
+    ocp_nlp_cost_conl_compute_gradient(config_, dims_, model_, opts_, memory_, work_);
+    cost_common_add_slack_contributions_to_fun_and_scale(dims, model->common, memory->common, &work->tmp_2ns);
+
+    return;
+}
+
+
 
 
 void ocp_nlp_cost_conl_compute_fun(void *config_, void *dims_, void *model_,
@@ -918,6 +967,7 @@ void ocp_nlp_cost_conl_config_initialize_default(void *config_, int stage)
     config->set_external_fun_workspaces = &ocp_nlp_cost_conl_set_external_fun_workspaces;
     config->initialize = &ocp_nlp_cost_conl_initialize;
     config->update_qp_matrices = &ocp_nlp_cost_conl_update_qp_matrices;
+    config->update_qp_vectors = &ocp_nlp_cost_conl_update_qp_vectors;
     config->add_integrator_stage_cost_grad_hess = &ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess;
     config->add_integrator_stage_cost = &ocp_nlp_cost_conl_add_integrator_stage_cost;
     config->compute_fun = &ocp_nlp_cost_conl_compute_fun;

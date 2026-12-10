@@ -82,6 +82,8 @@ typedef struct
     struct blasfeo_dvec W_chol_diag;  // cholesky factor of weight matrix if the Hessian is diagonal
     struct blasfeo_dmat Jt;      // jacobian of nls fun
     struct blasfeo_dvec res;     // nls residual r(x)
+    struct blasfeo_dvec y_eval;  // cached nls evaluation y(x,u,z,t) without y_ref
+    struct blasfeo_dvec y_ref_used;  // y_ref used in last update_qp_matrices / update_qp_vectors
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_nls_memory;
 
@@ -128,6 +130,8 @@ void ocp_nlp_cost_nls_config_initialize_default(void *config, int stage);
 void ocp_nlp_cost_nls_initialize(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
 //
 void ocp_nlp_cost_nls_update_qp_matrices(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
+//
+void ocp_nlp_cost_nls_update_qp_vectors(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_nls_compute_fun(void *config_, void *dims, void *model_, void *opts_,
                                   void *memory_, void *work_);
