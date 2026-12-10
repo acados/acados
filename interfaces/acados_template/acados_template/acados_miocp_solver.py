@@ -18,22 +18,13 @@ import numpy as np
 from .acados_ocp import AcadosOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedIterate, AcadosOcpIterate, AcadosOcpIterates
 from .acados_ocp_solver import AcadosOcpSolver
-from .utils import ACADOS_INFTY, make_object_json_dumpable, status_to_str
+from .utils import (ACADOS_INFTY, check_up_down_times, make_object_json_dumpable, status_to_str,
+                    up_down_time_history_length)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Dwell-time specification
 # ----------------------------------------------------------------------------------------------------------------------
-def _check_duration(name: str, value, minimum: int, allow_none: bool) -> Optional[int]:
-    if value is None and allow_none:
-        return None
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
-        raise TypeError(f"{name} must be an integer{' or None' if allow_none else ''}, got {value!r}.")
-    if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}{' or None' if allow_none else ''}, got {value}.")
-    return int(value)
-
-
 @dataclass(frozen=True)
 class DwellTime:
     """
@@ -50,17 +41,14 @@ class DwellTime:
     max_downtime: Optional[int] = None
 
     def __post_init__(self):
-        for name, minimum, allow_none in [("min_uptime", 0, False), ("min_downtime", 0, False),
-                                          ("max_uptime", 1, True), ("max_downtime", 1, True)]:
-            object.__setattr__(self, name, _check_duration(name, getattr(self, name), minimum, allow_none))
+        checked = check_up_down_times(self.min_uptime, self.min_downtime, self.max_uptime, self.max_downtime)
+        for name, value in zip(("min_uptime", "min_downtime", "max_uptime", "max_downtime"), checked):
+            object.__setattr__(self, name, value)
 
     @property
     def history_length(self) -> int:
         """Number of past samples of the input that the constraints need."""
-        return max(self.min_uptime if self.min_uptime > 1 else 0,
-                   self.min_downtime if self.min_downtime > 1 else 0,
-                   self.max_uptime or 0,
-                   self.max_downtime or 0)
+        return up_down_time_history_length(self.min_uptime, self.min_downtime, self.max_uptime, self.max_downtime)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -123,51 +111,6 @@ class DwellTimeReformulation:
     @property
     def n_history(self) -> int:
         return self.N_u_history * len(self.history_inputs)
-
-
-def _pad_history_columns(matrix, n_history: int, nx_original: int, name: str) -> np.ndarray:
-    """Prepend n_history zero columns to a matrix that acts on the original state."""
-    matrix = np.asarray(matrix)
-    if matrix.ndim != 2 or matrix.shape[1] != nx_original:
-        raise ValueError(
-            f"{name} must have {nx_original} columns (the original state) when passed to "
-            f"AcadosMixedIntegerOcpSolver, got shape {matrix.shape}."
-        )
-    return np.hstack((np.zeros((matrix.shape[0], n_history)), matrix))
-
-
-def _shift_state_indices(idx, n_history: int) -> np.ndarray:
-    """Shift indices into the original state by the length of the history that precedes it."""
-    idx = np.asarray(idx)
-    return idx if idx.size == 0 else idx + n_history
-
-
-def _lift_to_augmented_state(ocp: AcadosOcp, x0_augmented: Optional[np.ndarray], nx_original: int, n_history: int) -> None:
-    """
-    Map state-dependent numerical OCP data from the original to the augmented state
-    x_aug = [u_{k-1}[history_inputs], ..., u_{k-N}[history_inputs], x_k]:
-    x0, idxbx_0, idxbx, idxbx_e, idxbinx, C, C_e, Vx_0, Vx, Vx_e.
-    """
-    constraints, cost = ocp.constraints, ocp.cost
-
-    # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently
-    if x0_augmented is not None:
-        constraints.x0 = x0_augmented
-    else:
-        constraints.idxbx_0 = _shift_state_indices(constraints.idxbx_0, n_history)
-
-    # state bounds and binary states (indices refer to the state vector)
-    constraints.idxbx = _shift_state_indices(constraints.idxbx, n_history)
-    constraints.idxbx_e = _shift_state_indices(constraints.idxbx_e, n_history)
-    constraints.idxbinx = _shift_state_indices(constraints.idxbinx, n_history)
-
-    # linear constraints lg <= C x + D u <= ug (D, lg, ug are unaffected) and
-    # LINEAR_LS cost y = Vx x + Vu u + Vz z; only non-empty data is touched
-    for owner, name in [(constraints, "C"), (constraints, "C_e"), (cost, "Vx_0"), (cost, "Vx"), (cost, "Vx_e")]:
-        value = getattr(owner, name)
-        if value is None or np.asarray(value).size == 0:
-            continue
-        setattr(owner, name, _pad_history_columns(value, n_history, nx_original, f"{type(owner).__name__}.{name}"))
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -436,9 +379,10 @@ def reformulate_ocp_with_dwell_times(ocp: AcadosOcp,
     if constraints.has_x0:
         x0 = np.asarray(constraints.x0, dtype=float).reshape(-1)
         if x0.size == nx_original + n_history:
+            # reformulate_with_history expects the original state, the given history is restored afterwards
             x0_augmented = x0
+            constraints.x0 = x0[n_history:]
         elif x0.size == nx_original:
-            x0_augmented = np.concatenate((np.zeros(n_history), x0))
             if any(specs[int(i)].max_downtime is not None for i in history_inputs):
                 warnings.warn(
                     "ocp.constraints.x0 has the original size, so the control history is initialized as 'off'. "
@@ -455,14 +399,12 @@ def reformulate_ocp_with_dwell_times(ocp: AcadosOcp,
                 f"or {nx_original + n_history} (including the {n_history} control-history states), got {x0.size}."
             )
 
-    # --- augment the state with the history of the selected inputs only
-    # reformulate_with_history does not remap numerical data and warns about it; this is done below.
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="reformulate_with_history does not", category=UserWarning)
-        _, u_blocks = ocp.reformulate_with_history(N_u_history=N_u_history, idxu=history_inputs)
-
-    # must happen before the dwell-time rows are appended to C and D, and before the switching cost is added
-    _lift_to_augmented_state(ocp, x0_augmented, nx_original, n_history)
+    # --- augment the state with the history of the selected inputs only, and map the state-dependent numerical
+    # data to the augmented state; must happen before the dwell-time rows are appended to C and D, and before the
+    # switching cost is added
+    _, u_blocks = ocp.reformulate_with_history(N_u_history=N_u_history, idxu=history_inputs)
+    if x0_augmented is not None:
+        constraints.x0 = x0_augmented
 
     # --- switching penalties in the cost (any cost type)
     _add_switching_cost(ocp, info, u_blocks)

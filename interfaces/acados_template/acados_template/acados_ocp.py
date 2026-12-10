@@ -29,7 +29,7 @@ from .utils import RemovedAttribute
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
-                    is_none_or_empty_list, check_idx)
+                    is_none_or_empty_list, check_idx, check_up_down_times, up_down_time_history_length)
 from .penalty_utils import symmetric_huber_penalty, one_sided_huber_penalty
 
 from .zoro_description import ZoroDescription
@@ -2812,6 +2812,48 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
+
+    def _remap_numerical_data_to_history_augmented_state(self, nx_original: int, n_history: int) -> None:
+        """
+        Map state-dependent numerical data from the original state x to the augmented state [x_hist, x],
+        where x_hist has n_history entries: x0, idxbx_0, idxbx, idxbx_e, idxbinx, C, C_e, Vx_0, Vx, Vx_e.
+        """
+        constraints, cost = self.constraints, self.cost
+
+        # check everything first, such that nothing is modified if the data is inconsistent
+        padded = {}
+        for owner, name in [(constraints, "C"), (constraints, "C_e"), (cost, "Vx_0"), (cost, "Vx"), (cost, "Vx_e")]:
+            value = getattr(owner, name)
+            if is_empty(value):
+                continue
+            value = np.asarray(value)
+            if value.ndim != 2 or value.shape[1] != nx_original:
+                raise ValueError(f"{type(owner).__name__}.{name} must have {nx_original} columns (the original state), "
+                                 f"got shape {value.shape}.")
+            padded[(owner, name)] = np.hstack((np.zeros((value.shape[0], n_history)), value))
+
+        if constraints.has_x0:
+            x0 = np.asarray(constraints.x0, dtype=float).reshape(-1)
+            if x0.size != nx_original:
+                raise ValueError(f"constraints.x0 must have length {nx_original} (the original state), got {x0.size}.")
+
+        for (owner, name), value in padded.items():
+            setattr(owner, name, value)
+
+        def shift(idx) -> np.ndarray:
+            idx = np.asarray(idx)
+            return idx if idx.size == 0 else idx + n_history
+
+        # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently, the history is initialized with zeros
+        if constraints.has_x0:
+            constraints.x0 = np.concatenate((np.zeros(n_history), x0))
+        else:
+            constraints.idxbx_0 = shift(constraints.idxbx_0)
+        constraints.idxbx = shift(constraints.idxbx)
+        constraints.idxbx_e = shift(constraints.idxbx_e)
+        constraints.idxbinx = shift(constraints.idxbinx)
+
+
     def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
         """
         Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
@@ -2833,10 +2875,11 @@ class AcadosOcp:
 
         Limitations
         -----------
-        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data are not
-        remapped, however: update linear constraints (C, D, lg, ug and terminal variants), state-bound indices
-        (idxbx_0, idxbx, idxbx_e), and LINEAR_LS costs (especially their Vx matrices) to match the augmented state.
-        Only models with discrete dynamics (disc_dyn_expr) are supported.
+        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data that
+        refer to the state is remapped: This includes
+        linear constraints (C, C_e),
+        state-bound indices (idxbx_0, idxbx, idxbx_e, idxbinx), and
+        LINEAR_LS costs (Vx_0, Vx, Vx_e).
 
         :param N_x_history: number of past states to remember
         :param N_u_history: number of past controls to remember
@@ -2858,41 +2901,6 @@ class AcadosOcp:
         if getattr(self.model, "dyn_ext_fun_type", "casadi") != "casadi":
             raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
 
-        linear_constraint_fields = ("C", "D", "lg", "ug", "C_e", "lg_e", "ug_e")
-        if any(not is_empty(getattr(self.constraints, field)) for field in linear_constraint_fields):
-            warnings.warn(
-                "reformulate_with_history does not remap linear constraint data (C, D, lg, ug, C_e, lg_e, ug_e). "
-                "Update these constraints to match the augmented state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        state_bound_index_fields = ("idxbx_0", "idxbx", "idxbx_e")
-        if any(not is_empty(getattr(self.constraints, field)) for field in state_bound_index_fields):
-            warnings.warn(
-                "reformulate_with_history does not shift state-bound indices (idxbx_0, idxbx, idxbx_e). "
-                "Update them to account for the history entries preceding the original state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        cost_stages = (
-            ("initial", self.cost.cost_type_0, self.cost.W_0),
-            ("path", self.cost.cost_type, self.cost.W),
-            ("terminal", self.cost.cost_type_e, self.cost.W_e),
-        )
-        lls_stages = [
-            stage for stage, cost_type, weight in cost_stages
-            if cost_type == "LINEAR_LS" and not is_empty(weight)
-        ]
-        if lls_stages:
-            warnings.warn(
-                "reformulate_with_history does not update LINEAR_LS costs at the "
-                f"{', '.join(lls_stages)} stage(s). Update their state-dependent cost data to match the augmented state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
         # Actual reformulation
         x_old = self.model.x
         nx = x_old.shape[0]
@@ -2908,6 +2916,9 @@ class AcadosOcp:
         n_hist = n_x_hist + n_u_hist
         if n_hist == 0:
             return [], []
+
+        # done before the model is modified, such that inconsistent data does not leave a half-reformulated OCP
+        self._remap_numerical_data_to_history_augmented_state(nx, n_hist)
 
         if isinstance(x_old, ca.SX):
             # SX: vertcat of symbols is still purely symbolic, no substitution needed
@@ -2941,7 +2952,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.")
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -3009,12 +3020,8 @@ class AcadosOcp:
         :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and lists of length N
                  holding, for every stage, the lower/upper bounds of these rows.
         """
-        for name, val in [("min_uptime", min_uptime), ("min_downtime", min_downtime)]:
-            if val < 0:
-                raise ValueError(f"{name} must be non-negative, got {val}.")
-        for name, val in [("max_uptime", max_uptime), ("max_downtime", max_downtime)]:
-            if val is not None and val < 1:
-                raise ValueError(f"{name} must be at least 1 or None, got {val}.")
+        min_uptime, min_downtime, max_uptime, max_downtime = check_up_down_times(
+            min_uptime, min_downtime, max_uptime, max_downtime)
 
         # time grid, in multiples of dt0
 
@@ -3042,10 +3049,7 @@ class AcadosOcp:
             return int(q[i]) if i >= 0 else int(q[0])
 
         # history length: min up/down L reads b_{k-L}, max up/down L reads b_{k-L}
-        n_required = max(min_uptime if min_uptime > 1 else 0,
-                         min_downtime if min_downtime > 1 else 0,
-                         max_uptime or 0,
-                         max_downtime or 0)
+        n_required = up_down_time_history_length(min_uptime, min_downtime, max_uptime, max_downtime)
 
         if len(b_hist) < n_required:
             raise ValueError(f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
