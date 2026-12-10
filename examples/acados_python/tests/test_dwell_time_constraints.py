@@ -1,0 +1,298 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
+"""
+Mixed-integer OCP with one binary and one continuous input and dwell-time constraints on the binary input.
+
+Model: two coupled thermal masses (deviations from ambient), x = [T1, T2],
+    T1+ = T1 + dt * (-k12 (T1 - T2) + P_HEAT * s + G_TRIM * c)
+    T2+ = T2 + dt * ( k12 (T1 - T2) - k2 T2)
+with inputs u = [c, s]:
+    c in [0, 1]    continuous trim heating (index 0)
+    s in {0, 1}    on/off heater (index 1, binary), min uptime 3, min downtime 2 (in time steps)
+
+The solver (AcadosMixedIntegerOcpSolver) augments the state with the history of s only: nx_aug = 2 + 3.
+
+Checks:
+  1. structure: the history only contains the binary input,
+  2. MIQP solution == best of all binary sequences that satisfy the dwell times (brute force, independent check),
+     for several initial states and control histories,
+  3. relaxed problem is a lower bound; binary horizon,
+  4. closed loop: the applied heater signal respects the dwell times.
+Run with pytest or as a script.
+"""
+
+import itertools
+
+import casadi as ca
+import numpy as np
+
+from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
+from acados_template import AcadosMixedIntegerOcpSolver, DwellTime
+
+N = 8
+DT = 1.0
+MIN_UP, MIN_DOWN = 3, 2
+K12, K2 = 0.3, 0.15
+P_HEAT, G_TRIM = 0.6, 0.05
+T_REF = 1.0
+A = np.array([[1 - DT * K12, DT * K12], [DT * K12, 1 - DT * (K12 + K2)]])
+B = DT * np.array([[G_TRIM, P_HEAT], [0.0, 0.0]])  # u = [c, s]
+
+
+def create_ocp(name: str, mixed_integer: bool) -> AcadosOcp:
+    model = AcadosModel()
+    model.name = name
+    x = ca.SX.sym("x", 2)
+    u = ca.SX.sym("u", 2)  # [c (continuous), s (binary)]
+    model.x, model.u = x, u
+    model.disc_dyn_expr = ca.DM(A) @ x + ca.DM(B) @ u
+
+    ocp = AcadosOcp()
+    ocp.model = model
+    ocp.name = name
+    ocp.code_gen_options.code_export_directory = f"c_generated_code_{name}"
+    ocp.code_gen_options.json_file = f"{name}.json"
+
+    opts = ocp.solver_options
+    opts.N_horizon = N
+    opts.tf = N * DT
+    opts.integrator_type = "DISCRETE"
+    opts.nlp_solver_type = "SQP_RTI"  # the problem is a QP, one RTI iteration solves it
+    opts.hessian_approx = "GAUSS_NEWTON"
+    opts.qp_solver = "PARTIAL_CONDENSING_DAQP" if mixed_integer else "FULL_CONDENSING_DAQP"
+
+    # LINEAR_LS cost on y = [T1, c, s]: tests the lifting of Vx to the augmented state
+    cost = ocp.cost
+    cost.cost_type = cost.cost_type_e = "LINEAR_LS"
+    cost.Vx = np.array([[1.0, 0.0], [0.0, 0.0], [0.0, 0.0]])
+    cost.Vu = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    cost.W = np.diag([10.0, 0.5, 0.05])
+    cost.yref = np.array([T_REF, 0.0, 0.0])
+    cost.Vx_e = np.array([[1.0, 0.0]])
+    cost.W_e = np.array([[10.0]])
+    cost.yref_e = np.array([T_REF])
+
+    con = ocp.constraints
+    con.x0 = np.zeros(2)  # original size: the history is initialized "off" or passed to solve_for_x0
+    # input bounds; the binary input s is u[1]
+    con.idxbu = np.array([0, 1])
+    con.lbu = np.array([0.0, 0.0])
+    con.ubu = np.array([1.0, 1.0])
+    # state bound on T1 (tests the shift of idxbx) and a linear constraint on T2 (tests the lifting of C)
+    con.idxbx, con.lbx, con.ubx = np.array([0]), np.array([-5.0]), np.array([1.8])
+    con.C, con.D = np.array([[0.0, 1.0]]), np.zeros((1, 2))
+    con.lg, con.ug = np.array([-5.0]), np.array([1.4])
+    if mixed_integer:
+        con.idxbinu = np.array([1])
+    return ocp
+
+
+def dwell_ok(hist_newest_first, s_seq) -> bool:
+    """Independent check: every run of the heater signal that is completed inside the horizon lasts long enough.
+    A run that starts at index i (with a known predecessor) and is ended by a switch at index j < len(history + s)
+    needs j - i >= min_uptime (ones) or min_downtime (zeros)."""
+    seq = list(reversed(hist_newest_first)) + list(s_seq)
+    n_hist = len(hist_newest_first)
+    for start in range(1, len(seq)):
+        if seq[start] == seq[start - 1]:
+            continue
+        need = MIN_UP if seq[start] == 1 else MIN_DOWN
+        for j in range(start + 1, len(seq)):
+            if seq[j] != seq[start]:
+                if j >= n_hist and j - start < need:  # the switch happens at a decision stage
+                    return False
+                break
+    return True
+
+
+def make_solvers():
+    mi = AcadosMixedIntegerOcpSolver(
+        create_ocp("mi_dwell", mixed_integer=True),
+        dwell_times={1: DwellTime(min_uptime=MIN_UP, min_downtime=MIN_DOWN)},
+    )
+    # note: the brute force below also tries binary sequences that make the QP infeasible, the solver reports these
+    reference = AcadosOcpSolver(create_ocp("ref_dwell", mixed_integer=False), verbose=False)
+    return mi, reference
+
+
+def solve_fixed_binary(reference: AcadosOcpSolver, x0, s_seq):
+    """Reference: fix the binary input at every stage and solve the remaining convex QP."""
+    for k, s in enumerate(s_seq):
+        reference.constraints_set(k, "lbu", np.array([0.0, s]))
+        reference.constraints_set(k, "ubu", np.array([1.0, s]))
+    reference.reset()
+    reference.set(0, "lbx", x0)
+    reference.set(0, "ubx", x0)
+    status = reference.solve()
+    return status, reference.get_cost()
+
+
+def test_structure(mi: AcadosMixedIntegerOcpSolver):
+    assert list(mi.history_inputs) == [1], "history only for the binary input"
+    assert mi.N_u_history == max(MIN_UP, MIN_DOWN)
+    assert mi.get(0, "x").shape == (2,)
+    assert mi.get(0, "x", full_iterate=True).shape == (2 + 3,)
+    assert mi.get(0, "u").shape == (2,)  # binary and continuous input, nothing else
+    assert mi.get_u_history().shape == (3, 1)
+    # unchanged by the augmentation: the ocp keeps its linear constraint on T2 and the bound on T1
+    assert mi.ocp.dims.nx == 5 and mi.ocp.dims.nu == 2
+    assert mi.ocp.constraints.C.shape[1] == 5 and np.all(mi.ocp.constraints.idxbx == 3)
+    print("structure ok")
+
+
+def test_against_brute_force(mi: AcadosMixedIntegerOcpSolver, reference: AcadosOcpSolver):
+    cases = [
+        (np.array([0.0, 0.0]), [0, 0, 0]),  # off for a long time
+        (np.array([0.2, 0.1]), [1, 0, 0]),  # just switched on: must stay on for two more steps
+        (np.array([0.4, 0.3]), [0, 1, 1]),  # just switched off: must stay off for one more step
+        (np.array([0.1, 0.0]), [1, 1, 0]),  # on for two steps: may switch off after one more
+        (np.array([0.7, 0.5]), [1, 1, 1]),  # on long enough
+    ]
+    for x0, hist in cases:
+        u_history = np.array(hist, dtype=float).reshape(3, 1)  # row i = u_{k-1-i}[binary inputs]
+        mi.solve_for_x0(x0, u_history=u_history)
+        s_mi = np.array([mi.get(k, "u")[1] for k in range(N)])
+        cost_mi = mi.get_cost()
+        assert np.all(np.minimum(np.abs(s_mi), np.abs(s_mi - 1)) < 1e-8), f"{x0}, {hist}: not binary: {s_mi}"
+        s_mi = np.round(s_mi).astype(int)
+        assert dwell_ok(hist, s_mi), f"{x0}, {hist}: dwell times violated by {s_mi}"
+        assert np.allclose(mi.get_u_history(0), u_history)  # history at stage 0 is what we passed
+
+        best, best_seq = np.inf, None
+        for s_seq in itertools.product([0, 1], repeat=N):
+            if not dwell_ok(hist, s_seq):
+                continue
+            status, cost = solve_fixed_binary(reference, x0, s_seq)
+            if status == 0 and cost < best:
+                best, best_seq = cost, s_seq
+        assert abs(cost_mi - best) <= 1e-6 * max(1.0, abs(best)), \
+            f"{x0}, {hist}: MIQP cost {cost_mi} (s = {s_mi}) vs brute force {best} (s = {best_seq})"
+        print(f"x0 = {x0}, hist = {hist}: s = {s_mi}, cost = {cost_mi:.6f} == brute force {best:.6f}")
+
+        # relaxed problem: lower bound, dwell times and binary constraints are dropped
+        mi.solve_for_x0_relaxed(x0, u_history=u_history)
+        cost_relaxed = mi.get_cost()
+        assert cost_relaxed <= cost_mi + 1e-8
+
+        # binary horizon: binary + dwell constraints at the first stages only
+        mi.solve_for_x0(x0, u_history=u_history, N_horizon_binary=3)
+        s_h = np.array([mi.get(k, "u")[1] for k in range(3)])
+        assert np.all(np.minimum(np.abs(s_h), np.abs(s_h - 1)) < 1e-8)
+        assert dwell_ok(hist, np.round(s_h).astype(int))
+        assert cost_relaxed - 1e-8 <= mi.get_cost() <= cost_mi + 1e-8  # between relaxed and fully binary
+    print("brute force comparison ok")
+
+
+def test_fixed_binaries(mi: AcadosMixedIntegerOcpSolver, reference: AcadosOcpSolver):
+    """solve_fixed_binaries keeps the binaries of the current trajectory and optimizes the rest."""
+    x0, u_history = np.array([0.2, 0.1]), np.array([1, 0, 0], dtype=float).reshape(3, 1)
+
+    def check_bounds_restored():
+        for k in range(N):
+            assert np.allclose(mi.constraints_get(k, "lbu"), [0.0, 0.0])
+            assert np.allclose(mi.constraints_get(k, "ubu"), [1.0, 1.0])
+
+    mi.solve_for_x0(x0, u_history=u_history)
+    s_seq = np.round([mi.get(k, "u")[1] for k in range(N)]).astype(int)
+    cost_mi = mi.get_cost()
+
+    # perturb the continuous input, the binaries stay as they are
+    for k in range(N):
+        mi.set(k, "u", np.array([0.5, s_seq[k]]))
+    mi.solve_for_x0_fixed_binaries(x0, u_history=u_history)
+    s_fixed = np.array([mi.get(k, "u")[1] for k in range(N)])
+    assert np.allclose(s_fixed, s_seq, atol=1e-10), f"binaries changed: {s_fixed} vs {s_seq}"
+    # the binaries are optimal, so the continuous optimum for them is the MIQP optimum
+    assert abs(mi.get_cost() - cost_mi) <= 1e-6 * max(1.0, abs(cost_mi))
+    _, cost_ref = solve_fixed_binary(reference, x0, s_seq)
+    assert abs(mi.get_cost() - cost_ref) <= 1e-6 * max(1.0, abs(cost_ref))
+    check_bounds_restored()
+
+    # binary horizon: only the stages < N_bin are fixed, a fractional binary at a later stage is fine
+    N_bin = 3
+    for k in range(N):
+        mi.set(k, "u", np.array([0.5, s_seq[k] if k < N_bin else 0.5]))
+    mi.solve_for_x0_fixed_binaries(x0, u_history=u_history, N_horizon_binary=N_bin)
+    s_h = np.array([mi.get(k, "u")[1] for k in range(N)])
+    assert np.allclose(s_h[:N_bin], s_seq[:N_bin], atol=1e-10), f"binaries in the horizon changed: {s_h}"
+    # later binaries are relaxed: lower bound on the fully fixed cost
+    assert mi.get_cost() <= cost_mi + 1e-8
+    check_bounds_restored()
+
+    # a trajectory that violates the binary constraints cannot be fixed; no bounds are changed
+    mi.set(N // 2, "u", np.array([0.0, 0.5]))
+    try:
+        mi.solve_fixed_binaries()
+    except ValueError as err:
+        assert f"stage {N // 2}" in str(err)
+    else:
+        raise AssertionError("expected a ValueError for a non-binary trajectory")
+    check_bounds_restored()
+    print("fixed binaries ok")
+
+
+def test_closed_loop(mi: AcadosMixedIntegerOcpSolver, n_steps: int = 50):
+    """Regulate T1 to a reference that changes in time; the applied heater signal must respect the dwell times."""
+    x = np.zeros(2)
+    u_history = np.zeros((mi.N_u_history, 1))
+    applied, traj = [], [x.copy()]
+    for step in range(n_steps):
+        t_ref = T_REF if step < 35 else 0.3
+        for k in range(N):
+            mi.cost_set(k, "yref", np.array([t_ref, 0.0, 0.0]))
+        mi.cost_set(N, "yref", np.array([t_ref]))
+        u0 = mi.solve_for_x0(x, u_history=u_history)
+        s = int(round(u0[1]))
+        assert abs(u0[1] - s) < 1e-8
+        applied.append(s)
+        u_history = mi.update_u_history(u_history, u0)
+        x = A @ x + B @ u0
+        traj.append(x.copy())
+    applied = np.array(applied)
+    assert dwell_ok([0] * mi.N_u_history, applied), f"dwell times violated: {applied}"
+    n_switches = int(np.sum(np.abs(np.diff(applied))))
+    assert n_switches >= 2, "the example should actually switch"
+    # the explicit run-length check on the closed-loop signal
+    runs = [(v, len(list(g))) for v, g in itertools.groupby(applied)]
+    for v, length in runs[1:-1]:  # first run depends on the initial history, last run may continue
+        assert length >= (MIN_UP if v == 1 else MIN_DOWN), f"run of {v} with length {length}"
+    print("closed loop heater signal:", "".join(map(str, applied)))
+    print("closed loop ok; max T1 =", max(t[0] for t in traj))
+
+
+try:  # pytest fixtures; the script mode below does not need pytest
+    import pytest
+
+    @pytest.fixture(scope="module")
+    def solvers():
+        return make_solvers()
+
+    @pytest.fixture
+    def mi(solvers):
+        solvers[0].reset()
+        return solvers[0]
+
+    @pytest.fixture
+    def reference(solvers):
+        return solvers[1]
+except ImportError:
+    pass
+
+
+def main():
+    mi_solver, ref_solver = make_solvers()
+    test_structure(mi_solver)
+    test_against_brute_force(mi_solver, ref_solver)
+    test_fixed_binaries(mi_solver, ref_solver)
+    mi_solver.reset()
+    test_closed_loop(mi_solver)
+    print("all tests passed")
+
+
+if __name__ == "__main__":
+    main()
