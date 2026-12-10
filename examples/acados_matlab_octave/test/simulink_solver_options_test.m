@@ -15,7 +15,10 @@ check_acados_requirements()
 %% OCP
 ocp = create_pendulum_ocp();
 ocp.name = 'sfun_solver_opts';
-ocp.solver_options.nlp_solver_max_iter = 200;
+% start closer to the upright position than the default x0 = [0; pi; 0; 0] (swing-up):
+% the solver is initialized with x0, so this also gives a better initial guess
+ocp.constraints.x0 = [0; pi/2; 0; 0];
+ocp.solver_options.nlp_solver_max_iter = 50;
 ocp.solver_options.nlp_solver_tol_stat = 1e-5;
 ocp.solver_options.nlp_solver_tol_eq = 1e-5;
 ocp.solver_options.nlp_solver_tol_ineq = 1e-5;
@@ -121,9 +124,10 @@ if status ~= status_ref || sqp_iter ~= sqp_iter_ref
 end
 
 %% 5) invalid value is rejected
-set_param(sfun_block, 'nlp_solver_max_iter', num2str(ocp.solver_options.nlp_solver_max_iter + 1));
+% Simulink calls mdlCheckParameters already in set_param, otherwise at the start of the simulation
 caught = false;
 try
+    set_param(sfun_block, 'nlp_solver_max_iter', num2str(ocp.solver_options.nlp_solver_max_iter + 1));
     run_sim(simulink_model);
 catch err
     caught = true;
