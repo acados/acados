@@ -88,6 +88,7 @@ typedef struct
 {
     struct blasfeo_dmat hess;           ///< hessian of cost function
     struct blasfeo_dmat W_chol;         ///< cholesky factor of weight matrix
+    struct blasfeo_dmat Cyt_tilde;      ///< updated Cyt (after z elimination)
     struct blasfeo_dvec W_chol_diag;    ///< W_chol_diag
     struct blasfeo_dvec res;            ///< ls residual r(x)
     struct blasfeo_dvec y_eval;         ///< cached output evaluation without y_ref
@@ -110,7 +111,6 @@ void *ocp_nlp_cost_ls_memory_get(void *memory_, const char *field);
 typedef struct
 {
     struct blasfeo_dmat tmp_nv_ny;   // temporary matrix of dimensions nv, ny
-    struct blasfeo_dmat Cyt_tilde;   // updated Cyt (after z elimination)
     struct blasfeo_dmat dzdux_tran;  // derivatives of z wrt u and x (tran)
     struct blasfeo_dvec tmp_ny;      // temporary vector of dimension ny
     struct blasfeo_dvec tmp_2ns;     // temporary vector of dimension ny

@@ -301,6 +301,7 @@ acados_size_t ocp_nlp_cost_ls_memory_calculate_size(void *config_,
     // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
+    int nz = dims->nz;
     int ny = dims->ny;
 
     acados_size_t size = 0;
@@ -309,6 +310,10 @@ acados_size_t ocp_nlp_cost_ls_memory_calculate_size(void *config_,
 
     size += 1 * blasfeo_memsize_dmat(nu + nx, nu + nx);  // hess
     size += 1 * blasfeo_memsize_dmat(ny, ny);            // W_chol
+    if (nz > 0)
+    {
+        size += 1 * blasfeo_memsize_dmat(nu + nx, ny);   // Cyt_tilde
+    }
     size += 1 * blasfeo_memsize_dvec(ny);                // res
     size += 1 * blasfeo_memsize_dvec(ny);                // y_eval
     size += ocp_nlp_cost_common_memory_calculate_size(dims);
@@ -331,6 +336,7 @@ void *ocp_nlp_cost_ls_memory_assign(void *config_, void *dims_, void *opts_,
     // extract dims
     int nx = dims->nx;
     int nu = dims->nu;
+    int nz = dims->nz;
     int ny = dims->ny;
 
     // struct
@@ -344,6 +350,12 @@ void *ocp_nlp_cost_ls_memory_assign(void *config_, void *dims_, void *opts_,
     assign_and_advance_blasfeo_dmat_mem(nu + nx, nu + nx, &memory->hess, &c_ptr);
     // W_chol
     assign_and_advance_blasfeo_dmat_mem(ny, ny, &memory->W_chol, &c_ptr);
+    // Cyt_tilde
+    if (nz > 0)
+    {
+        assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &memory->Cyt_tilde, &c_ptr);
+        blasfeo_dgese(nu + nx, ny, 0.0, &memory->Cyt_tilde, 0, 0);
+    }
     // W_chol_diag
     assign_and_advance_blasfeo_dvec_mem(ny, &memory->W_chol_diag, &c_ptr);
     // res
@@ -412,7 +424,6 @@ acados_size_t ocp_nlp_cost_ls_workspace_calculate_size(void *config_,
     size += sizeof(ocp_nlp_cost_ls_workspace);
 
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);  // tmp_nv_ny
-    size += 1 * blasfeo_memsize_dmat(nu + nx, ny);  // Cyt_tilde
     size += 1 * blasfeo_memsize_dmat(nu + nx, nz);  // dzdux_tran
     size += 1 * blasfeo_memsize_dvec(ny);           // tmp_ny
     size += 1 * blasfeo_memsize_dvec(2*ns);         // tmp_2ns
@@ -447,9 +458,6 @@ static void ocp_nlp_cost_ls_cast_workspace(void *config_,
 
     // tmp_nv_ny
     assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &work->tmp_nv_ny, &c_ptr);
-
-    // Cyt_tilde
-    assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &work->Cyt_tilde, &c_ptr);
 
     // dzdux_tran
     assign_and_advance_blasfeo_dmat_mem(nu + nx, nz, &work->dzdux_tran, &c_ptr);
@@ -598,7 +606,7 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
 
         // Cyt_tilde = Cyt + dzdux_tran*Vz^T
         blasfeo_dgemm_nt(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
-                &model->Vz, 0, 0, 1.0, &model->Cyt, 0, 0, &work->Cyt_tilde, 0, 0);
+                &model->Vz, 0, 0, 1.0, &model->Cyt, 0, 0, &memory->Cyt_tilde, 0, 0);
 
         // tmp_nz = (dzdx*x + dzdu*u - z)
         blasfeo_dgemv_t(nx + nu, nz, 1.0, memory->common->dzdux_tran,
@@ -611,13 +619,13 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
         if (model->outer_hess_is_diag)
         {
             // tmp_nv_ny = W_chol_diag * Cyt_tilde
-            blasfeo_dgemm_nd(nu + nx, ny, 1.0, &work->Cyt_tilde, 0, 0, &memory->W_chol_diag, 0, 0., &work->Cyt_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
+            blasfeo_dgemm_nd(nu + nx, ny, 1.0, &memory->Cyt_tilde, 0, 0, &memory->W_chol_diag, 0, 0., &memory->Cyt_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
         }
         else
         {
             // tmp_nv_ny = W_chol * Cyt_tilde
             blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &memory->W_chol, 0, 0,
-                            &work->Cyt_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
+                            &memory->Cyt_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
         }
 
         // add hessian of the cost contribution
@@ -637,12 +645,12 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
         // y_eval = Cyt_tilde^T * ux - Vz * tmp_nz
         blasfeo_dgemv_n(ny, nz, -1.0, &model->Vz, 0, 0, &work->tmp_nz, 0,
                 0.0, &memory->y_eval, 0, &memory->y_eval, 0);
-        blasfeo_dgemv_t(nu + nx, ny, 1.0, &work->Cyt_tilde, 0, 0, memory->common->ux,
+        blasfeo_dgemv_t(nu + nx, ny, 1.0, &memory->Cyt_tilde, 0, 0, memory->common->ux,
                 0, 1.0, &memory->y_eval, 0, &memory->y_eval, 0);
         // res = y_eval - y_ref
         blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_eval, 0, &memory->res, 0);
 
-        Cyt = &work->Cyt_tilde;
+        Cyt = &memory->Cyt_tilde;
         // TODO what about the exact hessian in the case of nz>0 ???
     }
     else // nz == 0
@@ -716,14 +724,7 @@ void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims_,
 
     ocp_nlp_cost_ls_cast_workspace(config_, dims, opts_, work_);
 
-    struct blasfeo_dmat *Cyt = &model->Cyt;
-    if (nz > 0)
-    {
-        // Cyt_tilde = Cyt + dzdux_tran * Vz^T
-        blasfeo_dgemm_nt(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
-                &model->Vz, 0, 0, 1.0, &model->Cyt, 0, 0, &work->Cyt_tilde, 0, 0);
-        Cyt = &work->Cyt_tilde;
-    }
+    struct blasfeo_dmat *Cyt = (nz > 0) ? &memory->Cyt_tilde : &model->Cyt;
 
     // res = y_eval - y_ref
     blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_eval, 0, &memory->res, 0);
@@ -784,7 +785,7 @@ void ocp_nlp_cost_ls_compute_fun(void *config_, void *dims_, void *model_, void 
     {
         // update Cyt: Cyt_tilde = Cyt + dzdux_tran*Vz^T
         blasfeo_dgemm_nt(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
-                &model->Vz, 0, 0, 1.0, &model->Cyt, 0, 0, &work->Cyt_tilde, 0, 0);
+                &model->Vz, 0, 0, 1.0, &model->Cyt, 0, 0, &memory->Cyt_tilde, 0, 0);
 
         // tmp_nz = (dzdx*x + dzdu*u - z)
         blasfeo_dgemv_t(nx + nu, nz, 1.0, memory->common->dzdux_tran,
@@ -794,7 +795,7 @@ void ocp_nlp_cost_ls_compute_fun(void *config_, void *dims_, void *model_, void 
                 0, 0, &work->tmp_nz, 0, 1.0, &model->y_ref, 0, &work->y_ref_tilde, 0);
 
         // res = \tilde{V}_x * x + \tilde{V}_u * u - y_ref_tilde
-        blasfeo_dgemv_t(nu + nx, ny, 1.0, &work->Cyt_tilde, 0, 0, memory->common->ux,
+        blasfeo_dgemv_t(nu + nx, ny, 1.0, &memory->Cyt_tilde, 0, 0, memory->common->ux,
                 0, -1.0, &work->y_ref_tilde, 0, &memory->res, 0);
 
         // printf("ls cost: Cyt_tilde\n");
