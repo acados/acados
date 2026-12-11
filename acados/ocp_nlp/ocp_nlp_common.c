@@ -5046,11 +5046,3 @@ void ocp_nlp_timings_reset(ocp_nlp_timings *timings)
     timings->time_sim_la = 0.0;
     timings->time_sim_ad = 0.0;
 }
-
-void ocp_nlp_memory_reset(ocp_nlp_memory *memory, ocp_nlp_opts *opts)
-{
-    ocp_nlp_oscillation_reset(memory);
-
-    // TODO add globalization memory, adaptive LM, etc.
-    // TODO call this on solver reset
-}
