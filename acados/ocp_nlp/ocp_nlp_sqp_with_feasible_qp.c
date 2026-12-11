@@ -1690,7 +1690,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
 
-            // once per iteration, the LM term may be added to multiple QPs below
+            // the LM term may be added to multiple QPs below
             ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, nlp_mem->iter);
 
             // setup relaxed QP

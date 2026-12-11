@@ -39,7 +39,6 @@ def create_solver(eps=1e-6, sharp=50.0, globalization="FIXED_STEP", with_oscilla
     ocp.solver_options.integrator_type = "DISCRETE"
     ocp.solver_options.nlp_solver_type = "SQP"
     ocp.solver_options.globalization = globalization
-    ocp.solver_options.regularize_method = "MIRROR"
     ocp.solver_options.tol = 1e-6
     ocp.solver_options.qp_tol = 1e-6
     ocp.solver_options.print_level = 0

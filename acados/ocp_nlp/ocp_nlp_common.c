@@ -2124,7 +2124,7 @@ ocp_nlp_memory *ocp_nlp_memory_assign(ocp_nlp_config *config, ocp_nlp_dims *dims
     mem->compute_hess = 1;
 
     mem->oscillation_residual_count = 0;
-    mem->oscillation_lm_damping = 0;
+    mem->oscillation_lm_damping = 0.;
 
     return mem;
 }
@@ -3022,7 +3022,7 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
 
 
 // oscillation detection tuning
-// Require the residual to drop to below 95% over the window
+// Require the residual to drop to below 90% over the window
 // This also covers 2-cycles r_k ~ r_{k-2}, which show (almost) no decrease over the window.
 static const double OSC_STALL_RATIO = 0.9;
 // LM damping on first detection, multiplied by OSC_DAMPING_INCREASE on every further detection.
@@ -3050,18 +3050,6 @@ static ocp_nlp_oscillation_status ocp_nlp_oscillation_check(ocp_nlp_opts *opts, 
     const int W = OCP_NLP_OSCILLATION_WINDOW;
     double *r = mem->oscillation_residuals;
 
-    // non-finite or already converged: nothing to detect, restart the window
-    double tol = opts->tol_stat;
-    tol = opts->tol_eq < tol ? opts->tol_eq : tol;
-    tol = opts->tol_ineq < tol ? opts->tol_ineq : tol;
-    tol = opts->tol_comp < tol ? opts->tol_comp : tol;
-    if (!isfinite(residual) || residual <= tol)
-    {
-        ocp_nlp_oscillation_reset(mem);
-        return OSC_UNDECIDED;
-    }
-
-    // residual > tol >= 0 here, so the ratio test below is well defined
     if (mem->oscillation_residual_count == W)
     {
         memmove(r, r + 1, (W - 1) * sizeof(double));
@@ -3086,14 +3074,14 @@ static ocp_nlp_oscillation_status ocp_nlp_oscillation_check(ocp_nlp_opts *opts, 
 // If the full window shows sufficient decrease, an active damping is halved.
 void ocp_nlp_update_oscillation_damping(ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem, int iter)
 {
+    if (!opts->with_oscillation_detection)
+        return;
+
     if (iter == 0)
     {
         ocp_nlp_oscillation_reset(mem);
         mem->oscillation_lm_damping = 0.0;
     }
-
-    if (!opts->with_oscillation_detection)
-        return;
 
     switch (ocp_nlp_oscillation_check(opts, mem, out->inf_norm_res))
     {
