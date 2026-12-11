@@ -3009,6 +3009,20 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
     }
 }
 
+void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *dims,
+    ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work)
+{
+    // adaptive Levenberg-Marquardt
+    mem->adaptive_levenberg_marquardt_mu = opts->adaptive_levenberg_marquardt_mu0;
+    mem->adaptive_levenberg_marquardt_mu_bar = opts->adaptive_levenberg_marquardt_mu0;
+
+    // globalization
+    mem->objective_multiplier = 1.0;
+    config->globalization->memory_reset(config, dims, opts, mem, work);
+}
+
+
+
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,
     ocp_nlp_workspace *work, double alpha, int iter, ocp_qp_in *qp_in)

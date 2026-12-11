@@ -225,6 +225,13 @@ void ocp_nlp_globalization_fixed_step_initialize_memory(void *config_, void *dim
     return;
 }
 
+void ocp_nlp_globalization_fixed_step_memory_reset(void *config_, void *dims_, void *nlp_opts_, void *nlp_mem_, void *nlp_work_)
+{
+    ocp_nlp_memory *nlp_mem = nlp_mem_;
+    ocp_nlp_globalization_fixed_step_memory *mem = nlp_mem->globalization;
+    mem->alpha = 0.0;
+}
+
 void ocp_nlp_globalization_fixed_step_config_initialize_default(ocp_nlp_globalization_config *config)
 {
     // opts
@@ -242,4 +249,5 @@ void ocp_nlp_globalization_fixed_step_config_initialize_default(ocp_nlp_globaliz
     config->needs_objective_value = &ocp_nlp_globalization_fixed_step_needs_objective_value;
     config->needs_qp_objective_value = &ocp_nlp_globalization_fixed_step_needs_qp_objective_value;
     config->initialize_memory = &ocp_nlp_globalization_fixed_step_initialize_memory;
+    config->memory_reset = &ocp_nlp_globalization_fixed_step_memory_reset;
 }
