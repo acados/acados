@@ -40,11 +40,11 @@ def create_solver(eps=1e-6, sharp=50.0, globalization="FIXED_STEP", with_oscilla
     ocp.solver_options.nlp_solver_type = "SQP"
     ocp.solver_options.globalization = globalization
     ocp.solver_options.regularize_method = "MIRROR"
-    ocp.solver_options.tol = 1e-10
-    ocp.solver_options.qp_tol = 1e-11
+    ocp.solver_options.tol = 1e-6
+    ocp.solver_options.qp_tol = 1e-6
     ocp.solver_options.print_level = 0
     ocp.solver_options.with_oscillation_detection = with_oscillation_detection
-    ocp.solver_options.nlp_solver_max_iter = 15
+    ocp.solver_options.nlp_solver_max_iter = 100
     ocp.solver_options.store_iterates = True
 
     # Expose exact gradient for logging
@@ -57,7 +57,7 @@ def main(with_oscillation_detection):
     solver, grad_fn = create_solver(with_oscillation_detection=with_oscillation_detection)
     solver.set(0, "x", np.array([1.0]))
 
-    solver.solve()
+    status = solver.solve()
     solver.print_statistics()
 
     iterates = solver.get_iterates()
@@ -69,6 +69,12 @@ def main(with_oscillation_detection):
         xk = iterate.x[0].item()
         gk = float(grad_fn(xk))
         print(f"{k:4d} | {xk:11.6f} | {gk:11.6f} | {abs(gk):11.6f}")
+
+    # full-step SQP cycles, the oscillation detection damps the cycle and converges
+    if with_oscillation_detection:
+        assert status == 0, f"expected convergence with oscillation detection, got status {status}"
+    else:
+        assert status == 2, f"expected max_iter status without oscillation detection, got status {status}"
 
 
 if __name__ == "__main__":
