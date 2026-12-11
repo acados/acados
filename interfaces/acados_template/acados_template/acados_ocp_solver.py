@@ -1711,7 +1711,7 @@ class AcadosOcpSolver:
             - stat_m: number of rows in statistics matrix
             - stat_n: number of columns in statistics matrix
             - residuals: residuals of current iterate
-            - alpha: step sizes of SQP iterations
+            - alpha: step sizes of SQP iterations, available for SQP and SQP_WITH_FEASIBLE_QP
         """
 
         if field_ == "time_solution_sens_lin":
@@ -1814,8 +1814,10 @@ class AcadosOcpSolver:
             full_stats = self.get_stats('statistics')
             if self.ocp.solver_options.nlp_solver_type == 'SQP':
                 return full_stats[7, :]
-            else: # self.ocp.solver_options.nlp_solver_type == 'SQP_RTI':
-                raise ValueError("alpha values are not available for SQP_RTI")
+            elif self.ocp.solver_options.nlp_solver_type == 'SQP_WITH_FEASIBLE_QP':
+                return full_stats[11, :]
+            else:
+                raise ValueError(f"alpha values are not available for {self.ocp.solver_options.nlp_solver_type}.")
 
         elif field_ == 'residuals':
             return self.get_residuals()
