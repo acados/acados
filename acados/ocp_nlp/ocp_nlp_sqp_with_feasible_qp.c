@@ -1686,16 +1686,19 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
 
+            // compute nlp residuals (before the LM term is added, since the oscillation detection needs them)
+            ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
+            ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
+
+            // once per iteration, the LM term may be added to multiple QPs below
+            ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, nlp_mem->iter);
+
             // setup relaxed QP
             // matrices for relaxed QP solver evaluated in nominal QP solver
             ocp_nlp_sqp_wfqp_approximate_feasibility_qp_constraint_vectors(config, dims, nlp_in, nlp_out, nlp_opts, mem, nlp_work, false);
             setup_hessian_matrices_for_qps(config, dims, nlp_in, nlp_out, opts, mem, nlp_work);
             //
             nlp_timings->time_lin += acados_toc(&timer1);
-
-            // compute nlp residuals
-            ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
-            ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
         }
 
         // Initialize the memory for different globalization strategies

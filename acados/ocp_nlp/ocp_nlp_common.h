@@ -489,8 +489,7 @@ typedef struct ocp_nlp_memory
 
     double oscillation_log_residuals[OCP_NLP_OSCILLATION_WINDOW];
     int oscillation_residual_count;
-    int oscillation_period2_count;
-    double oscillation_lm_damping;  // 0.0: inactive, otherwise LM value that overrides the regular one
+    double oscillation_lm_damping;  // 0.0: inactive, otherwise lower bound on the LM value; see ocp_nlp_update_oscillation_damping
 
     bool *set_sim_guess; // indicate if there is new explicitly provided guess for integration variables
     double *primal_step_norm;
@@ -641,6 +640,8 @@ void ocp_nlp_common_eval_solution_sens_adj_p(ocp_nlp_config *config, ocp_nlp_dim
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,
     ocp_nlp_workspace *work, double alpha, int iter, ocp_qp_in *qp_in);
+//
+void ocp_nlp_update_oscillation_damping(ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem, int iter);
 //
 double ocp_nlp_compute_dual_pi_norm_inf(ocp_nlp_dims *dims, ocp_nlp_out *nlp_out);
 //
