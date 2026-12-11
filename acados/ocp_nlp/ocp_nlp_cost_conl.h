@@ -45,6 +45,7 @@ typedef struct
     struct blasfeo_dvec y_ref;
     ocp_nlp_cost_common_model *common;  ///< fields shared across cost modules
     double t; // time (always zero) to match signature of external function wrt cost integration
+    int y_ref_changed;  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_conl_model;
 
 //
@@ -125,6 +126,8 @@ void ocp_nlp_cost_conl_config_initialize_default(void *config, int stage);
 void ocp_nlp_cost_conl_initialize(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
 //
 void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
+//
+void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_conl_compute_fun(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //

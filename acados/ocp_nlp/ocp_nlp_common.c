@@ -3142,7 +3142,8 @@ void ocp_nlp_approximate_qp_matrices(ocp_nlp_config *config, ocp_nlp_dims *dims,
 
 
 // update QP rhs for SQP (step prim var, abs dual var)
-// - use cost gradient and dynamics residual from memory
+// - update cost gradient wrt y_ref -> allows to update y_ref between preparation and feedback phase
+// - use dynamics residual from memory
 // - evaluate constraints wrt bounds -> allows to update all bounds between preparation and feedback phase.
 void ocp_nlp_approximate_qp_vectors_sqp(ocp_nlp_config *config,
     ocp_nlp_dims *dims, ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts,
@@ -3159,6 +3160,13 @@ void ocp_nlp_approximate_qp_vectors_sqp(ocp_nlp_config *config,
 #endif
     for (int i = 0; i <= N; i++)
     {
+        config->cost[i]->update_qp_vectors(config->cost[i], dims->cost[i],
+            in->cost[i], opts->cost[i], mem->cost[i], work->cost[i]);
+
+        // copy cost gradient into mem, then into QP
+        struct blasfeo_dvec *cost_grad = config->cost[i]->memory_get(mem->cost[i], "grad");
+        blasfeo_dveccp(nv[i], cost_grad, 0, mem->cost_grad + i, 0);
+
         // g
         blasfeo_dveccp(nv[i], mem->cost_grad + i, 0, mem->qp_in->rqz + i, 0);
 
