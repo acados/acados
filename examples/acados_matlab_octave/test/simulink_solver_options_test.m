@@ -24,16 +24,20 @@ ocp.solver_options.nlp_solver_tol_eq = 1e-5;
 ocp.solver_options.nlp_solver_tol_ineq = 1e-5;
 ocp.solver_options.nlp_solver_tol_comp = 1e-5;
 
-% no input ports, x0 is fixed from code generation
+% set all input port flags to zero, we use the fixed x0 from code generation
 ocp.simulink_opts = AcadosOcpSimulinkOptions();
 input_names = properties(ocp.simulink_opts.inputs);
 for i = 1:numel(input_names)
     ocp.simulink_opts.inputs.(input_names{i}) = 0;
 end
+
+% set all output port flags to zero.
 output_names = properties(ocp.simulink_opts.outputs);
 for i = 1:numel(output_names)
     ocp.simulink_opts.outputs.(output_names{i}) = 0;
 end
+
+% we only check solver status and number of SQP iterations, so we add them as outputs
 ocp.simulink_opts.outputs.solver_status = 1;
 ocp.simulink_opts.outputs.sqp_iter = 1;
 
@@ -109,7 +113,7 @@ end
 [status, sqp_iter] = run_sim(simulink_model);
 fprintf('loose tolerances: status %d, sqp_iter %d\n', status, sqp_iter);
 if status ~= 0 || sqp_iter >= sqp_iter_ref
-    error('Loose tolerances: expected status 0 and less than %d iterations, got %d, %d.', ...
+    error('loose tolerances: expected status 0 and less than %d iterations, got %d, %d.', ...
         sqp_iter_ref, status, sqp_iter);
 end
 for name = {'tol_stat', 'tol_eq', 'tol_ineq', 'tol_comp'}
@@ -119,7 +123,7 @@ end
 %% 4) back to all NaN: same as code generation
 [status, sqp_iter] = run_sim(simulink_model);
 if status ~= status_ref || sqp_iter ~= sqp_iter_ref
-    error('Reset to NaN: expected status %d, sqp_iter %d, got %d, %d.', ...
+    error('reset to NaN: expected status %d, sqp_iter %d, got %d, %d.', ...
         status_ref, sqp_iter_ref, status, sqp_iter);
 end
 
@@ -134,7 +138,7 @@ catch err
     fprintf('invalid nlp_solver_max_iter rejected as expected:\n  %s\n', err.message);
 end
 if ~caught
-    error('Increasing nlp_solver_max_iter above the code generation value should raise an error.');
+    error('increasing nlp_solver_max_iter above the code generation value should raise an error.');
 end
 set_param(sfun_block, 'nlp_solver_max_iter', 'NaN');
 
