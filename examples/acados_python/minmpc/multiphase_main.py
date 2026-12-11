@@ -77,12 +77,14 @@ def create_multiphase_solver() -> tuple[AcadosOcpSolver, AcadosMultiphaseOcp]:
     mocp.name = "minmpc_varying_state_dimension"
 
     # Phase 0: retain the recent controls as states to enforce minimum uptime.
+    time_steps_phase_0 =  N_PHASE_0 * [T_PHASE_0 / N_PHASE_0]
     phase_0 = AcadosOcp()
     phase_0.model = create_tracking_model("minmpc_history")
     phase_0.solver_options.integrator_type = "IRK"
     _, u_history = phase_0.reformulate_with_history(N_u_history=MIN_UPTIME)
     phase_0.formulate_up_down_time_constraints(
-        phase_0.model.u, u_history, min_uptime=MIN_UPTIME
+        phase_0.model.u, u_history, min_uptime=MIN_UPTIME,
+        time_steps=time_steps_phase_0
     )
     # The phase integrator is configured on the multiphase OCP below.
     phase_0.solver_options.integrator_type = "ERK"
@@ -114,7 +116,7 @@ def create_multiphase_solver() -> tuple[AcadosOcpSolver, AcadosMultiphaseOcp]:
     mocp.mocp_opts.integrator_type = ["IRK_WITH_DISCRETE", "DISCRETE", "IRK"]
     mocp.solver_options.tf = T
     mocp.solver_options.time_steps = np.array(
-        N_PHASE_0 * [T_PHASE_0 / N_PHASE_0]
+       time_steps_phase_0
         + [0.0]
         + N_PHASE_2 * [T_PHASE_2 / N_PHASE_2]
     )

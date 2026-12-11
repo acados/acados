@@ -505,6 +505,42 @@ def check_idx(idx: Optional[np.ndarray], n: int, name: str) -> np.ndarray:
     return idx
 
 
+def check_dwell_duration(name: str, value, minimum: int, allow_none: bool) -> Optional[int]:
+    """Check a dwell duration (in multiples of a base time step): an integer >= minimum, or None if allow_none."""
+    if value is None and allow_none:
+        return None
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+        raise TypeError(f"{name} must be an integer{' or None' if allow_none else ''}, got {value!r}.")
+    if value < minimum:
+        raise ValueError(f"{name} must be >= {minimum}{' or None' if allow_none else ''}, got {value}.")
+    return int(value)
+
+
+def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
+                        max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> tuple:
+    """
+    Check minimum/maximum uptime/downtime values, see AcadosOcp.formulate_up_down_time_constraints.
+    Returns the checked values (min_uptime, min_downtime, max_uptime, max_downtime) as Python integers or None.
+    """
+    return (check_dwell_duration("min_uptime", min_uptime, 0, False),
+            check_dwell_duration("min_downtime", min_downtime, 0, False),
+            check_dwell_duration("max_uptime", max_uptime, 1, True),
+            check_dwell_duration("max_downtime", max_downtime, 1, True))
+
+
+def up_down_time_history_length(min_uptime: int = 0, min_downtime: int = 0,
+                                max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> int:
+    """
+    Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given
+    uptime/downtime constraints, see AcadosOcp.formulate_up_down_time_constraints.
+    Minimum up/downtimes <= 1 impose no constraint and need no history.
+    """
+    return max(min_uptime if min_uptime > 1 else 0,
+               min_downtime if min_downtime > 1 else 0,
+               max_uptime or 0,
+               max_downtime or 0)
+
+
 def ns_from_idxs_rev(idxs_rev) -> int:
     if is_empty(idxs_rev):
         return 0

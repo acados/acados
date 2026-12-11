@@ -29,7 +29,7 @@ from .utils import RemovedAttribute
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
-                    is_none_or_empty_list, check_idx)
+                    is_none_or_empty_list, check_idx, check_up_down_times, up_down_time_history_length)
 from .penalty_utils import symmetric_huber_penalty, one_sided_huber_penalty
 
 from .zoro_description import ZoroDescription
@@ -862,7 +862,6 @@ class AcadosOcp:
     def _make_consistent_slacks_terminal(self):
         constraints = self.constraints
         dims = self.dims
-        cost = self.cost
 
         nbx_e = dims.nbx_e
         nh_e = dims.nh_e
@@ -2224,28 +2223,36 @@ class AcadosOcp:
         Add a linear constraint of the form lg <= C * x + D * u <= ug to the OCP.
         :return: indices of the added constraints within the linear constraints vector g
         """
+        # NOTE: numpy only. The previous version used ca.vertcat for the second and later calls, which turns the
+        # data into casadi DM objects and breaks the setters for several constraint blocks.
+        C = np.asarray(C, dtype=float)
+        D = np.asarray(D, dtype=float)
+        lg = np.asarray(lg, dtype=float).reshape(-1)
+        ug = np.asarray(ug, dtype=float).reshape(-1)
+        if C.ndim != 2 or D.ndim != 2:
+            raise ValueError("C and D must be 2D arrays.")
+        n_new = C.shape[0]
+        if D.shape[0] != n_new or lg.shape[0] != n_new or ug.shape[0] != n_new:
+            raise ValueError("C, D, lg, ug must have the same number of rows.")
 
-        ng_current = self.constraints.lg.shape[0]
-
-        if C.shape[0] != lg.shape[0] or C.shape[0] != ug.shape[0]:
-            raise ValueError("C, lg, ug must have the same number of rows.")
-
-        if D.shape[0] != C.shape[0]:
-            raise ValueError("C and D must have the same number of rows.")
-
-        if self.constraints.C.shape[0] == 0:
-            # no linear constraints have been added yet
-            self.constraints.C = C
-            self.constraints.D = D
-            self.constraints.lg = lg
-            self.constraints.ug = ug
+        constraints = self.constraints
+        ng_current = constraints.lg.shape[0]
+        if ng_current == 0:
+            constraints.C, constraints.D, constraints.lg, constraints.ug = C, D, lg, ug
         else:
-            self.constraints.C = ca.vertcat(self.constraints.C, C)
-            self.constraints.D = ca.vertcat(self.constraints.D, D)
-            self.constraints.lg = ca.vertcat(self.constraints.lg, lg)
-            self.constraints.ug = ca.vertcat(self.constraints.ug, ug)
+            if C.shape[1] != constraints.C.shape[1] or D.shape[1] != constraints.D.shape[1]:
+                raise ValueError(
+                    f"C, D have {C.shape[1]}, {D.shape[1]} columns, but the existing constraints have "
+                    f"{constraints.C.shape[1]}, {constraints.D.shape[1]}."
+                )
+            constraints.C = np.vstack((constraints.C, C))
+            constraints.D = np.vstack((constraints.D, D))
+            constraints.lg = np.concatenate((constraints.lg, lg))
+            constraints.ug = np.concatenate((constraints.ug, ug))
 
-        return np.arange(ng_current, self.constraints.lg.shape[0])
+        return np.arange(ng_current, ng_current + n_new)
+
+
 
     def translate_to_feasibility_problem(self,
                                         keep_x0: bool=False,
@@ -2805,6 +2812,48 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
+
+    def _remap_numerical_data_to_history_augmented_state(self, nx_original: int, n_history: int) -> None:
+        """
+        Map state-dependent numerical data from the original state x to the augmented state [x_hist, x],
+        where x_hist has n_history entries: x0, idxbx_0, idxbx, idxbx_e, idxbinx, C, C_e, Vx_0, Vx, Vx_e.
+        """
+        constraints, cost = self.constraints, self.cost
+
+        # check everything first, such that nothing is modified if the data is inconsistent
+        padded = {}
+        for owner, name in [(constraints, "C"), (constraints, "C_e"), (cost, "Vx_0"), (cost, "Vx"), (cost, "Vx_e")]:
+            value = getattr(owner, name)
+            if is_empty(value):
+                continue
+            value = np.asarray(value)
+            if value.ndim != 2 or value.shape[1] != nx_original:
+                raise ValueError(f"{type(owner).__name__}.{name} must have {nx_original} columns (the original state), "
+                                 f"got shape {value.shape}.")
+            padded[(owner, name)] = np.hstack((np.zeros((value.shape[0], n_history)), value))
+
+        if constraints.has_x0:
+            x0 = np.asarray(constraints.x0, dtype=float).reshape(-1)
+            if x0.size != nx_original:
+                raise ValueError(f"constraints.x0 must have length {nx_original} (the original state), got {x0.size}.")
+
+        for (owner, name), value in padded.items():
+            setattr(owner, name, value)
+
+        def shift(idx) -> np.ndarray:
+            idx = np.asarray(idx)
+            return idx if idx.size == 0 else idx + n_history
+
+        # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently, the history is initialized with zeros
+        if constraints.has_x0:
+            constraints.x0 = np.concatenate((np.zeros(n_history), x0))
+        else:
+            constraints.idxbx_0 = shift(constraints.idxbx_0)
+        constraints.idxbx = shift(constraints.idxbx)
+        constraints.idxbx_e = shift(constraints.idxbx_e)
+        constraints.idxbinx = shift(constraints.idxbinx)
+
+
     def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
         """
         Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
@@ -2826,10 +2875,11 @@ class AcadosOcp:
 
         Limitations
         -----------
-        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data are not
-        remapped, however: update linear constraints (C, D, lg, ug and terminal variants), state-bound indices
-        (idxbx_0, idxbx, idxbx_e), and LINEAR_LS costs (especially their Vx matrices) to match the augmented state.
-        Only models with discrete dynamics (disc_dyn_expr) are supported.
+        Symbolic cost and constraint expressions that use the original state remain valid. Numerical data that
+        refer to the state is remapped: This includes
+        linear constraints (C, C_e),
+        state-bound indices (idxbx_0, idxbx, idxbx_e, idxbinx), and
+        LINEAR_LS costs (Vx_0, Vx, Vx_e).
 
         :param N_x_history: number of past states to remember
         :param N_u_history: number of past controls to remember
@@ -2851,41 +2901,6 @@ class AcadosOcp:
         if getattr(self.model, "dyn_ext_fun_type", "casadi") != "casadi":
             raise NotImplementedError("reformulate_with_history only supports dyn_ext_fun_type='casadi'.")
 
-        linear_constraint_fields = ("C", "D", "lg", "ug", "C_e", "lg_e", "ug_e")
-        if any(not is_empty(getattr(self.constraints, field)) for field in linear_constraint_fields):
-            warnings.warn(
-                "reformulate_with_history does not remap linear constraint data (C, D, lg, ug, C_e, lg_e, ug_e). "
-                "Update these constraints to match the augmented state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        state_bound_index_fields = ("idxbx_0", "idxbx", "idxbx_e")
-        if any(not is_empty(getattr(self.constraints, field)) for field in state_bound_index_fields):
-            warnings.warn(
-                "reformulate_with_history does not shift state-bound indices (idxbx_0, idxbx, idxbx_e). "
-                "Update them to account for the history entries preceding the original state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
-        cost_stages = (
-            ("initial", self.cost.cost_type_0, self.cost.W_0),
-            ("path", self.cost.cost_type, self.cost.W),
-            ("terminal", self.cost.cost_type_e, self.cost.W_e),
-        )
-        lls_stages = [
-            stage for stage, cost_type, weight in cost_stages
-            if cost_type == "LINEAR_LS" and not is_empty(weight)
-        ]
-        if lls_stages:
-            warnings.warn(
-                "reformulate_with_history does not update LINEAR_LS costs at the "
-                f"{', '.join(lls_stages)} stage(s). Update their state-dependent cost data to match the augmented state.",
-                UserWarning,
-                stacklevel=2,
-            )
-
         # Actual reformulation
         x_old = self.model.x
         nx = x_old.shape[0]
@@ -2901,6 +2916,9 @@ class AcadosOcp:
         n_hist = n_x_hist + n_u_hist
         if n_hist == 0:
             return [], []
+
+        # done before the model is modified, such that inconsistent data does not leave a half-reformulated OCP
+        self._remap_numerical_data_to_history_augmented_state(nx, n_hist)
 
         if isinstance(x_old, ca.SX):
             # SX: vertcat of symbols is still purely symbolic, no substitution needed
@@ -2934,7 +2952,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.")
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -2959,107 +2977,159 @@ class AcadosOcp:
 
     def formulate_up_down_time_constraints(
         self,
-        b_k,
+        b_k: Union[ca.SX, ca.MX],
         b_hist: list,
         min_uptime: int = 0,
         min_downtime: int = 0,
         max_uptime: Optional[int] = None,
         max_downtime: Optional[int] = None,
-    ) -> np.ndarray:
+        time_steps: Optional[np.ndarray] = None
+    ) -> tuple:
         """
-        Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.
-        The constraints are appended to self.constraints.C, self.constraints.D, self.constraints.lg and
-        self.constraints.ug.
+        Formulate minimum/maximum uptime/downtime constraints for ONE binary signal b as linear path constraints
+        on a (possibly non-uniform) time grid. Call it once per binary signal to get individual dwell times.
 
-        Requires a model augmented with the history of the signal, see AcadosModel.reformulate_with_history.
-        The signal expressions must be scalar affine functions of model.x and model.u. These constraints
-        apply at path stages only; no terminal constraints are added.
-        With b_hist[i] = b_{k-1-i}, the constraints at stage k are (for j = 1, ..., L-1 etc.):
+        The rows are appended to constraints.C, D, lg, ug (via add_linear_constraint). They are registered with
+        inactive bounds (+-ACADOS_INFTY); the actual bounds vary along the horizon and are returned stagewise.
 
-            min uptime L:     b_{k-j} - b_{k-j-1} <= b_k          (a switch-on at k-j forces b_k = 1)
-            min downtime D:   b_{k-j-1} - b_{k-j} <= 1 - b_k      (a switch-off at k-j forces b_k = 0)
-            max uptime U:     sum_{j=0}^{U} b_{k-j} <= U          (no U+1 consecutive ones)
-            max downtime D:   sum_{j=0}^{D} b_{k-j} >= 1          (no D+1 consecutive zeros)
+        Requires a model augmented with the history of b, see reformulate_with_history. The expressions must be
+        scalar and affine in model.x and model.u. With b_hist[i] = b_{k-1-i}, the constraints at stage k are
 
-        :param b_k: scalar expression of the current binary signal b_k, e.g. model.u[0].
-        :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state,
-                       e.g. [blk[0] for blk in u_blocks] with u_blocks returned by reformulate_with_history.
-        :param min_uptime: minimum number of consecutive time steps the signal stays 1 after switching on (<= 1: no constraint).
-        :param min_downtime: minimum number of consecutive time steps the signal stays 0 after switching off (<= 1: no constraint).
-        :param max_uptime: maximum number of consecutive time steps the signal can be 1 (None: no constraint).
-        :param max_downtime: maximum number of consecutive time steps the signal can be 0 (None: no constraint).
+            min uptime L:     b_{k-j} - b_{k-j-1} <= b_k      for j = 1..L-1, if the time from node k-j to k is < L
+            min downtime L:   b_{k-j-1} - b_{k-j} <= 1 - b_k  for j = 1..L-1, if the time from node k-j to k is < L
+            max uptime L:     sum_{i=0}^{m} b_{k-i} <= m      no run of ones lasting longer than L
+            max downtime L:   sum_{i=0}^{m} b_{k-i} >= 1      no run of zeros lasting longer than L
 
-        :return: indices of the added constraints within the linear constraints vector g
+        where m = m_k is the smallest window such that the nodes k-m, ..., k together last longer than L.
+        On a uniform grid m_k = L for all k and a single row is added.
+
+        Durations are measured in multiples of dt0 = solver_options.time_steps[0]. Every time step must be an
+        integer multiple of dt0 and the time steps must be non-decreasing. Past (history) samples are assumed to
+        be spaced by dt0. Requires solver_options.time_steps to be set (see _make_consistent_discretization).
+
+        :param b_k: scalar expression of the current binary signal, e.g. model.u[0].
+        :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state.
+                       At least max(min_uptime, min_downtime, max_uptime, max_downtime) entries are needed
+                       (min_* values <= 1 need no history).
+        :param min_uptime: minimum number of dt0 the signal stays 1 after switching on (<= 1: no constraint).
+        :param min_downtime: minimum number of dt0 the signal stays 0 after switching off (<= 1: no constraint).
+        :param max_uptime: maximum number of dt0 the signal can stay 1 (None: no constraint).
+        :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
+        :param time_steps: optional time steps with respect to which the constraints should be formulated. If None, self.time_steps is used. This is needed to formulated MOCP problems.
+
+        :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and lists of length N
+                 holding, for every stage, the lower/upper bounds of these rows.
         """
-        for name, val in [("min_uptime", min_uptime), ("min_downtime", min_downtime)]:
-            if val < 0:
-                raise ValueError(f"{name} must be non-negative, got {val}.")
-        for name, val in [("max_uptime", max_uptime), ("max_downtime", max_downtime)]:
-            if val is not None and val < 1:
-                raise ValueError(f"{name} must be at least 1 or None, got {val}.")
+        min_uptime, min_downtime, max_uptime, max_downtime = check_up_down_times(
+            min_uptime, min_downtime, max_uptime, max_downtime)
 
-        # history length needed: min up/downtime of L needs b_{k-L}, max up/downtime of U needs b_{k-U}
-        n_required = max(min_uptime if min_uptime > 1 else 0,
-                         min_downtime if min_downtime > 1 else 0,
-                         max_uptime if max_uptime is not None else 0,
-                         max_downtime if max_downtime is not None else 0)
+        # time grid, in multiples of dt0
+
+        if time_steps is None:
+            if self.solver_options.time_steps is None or np.size(self.solver_options.time_steps) == 0:
+                self._make_consistent_discretization()
+            time_steps = self.solver_options.time_steps
+
+        time_steps = np.asarray(time_steps, dtype=float)
+        if time_steps.ndim != 1 or not np.all(np.isfinite(time_steps)) or np.any(time_steps <= 0):
+            raise ValueError("time_steps must be a 1D array of finite, strictly positive values.")
+        if np.any(np.diff(time_steps) < 0):
+            raise ValueError("time_steps must be monotonically non-decreasing.")
+
+        multiples = time_steps / time_steps[0]
+        q = np.rint(multiples).astype(int)
+
+        if not np.allclose(multiples, q, rtol=1e-9, atol=1e-9):
+            raise ValueError("Every time step must be an integer multiple of time_steps[0].")
+
+        N = len(q)
+
+        def dur(i: int) -> int:
+            """Duration of node i in units of dt0; samples before the horizon are spaced by dt0."""
+            return int(q[i]) if i >= 0 else int(q[0])
+
+        # history length: min up/down L reads b_{k-L}, max up/down L reads b_{k-L}
+        n_required = up_down_time_history_length(min_uptime, min_downtime, max_uptime, max_downtime)
 
         if len(b_hist) < n_required:
-            raise ValueError(
-                f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
-                "Increase N_u_history in reformulate_with_history."
-            )
+            raise ValueError(f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
+                "Increase N_u_history in reformulate_with_history.")
 
-        g, lg, ug = [], [], []
+        def window(k: int, L: int) -> int:
+            """Smallest m >= 0 such that nodes k-m, ..., k together last longer than L (m <= L since dur >= 1)."""
+            total, m = dur(k), 0
+            while total <= L:
+                m += 1
+                total += dur(k - m)
+            return m
 
-        # minimum uptime
+        rows = []  # (expression, lg over stages, ug over stages)
+
+        def new_bounds():
+            return np.full(N, -ACADOS_INFTY), np.full(N, ACADOS_INFTY)
+
+        # minimum uptime: a switch-on at node k-j forces b_k = 1 as long as less than L has elapsed
         for j in range(1, min_uptime):
-            g.append(b_k - b_hist[j - 1] + b_hist[j])  # >= 0
-            lg.append(0.0)
-            ug.append(ACADOS_INFTY)
+            lg, ug = new_bounds()
+            for k in range(N):
+                if sum(dur(i) for i in range(k - j, k)) < min_uptime:
+                    lg[k] = 0.0
+            if np.any(lg > -ACADOS_INFTY):
+                rows.append((b_k - b_hist[j - 1] + b_hist[j], lg, ug))
 
-        # minimum downtime
+        # minimum downtime: a switch-off at node k-j forces b_k = 0 as long as less than L has elapsed
         for j in range(1, min_downtime):
-            g.append(b_k + b_hist[j] - b_hist[j - 1])  # <= 1
-            lg.append(-ACADOS_INFTY)
-            ug.append(1.0)
+            lg, ug = new_bounds()
+            for k in range(N):
+                if sum(dur(i) for i in range(k - j, k)) < min_downtime:
+                    ug[k] = 1.0
+            if np.any(ug < ACADOS_INFTY):
+                rows.append((b_k + b_hist[j] - b_hist[j - 1], lg, ug))
 
-        # maximum uptime
-        if max_uptime is not None:
-            g.append(b_k + sum(b_hist[:max_uptime]))  # <= U
-            lg.append(-ACADOS_INFTY)
-            ug.append(float(max_uptime))
+        # maximum uptime / downtime: one row per window length that occurs along the horizon
+        for L, is_up in [(max_uptime, True), (max_downtime, False)]:
+            if L is None:
+                continue
+            windows = np.array([window(k, L) for k in range(N)])
+            for m in sorted(set(windows.tolist())):
+                lg, ug = new_bounds()
+                active = windows == m
+                if is_up:
+                    ug[active] = float(m)
+                else:
+                    lg[active] = 1.0
+                rows.append((b_k + sum(b_hist[:m]), lg, ug))
 
-        # maximum downtime
-        if max_downtime is not None:
-            g.append(b_k + sum(b_hist[:max_downtime]))  # >= 1
-            lg.append(1.0)
-            ug.append(ACADOS_INFTY)
+        if len(rows) == 0:
+            return np.array([], dtype=int), [], []
 
-        if len(g) == 0:
-            return np.array([])
-
+        # affine coefficients: g = C x + D u + offset
         x, u = self.model.x, self.model.u
-        variables = ca.vertcat(x, u)
-        nx = casadi_length(x)
-        C_rows, D_rows, lg_rows, ug_rows = [], [], [], []
+        nx, nu = casadi_length(x), casadi_length(u)
+        g = ca.vertcat(*[r[0] for r in rows])
+        affine_fun = ca.Function("dwell_time_affine", [x, u], [g, ca.jacobian(g, x), ca.jacobian(g, u)])
+        offset, C, D = [np.asarray(v.full()) for v in affine_fun(np.zeros(nx), np.zeros(nu))]
+        offset = offset.reshape(-1)
 
-        for expr, lower, upper in zip(g, lg, ug):
-            jacobian = ca.simplify(ca.jacobian(expr, variables))
-            offset = ca.substitute(expr, variables, ca.DM.zeros(variables.shape))
-            coefficients = np.asarray(ca.DM(jacobian)).reshape(-1)
-            C_rows.append(coefficients[:nx])
-            D_rows.append(coefficients[nx:])
-            offset = float(ca.DM(offset))
-            lg_rows.append(lower - offset)
-            ug_rows.append(upper - offset)
+        # the signals must be affine: compare with the linearization at a random point
+        rng = np.random.default_rng(0)
+        x_r, u_r = rng.standard_normal(nx), rng.standard_normal(nu)
+        g_r = np.asarray(affine_fun(x_r, u_r)[0].full()).reshape(-1)
+        if not np.allclose(g_r, C @ x_r + D @ u_r + offset, rtol=1e-9, atol=1e-9):
+            raise ValueError("b_k and b_hist must be scalar affine expressions of model.x and model.u.")
 
-        return self.add_linear_constraint(
-            np.asarray(C_rows),
-            np.asarray(D_rows),
-            np.asarray(lg_rows),
-            np.asarray(ug_rows),
-        )
+        def shift(bound: np.ndarray, row: int) -> np.ndarray:
+            """Account for a constant offset in the expression, keep inactive bounds inactive."""
+            finite = np.abs(bound) < ACADOS_INFTY
+            return np.where(finite, bound - offset[row], bound)
+
+        lg_all = np.stack([shift(r[1], i) for i, r in enumerate(rows)], axis=1)  # (N, n_rows)
+        ug_all = np.stack([shift(r[2], i) for i, r in enumerate(rows)], axis=1)
+
+        n_rows = len(rows)
+        indices = self.add_linear_constraint(C, D, np.full(n_rows, -ACADOS_INFTY), np.full(n_rows, ACADOS_INFTY))
+        return indices, lg_all.tolist(), ug_all.tolist()
+
 
     @classmethod
     def from_dict(cls, dict: dict) -> 'AcadosOcp':
