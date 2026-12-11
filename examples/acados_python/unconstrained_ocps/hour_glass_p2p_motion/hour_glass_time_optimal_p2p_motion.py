@@ -132,7 +132,8 @@ def solve_acados_ocp(solve_feasibility_problem: bool, acados_opts: AcadosOcpOpti
     if SOLVE_FEASIBILITY_PROBLEM:
         ocp.translate_to_feasibility_problem()
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'hour_glass_acados.json')
+    ocp.code_gen_options.json_file = 'hour_glass_acados.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     for i in range(N):
         ocp_solver.cost_set(i, "scaling", 1.0)

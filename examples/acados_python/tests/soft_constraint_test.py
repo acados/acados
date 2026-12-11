@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, '../pendulum_on_cart/common')
 import os
 
-from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSimSolver, get_quadratic_penalty_expression
+from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSim, AcadosSimSolver, get_quadratic_penalty_expression
 from pendulum_model import export_pendulum_ode_model
 from utils import plot_pendulum
 import numpy as np
@@ -131,7 +131,9 @@ def run_closed_loop_experiment(soft_constr_type='bx', verbose=False, qp_solver='
     ocp.solver_options.qp_solver_iter_max = 10000
 
     acados_ocp_solver = AcadosOcpSolver(ocp)
-    acados_integrator = AcadosSimSolver(ocp)
+    sim = AcadosSim.from_ocp(ocp)
+    sim.code_gen_options.json_file = 'acados_sim.json'
+    acados_integrator = AcadosSimSolver(sim)
 
     # closed loop
     Nsim = 20

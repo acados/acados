@@ -49,7 +49,7 @@ def simulate(
             U[i, :] = U_ref[i, :]
         else:
             if with_reference_profile:
-                t0 = i * plant.acados_sim.solver_options.T
+                t0 = i * plant.sim.solver_options.T
                 for stage, dt in enumerate(ocp.solver_options.shooting_nodes):
                     t = t0 + dt
                     controller.set_params_sparse(stage, np.array([1]), np.array([t]))

@@ -108,7 +108,7 @@ def simulate(
             plant.set("x", xcurrent)
             plant.set("u", U[i_sim, :])
 
-            if plant.acados_sim.solver_options.integrator_type == "IRK":
+            if plant.sim.solver_options.integrator_type == "IRK":
                 plant.set("xdot", np.zeros((nx,)))
 
             status = plant.solve()

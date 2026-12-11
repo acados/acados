@@ -83,7 +83,7 @@ def simulate(
         integrator: AcadosSimSolver, x0, u_trajectory, n_runs=1
 ):
     Nsim = u_trajectory.shape[1]
-    nx = integrator.acados_sim.dims.nx
+    nx = integrator.sim.dims.nx
     print(f"nx = {nx}")
     x_trajectory = np.zeros((nx, Nsim + 1))
     timings = 1e30 * np.ones((Nsim, n_runs))

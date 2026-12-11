@@ -89,10 +89,13 @@ def setup(x0, Fmax, N_horizon, Tf, algorithm, as_rti_iter=1):
     ocp.solver_options.tf = Tf
 
     solver_json = 'acados_ocp_' + model.name + '.json'
-    acados_ocp_solver = AcadosOcpSolver(ocp, json_file = solver_json, verbose=False)
+    ocp.code_gen_options.json_file = solver_json
+    acados_ocp_solver = AcadosOcpSolver(ocp, verbose=False)
 
     # create an integrator with the same settings as used in the OCP solver.
-    acados_integrator = AcadosSimSolver(ocp, json_file = solver_json)
+    sim = AcadosSim.from_ocp(ocp)
+    sim.code_gen_options.json_file = 'acados_sim_' + model.name + '.json'
+    acados_integrator = AcadosSimSolver(sim, verbose=False)
 
     return acados_ocp_solver, acados_integrator
 
@@ -203,7 +206,7 @@ def create_fine_integrator(dt):
     return AcadosSimSolver(sim)
 
 def simulation_loop(integrator: AcadosSimSolver, x0, u, N):
-    nx = integrator.acados_sim.dims.nx
+    nx = integrator.sim.dims.nx
     simX = np.zeros((N+1, nx))
     simX[0, :] = x0
     for k in range(N):
@@ -224,7 +227,7 @@ def convergence_over_time_plot(algorithm='RTI', as_rti_iter=1, self_contained=Tr
     N_horizon = 40
 
     ocp_solver, integrator = setup(x0, Fmax, N_horizon, Tf, algorithm, as_rti_iter)
-    model = integrator.acados_sim.model
+    model = integrator.sim.model
 
 
     ocp = ocp_solver.ocp

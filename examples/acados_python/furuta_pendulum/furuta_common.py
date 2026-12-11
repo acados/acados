@@ -173,7 +173,8 @@ def setup_ocp_solver(x0, umax, dt_0, N_horizon, Tf,
     ocp.solver_options.timeout_heuristic = heuristic
 
     solver_json = 'acados_ocp_' + model.name + '.json'
-    ocp_solver = AcadosOcpSolver(ocp, json_file = solver_json, verbose=False)
+    ocp.code_gen_options.json_file = solver_json
+    ocp_solver = AcadosOcpSolver(ocp, verbose=False)
 
     return ocp_solver
 

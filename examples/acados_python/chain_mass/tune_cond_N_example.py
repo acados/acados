@@ -50,14 +50,16 @@ def build(n_mass, N, Ts=0.2, m=0.033, D=1.0, L=0.033):
     ocp.solver_options.qp_tol = 1e-6
     ocp.solver_options.tol = 1e-6
     ocp.solver_options.tf = N*Ts
-    solver = AcadosOcpSolver(ocp, json_file=f'{model.name}.json')
+    ocp.code_gen_options.json_file = f'{model.name}.json'
+    solver = AcadosOcpSolver(ocp)
     sim = AcadosSim()
     sim.model = export_chain_mass_model(n_mass, m, D, L)
     sim.model.name = f'chain_tune_sim_{n_mass}'
     sim.solver_options.integrator_type = 'IRK'
     sim.solver_options.num_stages, sim.solver_options.num_steps = 2, 2
     sim.solver_options.T = Ts
-    integrator = AcadosSimSolver(sim, json_file=f'{sim.model.name}.json')
+    sim.code_gen_options.json_file = f'{sim.model.name}.json'
+    integrator = AcadosSimSolver(sim)
     x0 = xrest.reshape((nx,))
     for _ in range(5):
         x0 = integrator.simulate(x=x0, u=np.array([-1., 1., 1.]))
