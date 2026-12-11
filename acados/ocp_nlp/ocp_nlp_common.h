@@ -487,7 +487,7 @@ typedef struct ocp_nlp_memory
     double adaptive_levenberg_marquardt_mu;
     double adaptive_levenberg_marquardt_mu_bar;
 
-    double oscillation_log_residuals[OCP_NLP_OSCILLATION_WINDOW];
+    double oscillation_residuals[OCP_NLP_OSCILLATION_WINDOW];
     int oscillation_residual_count;
     double oscillation_lm_damping;  // 0.0: inactive, otherwise lower bound on the LM value; see ocp_nlp_update_oscillation_damping
 

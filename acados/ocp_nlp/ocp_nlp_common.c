@@ -3021,10 +3021,10 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
 }
 
 
-// oscillation detection tuning (residual compared in log10 units)
-// Require the residual to drop by 10^0.05 (~11%) over the window, i.e. a linear rate below ~0.96 per iteration.
+// oscillation detection tuning
+// Require the residual to drop to below 95% over the window
 // This also covers 2-cycles r_k ~ r_{k-2}, which show (almost) no decrease over the window.
-static const double OSC_STALL_LOG_DECREASE = 0.05;
+static const double OSC_STALL_RATIO = 0.95;
 // LM damping on first detection, multiplied by OSC_DAMPING_INCREASE on every further detection.
 static const double OSC_DAMPING_INIT = 1e-1;
 static const double OSC_DAMPING_INCREASE = 10.0;
@@ -3048,31 +3048,34 @@ typedef enum
 static ocp_nlp_oscillation_status ocp_nlp_oscillation_check(ocp_nlp_opts *opts, ocp_nlp_memory *mem, double residual)
 {
     const int W = OCP_NLP_OSCILLATION_WINDOW;
-    double *r = mem->oscillation_log_residuals;
+    double *r = mem->oscillation_residuals;
 
     // non-finite or already converged: nothing to detect, restart the window
-    double tol = fmin(fmin(opts->tol_stat, opts->tol_eq), fmin(opts->tol_ineq, opts->tol_comp));
+    double tol = opts->tol_stat;
+    tol = opts->tol_eq < tol ? opts->tol_eq : tol;
+    tol = opts->tol_ineq < tol ? opts->tol_ineq : tol;
+    tol = opts->tol_comp < tol ? opts->tol_comp : tol;
     if (!isfinite(residual) || residual <= tol)
     {
         ocp_nlp_oscillation_reset(mem);
         return OSC_UNDECIDED;
     }
 
-    double log_residual = log10(fmax(residual, 1e-16));
+    // residual > tol >= 0 here, so the ratio test below is well defined
     if (mem->oscillation_residual_count == W)
     {
         memmove(r, r + 1, (W - 1) * sizeof(double));
-        r[W - 1] = log_residual;
+        r[W - 1] = residual;
     }
     else
     {
-        r[mem->oscillation_residual_count++] = log_residual;
+        r[mem->oscillation_residual_count++] = residual;
     }
 
     if (mem->oscillation_residual_count < W)
         return OSC_UNDECIDED;
 
-    return r[W - 1] - r[0] > -OSC_STALL_LOG_DECREASE ? OSC_DETECTED : OSC_PROGRESS;
+    return r[W - 1] > OSC_STALL_RATIO * r[0] ? OSC_DETECTED : OSC_PROGRESS;
 }
 
 
@@ -3095,8 +3098,8 @@ void ocp_nlp_update_oscillation_damping(ocp_nlp_out *out, ocp_nlp_opts *opts, oc
     switch (ocp_nlp_oscillation_check(opts, mem, out->inf_norm_res))
     {
         case OSC_DETECTED:
-            mem->oscillation_lm_damping = fmax(OSC_DAMPING_INIT,
-                                               OSC_DAMPING_INCREASE * mem->oscillation_lm_damping);
+            mem->oscillation_lm_damping = OSC_DAMPING_INCREASE * mem->oscillation_lm_damping > OSC_DAMPING_INIT ?
+                                          OSC_DAMPING_INCREASE * mem->oscillation_lm_damping : OSC_DAMPING_INIT;
             ocp_nlp_oscillation_reset(mem);
             break;
         case OSC_PROGRESS:
@@ -3121,9 +3124,8 @@ void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *
     }
 
     // effective LM value, oscillation damping is updated in ocp_nlp_update_oscillation_damping
-    double lm = opts->levenberg_marquardt;
-    if (mem->oscillation_lm_damping > 0.0)
-        lm = fmax(lm, mem->oscillation_lm_damping);
+    double lm = mem->oscillation_lm_damping > opts->levenberg_marquardt ?
+                mem->oscillation_lm_damping : opts->levenberg_marquardt;
 
     // Only add the Levenberg-Marquardt term when it is bigger than zero
     if (mem->compute_hess && lm > 0.0)

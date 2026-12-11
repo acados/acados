@@ -571,7 +571,8 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             print_iteration(nlp_mem->iter, config, nlp_res, mem, nlp_opts, prev_levenberg_marquardt, qp_status, qp_iter);
         }
 
-        prev_levenberg_marquardt = fmax(nlp_opts->levenberg_marquardt, nlp_mem->oscillation_lm_damping);
+        prev_levenberg_marquardt = nlp_mem->oscillation_lm_damping > nlp_opts->levenberg_marquardt ?
+                                   nlp_mem->oscillation_lm_damping : nlp_opts->levenberg_marquardt;
 
         // QP scaling
         acados_tic(&timer1);
