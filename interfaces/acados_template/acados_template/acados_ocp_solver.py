@@ -690,8 +690,6 @@ class AcadosOcpSolver:
                   the shooting nodes without changing the number, e.g., to reach a different final time. Both cases
                   do not require a new code export and compilation.
         """
-        if self.__problem_class == "MOCP":
-            raise ValueError('This function can only be used for single phase OCPs!')
 
         # unlikely but still possible
         if not self.solver_created:
@@ -708,6 +706,8 @@ class AcadosOcpSolver:
         if len(self.ocp.solver_options.time_steps) == N:
             assert getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps")(self.capsule, N, new_time_steps_data) == 0
         else:  # recreate the solver with the new time steps
+            if self.__problem_class == "MOCP":
+                raise ValueError('This function can only be used for single phase OCPs if changing the number of steps!')
             self.solver_created = False
 
             # delete old memory (analog to __del__)
