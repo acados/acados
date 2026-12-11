@@ -1283,7 +1283,10 @@ class AcadosOcpOptions:
     @property
     def with_oscillation_detection(self):
         """
-        Flag indicating whether oscillation should be detected.
+        Flag indicating whether oscillations of the NLP residual should be detected.
+        If the residual does not decrease sufficiently over a window of iterations, a Levenberg-Marquardt damping
+        is activated, and increased on every further detection; while the residual decreases, the damping is halved.
+        Supported for nlp_solver_type SQP, SQP_WITH_FEASIBLE_QP and DDP.
 
         Type: bool
         Default: False
