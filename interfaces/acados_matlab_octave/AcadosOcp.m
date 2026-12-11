@@ -1583,6 +1583,11 @@ classdef AcadosOcp < handle
                 self.zoro_description.make_consistent(self.dims, self.code_gen_options);
             end
 
+            % oscillation detection
+            if opts.with_oscillation_detection && strcmp(opts.nlp_solver_type, "SQP_RTI")
+                error('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.');
+            end
+
             % Anderson acceleration
             if opts.with_anderson_acceleration
                 if strcmp(opts.nlp_solver_type, "DDP")
