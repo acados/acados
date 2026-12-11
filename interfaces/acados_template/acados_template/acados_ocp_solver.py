@@ -673,6 +673,8 @@ class AcadosOcpSolver:
         if len(self.ocp.solver_options.time_steps) == N:
             assert getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps")(self.capsule, N, new_time_steps_data) == 0
         else:  # recreate the solver with the new time steps
+            if self.__problem_class == "MOCP":
+                raise ValueError('This function can only be used for single phase OCPs if changing the number of steps!')
             self.solver_created = False
 
             # delete old memory (analog to __del__)
