@@ -202,7 +202,9 @@ class AcadosOcpDims:
     def nu_cont(self):
         r""":math:`n_{u, \text{cont}}` - number of inputs to the continuous dynamics, including discrete states when needed.
         Only relevant for mixed continuous-discrete integrators. For other integrators, it is equal to nu.
-        Currently, nu_cont takes values in [nu, nu + nx_discr].
+        The continuous dynamics get (u, x_discr[:nu_cont - nu]) as controls: nu_cont - nu is the length of the
+        shortest prefix of the discrete states that contains all discrete states the continuous dynamics depend on.
+        It takes values in [nu, nu + nx_discr].
         Type: int; default: None"""
         return self.__nu_cont
 

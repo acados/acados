@@ -65,6 +65,64 @@ def test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_depende
             f"IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE iterates differ for discrete-state dependency={depends_on_discrete_state}."
 
 
+def test_mixed_dynamics_continuous_inputs_are_shortest_discrete_state_prefix():
+    """
+    The continuous dynamics get (u, x_discr[:k]) as controls, with the shortest prefix x_discr[:k]
+    that contains all discrete states they depend on, see https://github.com/acados/acados/issues/2041
+    """
+    nx_discr = 3
+    # index of the discrete state the continuous dynamics depend on -> expected nu_cont
+    for discrete_state_index, expected_nu_cont in ((None, 1), (0, 2), (1, 3), (2, 4)):
+        iterates = {}
+        for integrator_type in ("IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"):
+            model = AcadosModel()
+            model.name = f"mixed_dynamics_prefix_{integrator_type.lower()}_{discrete_state_index}"
+            model.x = ca.SX.sym("x", nx_discr + 2)
+            model.xdot = ca.SX.sym("xdot", 2)
+            model.u = ca.SX.sym("u", 1)
+            x_cont = model.x[nx_discr:]
+            f_expl = f_cont(x_cont, model.u[0])
+            if discrete_state_index is not None:
+                f_expl[1] += 0.5 * model.x[discrete_state_index]
+            model.f_impl_expr = f_expl - model.xdot
+            model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], 0.5 * model.x[1] + model.x[0], model.x[2] - model.x[1])
+
+            ocp = AcadosOcp()
+            ocp.model = model
+            ocp.solver_options.N_horizon = 5
+            ocp.solver_options.tf = 1.0
+            ocp.solver_options.integrator_type = integrator_type
+            ocp.solver_options.nlp_solver_type = "SQP"
+            ocp.solver_options.hessian_approx = "GAUSS_NEWTON"
+            ocp.solver_options.sim_method_num_stages = 4
+            ocp.solver_options.sim_method_num_steps = 2
+
+            nx = nx_discr + 2
+            ocp.cost.cost_type = "LINEAR_LS"
+            ocp.cost.Vx = np.vstack((np.eye(nx), np.zeros((1, nx))))
+            ocp.cost.Vu = np.vstack((np.zeros((nx, 1)), np.eye(1)))
+            ocp.cost.W = np.diag([1.0] * nx + [0.1])
+            ocp.cost.yref = np.zeros(nx + 1)
+            ocp.cost.cost_type_e = "LINEAR_LS"
+            ocp.cost.Vx_e = np.eye(nx)
+            ocp.cost.W_e = np.eye(nx)
+            ocp.cost.yref_e = np.zeros(nx)
+            ocp.constraints.x0 = np.array([1.0, -0.5, 0.3, 0.2, -0.1])
+
+            solver = AcadosOcpSolver(ocp, verbose=False)
+            assert solver.ocp.dims.nu_cont == expected_nu_cont, \
+                f"expected nu_cont = {expected_nu_cont}, got {solver.ocp.dims.nu_cont}"
+            if integrator_type == "GNSF_WITH_DISCRETE":
+                assert solver.ocp.model.gnsf_model.u.shape[0] == expected_nu_cont
+
+            status = solver.solve()
+            assert status == 0, f"{integrator_type} returned status {status}"
+            iterates[integrator_type] = solver.get_iterate()
+
+        assert iterates["IRK_WITH_DISCRETE"].allclose(iterates["GNSF_WITH_DISCRETE"]), \
+            f"IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE iterates differ for discrete state index {discrete_state_index}."
+
+
 def test_mixed_dynamics_dependency_detection_supports_mx():
     model = AcadosModel()
     model.name = "mixed_dynamics_mx_dependency"
@@ -370,6 +428,7 @@ def test_double_integrator_control_history_multiphase(hess_approx):
 if __name__ == "__main__":
 
     test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency()
+    test_mixed_dynamics_continuous_inputs_are_shortest_discrete_state_prefix()
     test_mixed_dynamics_dependency_detection_supports_mx()
     test_mixed_dynamics_dimension_check_precedes_mx_dependency_analysis()
     test_mixed_dynamics_exact_hessian_with_non_square_control_state_block()
