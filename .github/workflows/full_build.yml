@@ -1030,6 +1030,12 @@ jobs:
       with:
         command: cd ${{ github.workspace }}/examples/acados_matlab_octave/test; simulink_sparse_param_test
 
+    - name: Run Simulink solver options test
+      uses: matlab-actions/run-command@v2
+      if: always()
+      with:
+        command: cd ${{ github.workspace }}/examples/acados_matlab_octave/test; simulink_solver_options_test
+
 
   octave_test:
     needs: call_core_build
