@@ -25,7 +25,7 @@ from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 
 
-from .utils import RemovedAttribute
+from .utils import RemovedAttribute, check_ext_cost_custom_hess_shape
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
@@ -261,8 +261,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost_0) == 1:
                 raise ValueError('cost_expr_ext_cost_0 should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess_0):
-                if model.cost_expr_ext_cost_custom_hess_0.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess_0 should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess_0, 'cost_expr_ext_cost_custom_hess_0', dims)
 
 
     def _make_consistent_cost_path(self, verbose: bool = True):
@@ -334,8 +333,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost) == 1:
                 raise ValueError('cost_expr_ext_cost should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess):
-                if model.cost_expr_ext_cost_custom_hess.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess, 'cost_expr_ext_cost_custom_hess', dims)
 
 
     def _make_consistent_cost_terminal(self, verbose: bool = True):
