@@ -50,7 +50,7 @@ acados_size_t ocp_nlp_cost_ls_model_calculate_size(void *config_, void *dims_)
 
     size += 1 * blasfeo_memsize_dmat(ny, ny);           // W
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);      // Cyt
-    size += 1 * blasfeo_memsize_dmat(nz, ny);           // Vz
+    size += 1 * blasfeo_memsize_dmat(ny, nz);           // Vz
     size += 1 * blasfeo_memsize_dvec(ny);               // y_ref
     size += ocp_nlp_cost_common_model_calculate_size(dims);  // common
     make_int_multiple_of(8, &size);
