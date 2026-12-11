@@ -3024,7 +3024,7 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
 // oscillation detection tuning
 // Require the residual to drop to below 95% over the window
 // This also covers 2-cycles r_k ~ r_{k-2}, which show (almost) no decrease over the window.
-static const double OSC_STALL_RATIO = 0.95;
+static const double OSC_STALL_RATIO = 0.9;
 // LM damping on first detection, multiplied by OSC_DAMPING_INCREASE on every further detection.
 static const double OSC_DAMPING_INIT = 1e-1;
 static const double OSC_DAMPING_INCREASE = 10.0;
