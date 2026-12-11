@@ -391,6 +391,16 @@ ACADOS_SYMBOL_EXPORT void ocp_nlp_solver_reset_qp_memory(ocp_nlp_solver *solver,
 ACADOS_SYMBOL_EXPORT void ocp_nlp_solver_reset_integrator_memory(ocp_nlp_solver *solver, ocp_nlp_in *nlp_in, ocp_nlp_out *nlp_out);
 
 
+/// Resets internal solver memory that is carried between solver calls:
+/// globalization memory, adaptive Levenberg-Marquardt parameters, timeout heuristic memory,
+/// and the first-call flag of the RTI solver.
+///
+/// \param solver The solver struct.
+/// \param nlp_in The inputs struct.
+/// \param nlp_out The output struct.
+ACADOS_SYMBOL_EXPORT void ocp_nlp_solver_reset_internal_memory(ocp_nlp_solver *solver, ocp_nlp_in *nlp_in, ocp_nlp_out *nlp_out);
+
+
 /// Performs precomputations for the solver. Needs to be called before
 /// ocp_nlp_solve (TBC).
 ///

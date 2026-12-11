@@ -664,6 +664,8 @@ class AcadosOcpSolver:
         """
         Reset the solver.
         A reset sets all primal-dual iterates as well as the internal memory of the integrators to zero.
+        It also resets the internal solver memory that is carried between solver calls, i.e. the memory of the globalization strategy,
+        the adaptive Levenberg-Marquardt parameters and the memory of the timeout heuristic (relevant for `MAX_OVERALL`).
         Additional behavior can be specified with the reset flags:
 
         reset_qp_solver_mem: reset the memory of the QP solver, only implemented for HPIPM. Default: True.
