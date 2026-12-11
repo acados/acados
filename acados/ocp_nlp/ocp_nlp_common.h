@@ -82,6 +82,8 @@ typedef struct ocp_nlp_config
     // prepare memory
     int (*precompute)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
     void (*memory_reset_qp_solver)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
+    // reset internal solver memory carried between solver calls, e.g. globalization, adaptive Levenberg-Marquardt, timeout heuristic
+    void (*memory_reset_internal_state)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
     // initialize this struct with default values
     void (*config_initialize_default)(void *config);
     // general getter
@@ -624,6 +626,9 @@ void ocp_nlp_common_eval_lagr_grad_p(ocp_nlp_config *config, ocp_nlp_dims *dims,
 void ocp_nlp_common_eval_solution_sens_adj_p(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
                         ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work,
                         ocp_nlp_out *sens_nlp_out, const char *field, int stage, void *grad_p);
+// resets internal memory that is carried between solver calls (adaptive Levenberg-Marquardt, globalization)
+void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *dims,
+    ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work);
 //
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,

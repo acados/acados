@@ -583,6 +583,21 @@ void ocp_nlp_globalization_funnel_initialize_memory(void *config_, void *dims_, 
     mem->penalty_parameter = nlp_mem->objective_multiplier;
 }
 
+void ocp_nlp_globalization_funnel_memory_reset(void *config_, void *dims_, void *nlp_opts_, void *nlp_mem_, void *nlp_work_)
+{
+    ocp_nlp_opts *nlp_opts = (ocp_nlp_opts *) nlp_opts_;
+    ocp_nlp_memory *nlp_mem = (ocp_nlp_memory *) nlp_mem_;
+    ocp_nlp_globalization_funnel_opts *opts = nlp_opts->globalization;
+    ocp_nlp_globalization_funnel_memory *mem = nlp_mem->globalization;
+
+    mem->l1_infeasibility = 0.0;
+    initialize_funnel_width(mem, opts, mem->l1_infeasibility);
+    mem->funnel_iter_type = '-';
+    mem->funnel_penalty_mode = false;
+    initialize_funnel_penalty_parameter(mem, opts);
+    mem->alpha = 1.0;
+}
+
 void ocp_nlp_globalization_funnel_config_initialize_default(ocp_nlp_globalization_config *config)
 {
     // opts
@@ -600,4 +615,5 @@ void ocp_nlp_globalization_funnel_config_initialize_default(ocp_nlp_globalizatio
     config->needs_objective_value = &ocp_nlp_globalization_funnel_needs_objective_value;
     config->needs_qp_objective_value = &ocp_nlp_globalization_funnel_needs_qp_objective_value;
     config->initialize_memory = &ocp_nlp_globalization_funnel_initialize_memory;
+    config->memory_reset = &ocp_nlp_globalization_funnel_memory_reset;
 }

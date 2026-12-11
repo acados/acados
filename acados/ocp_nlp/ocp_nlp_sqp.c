@@ -848,6 +848,24 @@ void ocp_nlp_sqp_memory_reset_qp_solver(void *config_, void *dims_, void *nlp_in
 }
 
 
+void ocp_nlp_sqp_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_)
+{
+    ocp_nlp_config *config = config_;
+    ocp_nlp_dims *dims = dims_;
+    ocp_nlp_sqp_opts *opts = opts_;
+    ocp_nlp_sqp_memory *mem = mem_;
+    ocp_nlp_sqp_workspace *work = work_;
+
+    mem->alpha = 0.0;
+    mem->step_norm = 0.0;
+    // timeout heuristic, relevant for MAX_OVERALL, which keeps memory between solver calls
+    mem->timeout_estimated_per_iteration_time = 0.0;
+
+    ocp_nlp_memory_reset_internal_state(config, dims, opts->nlp_opts, mem->nlp_mem, work->nlp_work);
+}
+
+
 int ocp_nlp_sqp_precompute(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
                 void *opts_, void *mem_, void *work_)
 {
@@ -1052,6 +1070,7 @@ void ocp_nlp_sqp_config_initialize_default(void *config_)
     config->evaluate = &ocp_nlp_sqp;
     config->setup_qp_matrices_and_factorize = &ocp_nlp_sqp_setup_qp_matrices_and_factorize;
     config->memory_reset_qp_solver = &ocp_nlp_sqp_memory_reset_qp_solver;
+    config->memory_reset_internal_state = &ocp_nlp_sqp_memory_reset_internal_state;
     config->eval_param_sens = &ocp_nlp_sqp_eval_param_sens;
     config->eval_lagr_grad_p = &ocp_nlp_sqp_eval_lagr_grad_p;
     config->eval_solution_sens_adj_p = &ocp_nlp_sqp_eval_solution_sens_adj_p;
