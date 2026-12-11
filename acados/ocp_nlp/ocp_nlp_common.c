@@ -3179,6 +3179,30 @@ void ocp_nlp_approximate_qp_vectors_sqp(ocp_nlp_config *config,
     }
 }
 
+// update the cost gradients for changes of the cost module data since the last call to
+// ocp_nlp_approximate_qp_matrices, currently y_ref of the LS and NLS cost modules
+void ocp_nlp_update_cost_qp_vectors(ocp_nlp_config *config,
+    ocp_nlp_dims *dims, ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts,
+    ocp_nlp_memory *mem, ocp_nlp_workspace *work)
+{
+    int N = dims->N;
+    int *nv = dims->nv;
+
+#if defined(ACADOS_WITH_OPENMP)
+    #pragma omp parallel for
+#endif
+    for (int i = 0; i <= N; i++)
+    {
+        if (config->cost[i]->update_qp_vectors)
+        {
+            config->cost[i]->update_qp_vectors(config->cost[i], dims->cost[i], in->cost[i],
+                        opts->cost[i], mem->cost[i], work->cost[i]);
+            struct blasfeo_dvec *cost_grad = config->cost[i]->memory_get(mem->cost[i], "grad");
+            blasfeo_dveccp(nv[i], cost_grad, 0, mem->cost_grad + i, 0);
+        }
+    }
+}
+
 // zero order update QP: Update all constraint evaluations in QP
 void ocp_nlp_zero_order_qp_update(ocp_nlp_config *config,
     ocp_nlp_dims *dims, ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts,

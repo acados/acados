@@ -255,6 +255,7 @@ acados_size_t ocp_nlp_cost_nls_memory_calculate_size(void *config_, void *dims_,
     size += 1 * blasfeo_memsize_dvec(ny);                // W_chol_diag
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // Jt
     size += 1 * blasfeo_memsize_dvec(ny);                // res
+    size += 1 * blasfeo_memsize_dvec(ny);                // y_ref_qp
     size += ocp_nlp_cost_common_memory_calculate_size(dims);
 
     size += 64;  // blasfeo_mem align
@@ -292,6 +293,9 @@ void *ocp_nlp_cost_nls_memory_assign(void *config_, void *dims_, void *opts_, vo
     assign_and_advance_blasfeo_dvec_mem(ny, &memory->W_chol_diag, &c_ptr);
     // res
     assign_and_advance_blasfeo_dvec_mem(ny, &memory->res, &c_ptr);
+    // y_ref_qp
+    assign_and_advance_blasfeo_dvec_mem(ny, &memory->y_ref_qp, &c_ptr);
+    blasfeo_dvecse(ny, 0.0, &memory->y_ref_qp, 0);
     // common
     memory->common = ocp_nlp_cost_common_memory_assign(dims, &c_ptr);
 
@@ -359,6 +363,7 @@ acados_size_t ocp_nlp_cost_nls_workspace_calculate_size(void *config_, void *dim
     size += 1 * blasfeo_memsize_dmat(nx + nu, nx);       // S_forw_t
     size += 1 * blasfeo_memsize_dmat(nz, ny);           // Vz
     size += 1 * blasfeo_memsize_dvec(ny);                // tmp_ny
+    size += 1 * blasfeo_memsize_dvec(ny);                // tmp_ny_2
     size += 1 * blasfeo_memsize_dvec(2*ns);              // tmp_2ns
     size += 1 * blasfeo_memsize_dvec(nz);           // tmp_nz
 
@@ -404,6 +409,9 @@ static void ocp_nlp_cost_nls_cast_workspace(void *config_, void *dims_, void *op
 
     // tmp_ny
     assign_and_advance_blasfeo_dvec_mem(ny, &work->tmp_ny, &c_ptr);
+
+    // tmp_ny_2
+    assign_and_advance_blasfeo_dvec_mem(ny, &work->tmp_ny_2, &c_ptr);
 
     // tmp_2ns
     assign_and_advance_blasfeo_dvec_mem(2*ns, &work->tmp_2ns, &c_ptr);
@@ -642,6 +650,8 @@ void ocp_nlp_cost_nls_update_qp_matrices(void *config_, void *dims_, void *model
                             prev_RSQ_factor, memory->common->RSQrq, 0, 0, memory->common->RSQrq, 0, 0);
             blasfeo_dgead(nu+nx, nu+nx, model->common->scaling, &work->tmp_nv_nv, 0, 0, memory->common->RSQrq, 0, 0);
         }
+        // store y_ref, to be able to update the gradient if y_ref changes afterwards
+        blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_qp, 0);
     } // end if (opts->integrator_cost == 0)
 
     // slack update gradient and function value, and scale
@@ -649,6 +659,51 @@ void ocp_nlp_cost_nls_update_qp_matrices(void *config_, void *dims_, void *model
     cost_common_add_slack_contributions_to_fun_and_scale(dims, model->common, memory->common, &work->tmp_2ns);
 
     return;
+}
+
+
+
+// Updates the gradient for a y_ref that changed since the last call to update_qp_matrices,
+// e.g. between the preparation and feedback phase of RTI.
+// The Gauss-Newton Hessian does not depend on y_ref. With exact_hess, the second order
+// term of the residuals depends on y_ref and is not updated.
+// Not supported with integrator_cost or nz > 0, where y_ref changes are only taken
+// into account in the next call to update_qp_matrices.
+void ocp_nlp_cost_nls_update_qp_vectors(void *config_, void *dims_, void *model_, void *opts_,
+                                        void *memory_, void *work_)
+{
+    ocp_nlp_cost_dims *dims = dims_;
+    ocp_nlp_cost_nls_model *model = model_;
+    ocp_nlp_cost_common_opts *opts = opts_;
+    ocp_nlp_cost_nls_memory *memory = memory_;
+    ocp_nlp_cost_nls_workspace *work = work_;
+
+    ocp_nlp_cost_nls_cast_workspace(config_, dims, opts_, work_);
+
+    int nx = dims->nx;
+    int nz = dims->nz;
+    int nu = dims->nu;
+    int ny = dims->ny;
+
+    if (opts->integrator_cost || nz > 0 || ny == 0)
+        return;
+
+    // tmp_ny_2 = y_ref_qp - y_ref
+    blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_ref_qp, 0, &work->tmp_ny_2, 0);
+    double delta_norm;
+    blasfeo_dvecnrm_inf(ny, &work->tmp_ny_2, 0, &delta_norm);
+    if (delta_norm == 0.0)
+        return;
+
+    // tmp_ny = W * (y_ref_qp - y_ref), i.e. the change of W * res
+    blasfeo_dsymv_l(ny, 1.0, &model->W, 0, 0, &work->tmp_ny_2, 0,
+                    0.0, &work->tmp_ny, 0, &work->tmp_ny, 0);
+
+    // grad += scaling * Jt * tmp_ny
+    blasfeo_dgemv_n(nu + nx, ny, model->common->scaling, &memory->Jt, 0, 0, &work->tmp_ny, 0,
+                    1.0, &memory->common->grad, 0, &memory->common->grad, 0);
+
+    blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_qp, 0);
 }
 
 
@@ -971,6 +1026,7 @@ void ocp_nlp_cost_nls_config_initialize_default(void *config_, int stage)
     config->update_qp_matrices = &ocp_nlp_cost_nls_update_qp_matrices;
     config->add_integrator_stage_cost_grad_hess = &ocp_nlp_cost_nls_add_integrator_stage_cost_grad_hess;
     config->add_integrator_stage_cost = &ocp_nlp_cost_nls_add_integrator_stage_cost;
+    config->update_qp_vectors = &ocp_nlp_cost_nls_update_qp_vectors;
     config->compute_fun = &ocp_nlp_cost_nls_compute_fun;
     config->compute_jac_p = &ocp_nlp_cost_nls_compute_jac_p;
     config->compute_gradient = &ocp_nlp_cost_nls_compute_gradient;
