@@ -577,6 +577,7 @@ void ocp_nlp_globalization_funnel_initialize_memory(void *config_, void *dims_, 
     mem->l1_infeasibility = ocp_nlp_get_l1_infeasibility(config, dims, nlp_mem);
     initialize_funnel_width(mem, opts, mem->l1_infeasibility);
     mem->funnel_iter_type = '-';
+    mem->funnel_penalty_mode = false;
     initialize_funnel_penalty_parameter(mem, opts);
     mem->alpha = 1.0;
     mem->penalty_parameter = nlp_mem->objective_multiplier;
