@@ -920,6 +920,7 @@ void ocp_nlp_cost_conl_config_initialize_default(void *config_, int stage)
     config->update_qp_matrices = &ocp_nlp_cost_conl_update_qp_matrices;
     config->add_integrator_stage_cost_grad_hess = &ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess;
     config->add_integrator_stage_cost = &ocp_nlp_cost_conl_add_integrator_stage_cost;
+    config->update_qp_vectors = NULL;
     config->compute_fun = &ocp_nlp_cost_conl_compute_fun;
     config->compute_jac_p = &ocp_nlp_cost_conl_compute_jac_p;
     config->compute_gradient = &ocp_nlp_cost_conl_compute_gradient;

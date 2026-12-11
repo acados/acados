@@ -2509,7 +2509,11 @@ class AcadosOcpSolver:
               when no node can improve the objective J of the best binary solution by more than qp_abs_subopt + qp_rel_subopt*|J|
               (default 0: optimal)
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
-            - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'
+            - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'.
+              Between the preparation and the feedback phase, the bounds (in particular on the initial state) and
+              yref of LINEAR_LS and NONLINEAR_LS costs can be changed and are taken into account in the feedback phase.
+              For NONLINEAR_LS, yref changes are not taken into account in this way with algebraic variables or
+              cost_discretization = 'INTEGRATOR', and with an exact Hessian only the gradient is updated.
         """
         int_fields = ['print_level',
                       'rti_phase',

@@ -203,6 +203,9 @@ typedef struct
 
     // computes the function value, gradient and hessian (approximation) of the cost function
     void (*update_qp_matrices)(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
+    // updates the gradient after a change of y_ref since the last call to update_qp_matrices,
+    // e.g. between the RTI preparation and feedback phase; NULL if not supported
+    void (*update_qp_vectors)(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
     // computes the cost function value only (e.g. for globalization)
     void (*compute_fun)(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
 

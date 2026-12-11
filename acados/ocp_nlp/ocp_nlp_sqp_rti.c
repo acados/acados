@@ -514,6 +514,11 @@ static void ocp_nlp_sqp_rti_feedback_step(ocp_nlp_config *config, ocp_nlp_dims *
 
     // update QP rhs for SQP (step prim var, abs dual var)
     acados_tic(&timer1);
+    if (opts->rti_phase == FEEDBACK)
+    {
+        // take into account changes of y_ref since the preparation phase
+        ocp_nlp_update_cost_qp_vectors(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
+    }
     ocp_nlp_approximate_qp_vectors_sqp(config, dims, nlp_in,
         nlp_out, nlp_opts, nlp_mem, nlp_work);
     timings->time_lin += acados_toc(&timer1);

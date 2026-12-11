@@ -89,6 +89,7 @@ typedef struct
     struct blasfeo_dmat W_chol;         ///< cholesky factor of weight matrix
     struct blasfeo_dvec W_chol_diag;    ///< W_chol_diag
     struct blasfeo_dvec res;            ///< ls residual r(x)
+    struct blasfeo_dvec y_ref_qp;       ///< y_ref used in the last call to update_qp_matrices
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_ls_memory;
 
@@ -138,6 +139,8 @@ void ocp_nlp_cost_ls_initialize(void *config_, void *dims, void *model_, void *o
 //
 void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims, void *model_,
                                         void *opts_, void *memory_, void *work_);
+//
+void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_ls_compute_fun(void *config_, void *dims, void *model_, void *opts_,
                                  void *memory_, void *work_);
