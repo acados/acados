@@ -122,7 +122,8 @@ def main():
     ocp.simulink_opts = simulink_opts
     ocp.code_gen_options.code_export_directory = 'c_generated_code' # needs to match path in run_simulink
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     Nsim = 100
     simX = np.zeros((Nsim+1, nx))

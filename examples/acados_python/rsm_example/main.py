@@ -252,7 +252,9 @@ def create_ocp_solver(tol = 1e-3):
 def setup_acados_integrator(ocp=None):
 
     if ocp is None:
-        integrator = AcadosSimSolver(ocp)
+        sim = AcadosSim.from_ocp(ocp)
+        sim.code_gen_options.json_file = 'acados_sim.json'
+        integrator = AcadosSimSolver(sim)
     else:
         sim = AcadosSim()
         sim.model = export_rsm_model()

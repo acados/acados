@@ -314,10 +314,7 @@ def is_tera_version_sufficient(tera_path: str, required_version: str) -> bool:
         return False
 
 
-def get_tera(tera_version: Optional[str] = None, force_download = None) -> str:
-    if force_download is not None:
-        warnings.warn("get_tera: force_download is deprecated in 0.5.6. Do not pass the option. Now, this function checks if it is available, otherwise attempts downloading or raises an error.", DeprecationWarning, stacklevel=2)
-
+def get_tera(tera_version: Optional[str] = None) -> str:
     if tera_version is None:
         tera_version = TERA_DEFAULT_VERSION
     tera_path = get_tera_exec_path()

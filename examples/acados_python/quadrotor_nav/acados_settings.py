@@ -8,7 +8,7 @@
 # reference : "Towards Time-optimal Tunnel-following for Quadrotors", Jon Arrizabalaga et al.
 
 import casadi as ca
-from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver, AcadosSimSolver, ACADOS_INFTY
+from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver, AcadosSim, AcadosSimSolver, ACADOS_INFTY
 import scipy.linalg
 
 from common import *
@@ -139,8 +139,11 @@ class AcadosCustomOcp:
 
         # create solver
         self.ocp = ocp
-        self.solver = AcadosOcpSolver(ocp, json_file = "planner_ocp.json")
-        self.integrator = AcadosSimSolver(ocp)
+        ocp.code_gen_options.json_file = "planner_ocp.json"
+        self.solver = AcadosOcpSolver(ocp)
+        sim = AcadosSim.from_ocp(ocp)
+        sim.code_gen_options.json_file = 'acados_sim.json'
+        self.integrator = AcadosSimSolver(sim)
 
         return True
 
