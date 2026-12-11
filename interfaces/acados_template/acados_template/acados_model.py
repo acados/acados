@@ -1077,9 +1077,12 @@ class AcadosModel():
             if dims.nx_cont == 0:
                 dims.nu_cont = dims.nu
             elif not is_empty(self.f_impl_expr):
+                # the continuous dynamics get (u, x_discr[:k]) as controls, where x_discr[:k] is the
+                # shortest prefix of the discrete states that contains all discrete states f_impl depends on
                 jac_x = ca.jacobian(self.f_impl_expr, self.x)
-                depends_on_discrete_states = jac_x[:, :dims.nx_discr].sparsity().nnz() > 0
-                dims.nu_cont = dims.nu + dims.nx_discr if depends_on_discrete_states else dims.nu
+                discrete_state_cols = jac_x[:, :dims.nx_discr].sparsity().get_col()
+                n_discr_inputs = max(discrete_state_cols) + 1 if discrete_state_cols else 0
+                dims.nu_cont = dims.nu + n_discr_inputs
             elif self.gnsf_model is not None:
                 dims.nu_cont = casadi_length(self.gnsf_model.u)
                 if not dims.nu <= dims.nu_cont <= dims.nu + dims.nx_discr:

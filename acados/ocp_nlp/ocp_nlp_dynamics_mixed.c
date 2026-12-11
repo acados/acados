@@ -26,7 +26,8 @@
  * dot z = f(z, y_k, u_k) on [t_k, t_{k+1}]
  * y_{k+1} = g(z_k, y_k, u_k)
  * NOTE: discrete states are first such that ux = (u, y, z) as the integrator treats the first nu_cont components of (u,y) as controls
- * NOTE: If used via the python interface, nu_cont takes values in {nu, nu+nx_discr}.
+ * NOTE: If used via the python interface, nu_cont - nu is the length of the shortest prefix of the
+ * discrete states that contains all discrete states the continuous dynamics depend on.
  * The implementation here is more general and also allows nu_cont in {0, 1, ..., nu+nx_discr}
  ************************************************/
 
