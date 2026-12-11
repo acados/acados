@@ -575,7 +575,14 @@ def generate_c_code_external_cost(context: GenerateContext, model: AcadosModel, 
     hess_z_ux = hess_uxz[nunx:, :nunx]
 
     if not is_empty(custom_hess):
-        hess_ux = custom_hess
+        if custom_hess.shape == (nunx, nunx):
+            # custom Hessian wrt (u, x), the terms involving z are computed exactly
+            hess_ux = custom_hess
+        else:
+            # custom Hessian wrt (u, x, z), shape checked in AcadosOcp.make_consistent
+            hess_ux = custom_hess[:nunx, :nunx]
+            hess_z = custom_hess[nunx:, nunx:]
+            hess_z_ux = custom_hess[nunx:, :nunx]
 
     # lower triangular is sufficient
     hess_ux = ca.tril(hess_ux)
