@@ -1378,6 +1378,10 @@ class AcadosOcp:
         if opts.nlp_solver_warm_start_first_qp_from_nlp and (opts.qp_solver != "PARTIAL_CONDENSING_HPIPM" or opts.qp_solver_cond_N != opts.N_horizon):
             raise NotImplementedError('nlp_solver_warm_start_first_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N.')
 
+        # oscillation detection
+        if opts.with_oscillation_detection and opts.nlp_solver_type == "SQP_RTI":
+            raise NotImplementedError('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.')
+
         # Anderson acceleration
         if opts.with_anderson_acceleration:
             if opts.nlp_solver_type == "DDP":

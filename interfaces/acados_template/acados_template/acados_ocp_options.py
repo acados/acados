@@ -140,6 +140,7 @@ class AcadosOcpOptions:
         self.__store_iterates: bool = False
         self.__timeout_max_time = 0.
         self.__timeout_heuristic = 'LAST'
+        self.__with_oscillation_detection: bool = False
         self.__with_anderson_acceleration: bool = False
         self.__anderson_activation_threshold: float = 1e1
 
@@ -1278,6 +1279,25 @@ class AcadosOcpOptions:
             self.__as_rti_iter = as_rti_iter
         else:
             raise ValueError('Invalid as_rti_iter value. as_rti_iter must be a nonnegative int.')
+
+    @property
+    def with_oscillation_detection(self):
+        """
+        Flag indicating whether oscillations of the NLP residual should be detected.
+        If the residual does not decrease sufficiently over a window of iterations, a Levenberg-Marquardt damping
+        is activated, and increased on every further detection; while the residual decreases, the damping is halved.
+        Supported for nlp_solver_type SQP, SQP_WITH_FEASIBLE_QP and DDP.
+
+        Type: bool
+        Default: False
+        """
+        return self.__with_oscillation_detection
+
+    @with_oscillation_detection.setter
+    def with_oscillation_detection(self, with_oscillation_detection):
+        if not isinstance(with_oscillation_detection, bool):
+            raise TypeError('Invalid with_oscillation_detection value, must be bool.')
+        self.__with_oscillation_detection = with_oscillation_detection
 
     @property
     def with_anderson_acceleration(self):
