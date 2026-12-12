@@ -304,6 +304,8 @@ int {{ name }}_acados_sim_create({{ name }}_sim_solver_capsule * capsule)
     sim_opts_set({{ name }}_sim_config, {{ name }}_sim_opts, "newton_iter", &tmp_int);
     double tmp_double = {{ solver_options.sim_method_newton_tol }};
     sim_opts_set({{ name }}_sim_config, {{ name }}_sim_opts, "newton_tol", &tmp_double);
+    tmp_double = {{ solver_options.sim_method_jac_reuse_refresh_ratio }};
+    sim_opts_set({{ name }}_sim_config, {{ name }}_sim_opts, "jac_reuse_refresh_ratio", &tmp_double);
     sim_collocation_type collocation_type = {{ solver_options.collocation_type }};
     sim_opts_set({{ name }}_sim_config, {{ name }}_sim_opts, "collocation_type", &collocation_type);
 

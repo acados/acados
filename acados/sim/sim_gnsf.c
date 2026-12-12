@@ -263,6 +263,7 @@ void sim_gnsf_opts_initialize_default(void *config_, void *dims_, void *opts_)
     // default options
     opts->newton_iter = 3;
     opts->newton_tol = 0.0;
+    opts->jac_reuse_refresh_ratio = 0.0;
     opts->num_steps = 2;
     opts->num_forw_sens = dims->nx + dims->nu;
     opts->sens_forw = true;

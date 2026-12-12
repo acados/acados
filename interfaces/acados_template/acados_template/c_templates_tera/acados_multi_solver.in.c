@@ -2424,6 +2424,7 @@ void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
     bool tmp_bool;
     int newton_iter_val;
     double newton_tol_val;
+    double jac_reuse_refresh_ratio_val;
     /************************************************
     *  opts
     ************************************************/
@@ -2825,6 +2826,11 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     newton_tol_val = {{ solver_options.sim_method_newton_tol }};
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_newton_tol", &newton_tol_val);
+
+    // sim_method_jac_reuse_refresh_ratio
+    jac_reuse_refresh_ratio_val = {{ solver_options.sim_method_jac_reuse_refresh_ratio }};
+    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse_refresh_ratio", &jac_reuse_refresh_ratio_val);
 
     // possibly varying: sim_method_num_steps, sim_method_num_stages, sim_method_jac_reuse, sim_method_exploit_singly_implicit
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)

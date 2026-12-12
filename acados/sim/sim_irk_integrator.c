@@ -215,6 +215,7 @@ void sim_irk_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->ns = 3;
     opts->collocation_type = GAUSS_LEGENDRE;
     opts->newton_tol = 0.0;
+    opts->jac_reuse_refresh_ratio = 0.0;
 
     assert(opts->ns <= NS_MAX && "ns > NS_MAX!");
 
@@ -1737,9 +1738,15 @@ static inline void sim_irk_backsolve_jacG_mat(sim_irk_dims *dims, sim_opts *opts
 
 void sim_irk_solve(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out *out, sim_irk_memory *mem, sim_irk_workspace *ws, irk_model *model, int ss)
 {
+    // with jac_reuse, the Jacobian is reused from the first iteration of the
+    // first step, and evaluated again after a step that contracted by less
+    // than jac_reuse_refresh_ratio, where the simplified iteration stalls or
+    // diverges
+    double prev_step_norm = -1.0;
+    bool refresh_jac = false;
     for (int iter = 0; iter < opts->newton_iter; iter++)
     {
-        if ((opts->jac_reuse && (ss == 0) && (iter == 0)) || (!opts->jac_reuse))
+        if ((opts->jac_reuse && (ss == 0) && (iter == 0)) || (!opts->jac_reuse) || refresh_jac)
         {
             sim_irk_eval_G_jacG(dims, opts, in, ws, model, ss, ws->xn, ws->K);
             acados_tic(&ws->timer_aux3);
@@ -1760,6 +1767,16 @@ void sim_irk_solve(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out *out,
         // scale and add a generic strmat into a generic strmat // K = K - rG, where rG is
         // [DeltaK, DeltaZ]
         blasfeo_daxpy(NK, -1.0, ws->rG, 0, ws->K, 0, ws->K, 0);
+
+        if (opts->jac_reuse && opts->jac_reuse_refresh_ratio > 0.0)
+        {
+            double step_norm;
+            blasfeo_dvecnrm_inf(NK, ws->rG, 0, &step_norm);
+            // not for steps at rounding level, which need no new Jacobian
+            refresh_jac = prev_step_norm > 0.0 && step_norm > 1e-10
+                          && step_norm > opts->jac_reuse_refresh_ratio * prev_step_norm;
+            prev_step_norm = step_norm;
+        }
 
         // check early termination based on tolerance
         if (opts->newton_tol > 0)
