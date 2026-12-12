@@ -546,6 +546,11 @@ void sim_opts_set_(sim_opts *opts, const char *field, void *value)
         bool *jac_reuse = (bool *) value;
         opts->jac_reuse = *jac_reuse;
     }
+    else if (!strcmp(field, "jac_reuse_refresh_ratio"))
+    {
+        double *jac_reuse_refresh_ratio = value;
+        opts->jac_reuse_refresh_ratio = *jac_reuse_refresh_ratio;
+    }
     else if (!strcmp(field, "exploit_singly_implicit"))
     {
         bool *exploit_singly_implicit = (bool *) value;
