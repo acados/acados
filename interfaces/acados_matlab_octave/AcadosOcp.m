@@ -1482,6 +1482,19 @@ classdef AcadosOcp < handle
             end
 
             % Set default parameters for globalization
+            % QP solver defaults: the active-set solver DAQP needs more iterations than interior-point solvers and gains from warm starts
+            daqp = strcmp(opts.qp_solver, 'FULL_CONDENSING_DAQP') || strcmp(opts.qp_solver, 'PARTIAL_CONDENSING_DAQP');
+            if isempty(opts.qp_solver_iter_max)
+                if daqp
+                    opts.qp_solver_iter_max = 1000;
+                else
+                    opts.qp_solver_iter_max = 50;
+                end
+            end
+            if isempty(opts.qp_solver_warm_start)
+                opts.qp_solver_warm_start = double(daqp);
+            end
+
             ddp_with_merit_or_funnel = strcmp(opts.globalization, 'FUNNEL_L1PEN_LINESEARCH') || (strcmp(opts.globalization, 'MERIT_BACKTRACKING') && strcmp(opts.nlp_solver_type, 'DDP'));
 
             if isempty(opts.globalization_alpha_min)
