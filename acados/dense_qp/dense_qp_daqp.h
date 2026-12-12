@@ -30,7 +30,7 @@ typedef struct dense_qp_daqp_opts_
     DAQPSettings* daqp_opts;
     int warm_start;
     int print_level;
-    int refine;  // refine the active constraints after a solve (daqp_refine_step)
+    double tol_comp;  // refine the active constraints when complementarity exceeds it
 } dense_qp_daqp_opts;
 
 

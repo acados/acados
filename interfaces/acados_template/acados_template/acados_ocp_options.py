@@ -75,7 +75,6 @@ class AcadosOcpOptions:
         self.__qp_solver_lq_fact = -1
         self.__tau_min = 0.0
         self.__qp_solver_binary_horizon = -1
-        self.__qp_solver_refine = -1
         self.__qp_solver_rel_subopt = 0.0
         self.__qp_solver_abs_subopt = 0.0
         self.__solution_sens_qp_t_lam_min = 1e-9
@@ -1194,21 +1193,6 @@ class AcadosOcpOptions:
             self.__qp_solver_binary_horizon = qp_solver_binary_horizon
         else:
             raise ValueError('Invalid qp_solver_binary_horizon value. Must be an int >= -1.')
-
-    @property
-    def qp_solver_refine(self):
-        """
-        For DAQP: refine the active constraints after each QP solve (about one DAQP iteration).
-        Without it, complementarity is limited to about eps*|lam|*|grad|, which can prevent convergence
-        to tight tolerances. -1: on for SQP, off for SQP_RTI; 0: off; 1: on.
-        """
-        return self.__qp_solver_refine
-
-    @qp_solver_refine.setter
-    def qp_solver_refine(self, qp_solver_refine):
-        if qp_solver_refine not in (-1, 0, 1):
-            raise ValueError('Invalid qp_solver_refine value. Must be -1, 0 or 1.')
-        self.__qp_solver_refine = qp_solver_refine
 
     @property
     def qp_solver_rel_subopt(self):
