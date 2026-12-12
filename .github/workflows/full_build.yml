@@ -193,6 +193,18 @@ jobs:
         cd ..
         python test_casados.py
 
+    - name: AcadosFatrop
+      working-directory: ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/ocp
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        # fatrop is installed with acados (ACADOS_WITH_FATROP); its CMake config needs the one of BLASFEO,
+        # which is in share/, not in the build artifacts
+        cmake --install ${{ github.workspace }}/build/external/blasfeo --prefix ${{ github.workspace }}
+        python test_fatrop_native.py
+        cd ${{ github.workspace }}/examples/acados_python/mocp_transition_example
+        python test_fatrop_native_mocp.py
+
     - name: Anderson_acceleration
       working-directory: ${{ github.workspace }}/examples/acados_python/anderson_acceleration
       shell: bash

@@ -70,6 +70,7 @@ option(ACADOS_WITH_OOQP "OOQP solver" OFF)
 option(ACADOS_WITH_QPDUNES "qpDUNES solver" OFF)
 option(ACADOS_WITH_OSQP "OSQP solver" OFF)
 option(ACADOS_WITH_CLARABEL "Clarabel solver" OFF)
+option(ACADOS_WITH_FATROP "fatrop solver, for AcadosFatropOcpSolver" OFF)
 # Interfaces
 option(ACADOS_OCTAVE "Octave Interface tests" OFF)
 # Options to use libraries found via find_package
