@@ -86,6 +86,7 @@ void ocp_qp_daqp_opts_initialize_default(void *config_, void *dims_, void *opts_
     opts->print_level = 0;
     memset(opts->binary, 0, opts->m_binary * sizeof(int));
     opts->binary_horizon = -1;
+    opts->refine = 1;
 }
 
 
@@ -131,6 +132,10 @@ void ocp_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *v
     else if (!strcmp(field, "binary"))
     {
         memcpy(opts->binary, value, opts->m_binary * sizeof(int));
+    }
+    else if (!strcmp(field, "refine"))
+    {
+        opts->refine = *(int *) value;
     }
     else if (!strcmp(field, "rel_subopt"))
     {
@@ -770,6 +775,8 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
         daqp_multistage_solve(&res, work);
         flag = res.exitflag;
         mem->iter = res.iter;
+        if (flag > 0 && opts->refine)
+            daqp_multistage_refine(work, mem->z);  // (declined after branch and bound)
     }
     else
         mem->iter = 0;

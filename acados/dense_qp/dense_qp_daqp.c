@@ -22,6 +22,7 @@
 #include "daqp/include/api.h"
 #include "daqp/include/daqp.h"
 #include "daqp/include/utils.h"
+#include "daqp/include/auxiliary.h"
 
 // acados
 #include "acados/dense_qp/dense_qp_common.h"
@@ -77,6 +78,7 @@ void dense_qp_daqp_opts_initialize_default(void *config_, dense_qp_dims *dims, v
     dense_qp_daqp_opts *opts = (dense_qp_daqp_opts *) opts_;
     daqp_default_settings(opts->daqp_opts);
     opts->warm_start=1;
+    opts->refine = 1;
     return;
 }
 
@@ -110,6 +112,10 @@ void dense_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void 
     {
         // Complementary slackness is implicitly
         // handled by the working set
+    }
+    else if (!strcmp(field, "refine"))
+    {
+        opts->refine = *(int *) value;
     }
     else if (!strcmp(field, "iter_max"))
     {
@@ -836,6 +842,33 @@ static void dense_qp_daqp_ldp_to_qp_solution(dense_qp_daqp_memory *mem)
 
 
 
+// Refine x from the residuals of the active constraints (complementarity is otherwise limited to eps*|lam|*|grad|)
+static void dense_qp_daqp_refine(const dense_qp_in *qp_in, dense_qp_daqp_memory *mem)
+{
+    DAQPWorkspace *work = mem->daqp_work;
+    int nv = qp_in->dim->nv, nb = qp_in->dim->nb, ng = qp_in->dim->ng;
+    double *r = mem->constraint_value->pa;  // (scratch)
+    for (int i = 0; i < work->n_active; i++)
+    {
+        int id = work->WS[i];
+        double ax = 0;
+        if (id < nb)
+            ax = work->x[qp_in->idxb[id]];
+        else if (id < nb + ng)
+            for (int j = 0; j < nv; j++) ax += BLASFEO_DMATEL(qp_in->Ct, j, id-nb) * work->x[j];
+        else
+            for (int j = 0; j < nv; j++) ax += BLASFEO_DMATEL(qp_in->A, id-nb-ng, j) * work->x[j];
+        r[id] = ax - (DAQP_IS_LOWER(id) ? mem->blower[id] : mem->bupper[id]);
+    }
+    if (daqp_refine_step(work, r, mem->rhs_factor->pa) != DAQP_EXIT_OPTIMAL)
+        return;
+    blasfeo_dtrsv_ltn(nv, mem->H_factor, 0, 0, mem->rhs_factor, 0, mem->v_factor, 0);  // x += L^-T du
+    for (int j = 0; j < nv; j++)
+        work->x[j] += BLASFEO_DVECEL(mem->v_factor, j);
+}
+
+
+
 static void dense_qp_daqp_fill_output(dense_qp_daqp_memory *mem, const dense_qp_out *qp_out, const dense_qp_in *qp_in)
 {
     int *idxs = mem->idxs;
@@ -952,6 +985,8 @@ int dense_qp_daqp(void* config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void 
     acados_tic(&qp_timer);
     daqp_status = daqp_ldp(work);
     dense_qp_daqp_ldp_to_qp_solution(memory);
+    if (daqp_status > 0 && opts->refine)
+        dense_qp_daqp_refine(qp_in, memory);
 
     // extract primal and dual solution
     dense_qp_daqp_fill_output(memory,qp_out,qp_in);

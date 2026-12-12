@@ -2921,6 +2921,11 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     free(qp_binary);
 {%- endif %}
 
+{%- if solver_options.qp_solver is ending_with("_DAQP") %}
+    int qp_solver_refine = {% if solver_options.qp_solver_refine | default(value=-1) >= 0 %}{{ solver_options.qp_solver_refine }}{% elif solver_options.nlp_solver_type == "SQP_RTI" %}0{% else %}1{% endif %};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_refine", &qp_solver_refine);
+{%- endif %}
+
 {%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
     // binary constraints: binary horizon and suboptimality of branch and bound (also restored by a reset)
     int qp_solver_binary_horizon = {{ solver_options.qp_solver_binary_horizon | default(value=-1) }};
