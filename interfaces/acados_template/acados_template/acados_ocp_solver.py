@@ -483,12 +483,13 @@ class AcadosOcpSolver:
         getattr(self.shared_lib, f"{self.ocp.name}_acados_set_p_global_and_precompute_dependencies").argtypes = [c_void_p, POINTER(c_double), c_int]
         getattr(self.shared_lib, f"{self.ocp.name}_acados_set_p_global_and_precompute_dependencies").restype = c_int
 
+        getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").argtypes = [c_void_p, c_int, c_void_p]
+        getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").restype = c_int
+
         # these do not work for multi phase OCPs
         if self.__problem_class == "OCP":
             getattr(self.shared_lib, f'{self.ocp.name}_acados_update_qp_solver_cond_N').argtypes = [c_void_p, c_int]
             getattr(self.shared_lib, f'{self.ocp.name}_acados_update_qp_solver_cond_N').restype = c_int
-            getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").argtypes = [c_void_p, c_int, c_void_p]
-            getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").restype = c_int
 
         return
 
