@@ -485,6 +485,14 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         python convex_problem_globalization_necessary.py
 
+    - name: python_oscillation_detection
+      working-directory: ${{ github.workspace }}/examples/acados_python/convex_problem_globalization_needed
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        python convex_problem_with_oscillations.py
+        python convex_problem_two_cycles_oscillation.py
+
     - name: python_max_iter_termination_test
       working-directory: ${{ github.workspace }}/examples/acados_python/max_iter_test
       shell: bash

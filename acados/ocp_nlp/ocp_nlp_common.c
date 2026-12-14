@@ -1245,6 +1245,9 @@ void ocp_nlp_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->adaptive_levenberg_marquardt_obj_scalar = 2.0;
     opts->with_adaptive_levenberg_marquardt = false;
 
+    // oscillation detection
+    opts->with_oscillation_detection = false;
+
     opts->ext_qp_res = 0;
     opts->qp_warm_start = 0;
     opts->store_iterates = false;
@@ -1594,6 +1597,11 @@ void ocp_nlp_opts_set(void *config_, void *opts_, const char *field, void* value
         {
             int* with_value_sens_wrt_params = (int *) value;
             opts->with_value_sens_wrt_params = *with_value_sens_wrt_params;
+        }
+        else if (!strcmp(field, "with_oscillation_detection"))
+        {
+            bool* with_oscillation_detection = (bool *) value;
+            opts->with_oscillation_detection = *with_oscillation_detection;
         }
         else if (!strcmp(field, "with_anderson_acceleration"))
         {
@@ -2114,6 +2122,9 @@ ocp_nlp_memory *ocp_nlp_memory_assign(ocp_nlp_config *config, ocp_nlp_dims *dims
     assign_and_advance_blasfeo_dvec_mem(np_global, &mem->out_np_global, &c_ptr);
 
     mem->compute_hess = 1;
+
+    mem->oscillation_residual_count = 0;
+    mem->oscillation_lm_damping = 0.;
 
     return mem;
 }
@@ -3009,33 +3020,116 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
     }
 }
 
+
+// oscillation detection tuning
+// Require the residual to drop to below 90% over the window
+// This also covers 2-cycles r_k ~ r_{k-2}, which show (almost) no decrease over the window.
+static const double OSC_STALL_RATIO = 0.9;
+// LM damping on first detection, multiplied by OSC_DAMPING_INCREASE on every further detection.
+static const double OSC_DAMPING_INIT = 1e-1;
+static const double OSC_DAMPING_INCREASE = 10.0;
+
+
+static void ocp_nlp_oscillation_reset(ocp_nlp_memory *mem)
+{
+    mem->oscillation_residual_count = 0;
+}
+
+
+typedef enum
+{
+    OSC_UNDECIDED,     // window not yet full (or residual non-finite / converged)
+    OSC_PROGRESS,      // sufficient decrease over the window
+    OSC_DETECTED,      // insufficient decrease over the window
+} ocp_nlp_oscillation_status;
+
+
+// Pushes the current residual into the window and checks for sufficient decrease over the full window.
+static ocp_nlp_oscillation_status ocp_nlp_oscillation_check(ocp_nlp_opts *opts, ocp_nlp_memory *mem, double residual)
+{
+    const int W = OCP_NLP_OSCILLATION_WINDOW;
+    double *r = mem->oscillation_residuals;
+
+    if (mem->oscillation_residual_count == W)
+    {
+        memmove(r, r + 1, (W - 1) * sizeof(double));
+        r[W - 1] = residual;
+    }
+    else
+    {
+        r[mem->oscillation_residual_count++] = residual;
+    }
+
+    if (mem->oscillation_residual_count < W)
+        return OSC_UNDECIDED;
+
+    return r[W - 1] > OSC_STALL_RATIO * r[0] ? OSC_DETECTED : OSC_PROGRESS;
+}
+
+
+// Updates the oscillation damping, must be called exactly once per iteration,
+// after out->inf_norm_res has been computed for the current iterate.
+// On detection, the damping is set to OSC_DAMPING_INIT, or multiplied by OSC_DAMPING_INCREASE if larger,
+// and the window is restarted, such that the next decision is based on iterates with the new damping.
+// If the full window shows sufficient decrease, an active damping is halved.
+void ocp_nlp_update_oscillation_damping(ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem, int iter)
+{
+    if (!opts->with_oscillation_detection)
+        return;
+
+    if (iter == 0)
+    {
+        ocp_nlp_oscillation_reset(mem);
+        mem->oscillation_lm_damping = 0.0;
+    }
+
+    switch (ocp_nlp_oscillation_check(opts, mem, out->inf_norm_res))
+    {
+        case OSC_DETECTED:
+            mem->oscillation_lm_damping = OSC_DAMPING_INCREASE * mem->oscillation_lm_damping > OSC_DAMPING_INIT ?
+                                          OSC_DAMPING_INCREASE * mem->oscillation_lm_damping : OSC_DAMPING_INIT;
+            ocp_nlp_oscillation_reset(mem);
+            break;
+        case OSC_PROGRESS:
+            mem->oscillation_lm_damping *= 0.5;
+            break;
+        case OSC_UNDECIDED:
+            break;
+    }
+}
+
+
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,
     ocp_nlp_workspace *work, double alpha, int iter, ocp_qp_in *qp_in)
 {
-    double scaling_factor;
+    // regular (possibly adaptive) LM parameter
     if (opts->with_adaptive_levenberg_marquardt)
     {
         adaptive_levenberg_marquardt_update_mu(iter, alpha, opts, mem);
-        double reg_param = opts->adaptive_levenberg_marquardt_obj_scalar*mem->cost_value*mem->adaptive_levenberg_marquardt_mu;
-        opts->levenberg_marquardt = reg_param;
+        opts->levenberg_marquardt = opts->adaptive_levenberg_marquardt_obj_scalar *
+                                    mem->cost_value * mem->adaptive_levenberg_marquardt_mu;
     }
+
+    // effective LM value, oscillation damping is updated in ocp_nlp_update_oscillation_damping
+    double lm = mem->oscillation_lm_damping > opts->levenberg_marquardt ?
+                mem->oscillation_lm_damping : opts->levenberg_marquardt;
+
     // Only add the Levenberg-Marquardt term when it is bigger than zero
-    if (mem->compute_hess && opts->levenberg_marquardt > 0.0)
+    if (mem->compute_hess && lm > 0.0)
     {
         int N = dims->N;
         int *nx = dims->nx;
         int *nu = dims->nu;
+        double scaling_factor;
         for (int i = 0; i <= N; i++)
         {
             config->cost[i]->model_get(config->cost[i], dims->cost[i], in->cost[i], "scaling", &scaling_factor);
-            // Levenberg Marquardt term: scaling_factor * levenberg_marquardt * eye()
-            blasfeo_ddiare(nu[i] + nx[i], scaling_factor * opts->levenberg_marquardt,
-                            mem->qp_in->RSQrq+i, 0, 0);
+            // Levenberg Marquardt term: scaling_factor * lm * eye()
+            blasfeo_ddiare(nu[i] + nx[i], scaling_factor * lm, qp_in->RSQrq+i, 0, 0);
         }
-    } // else: do nothing
+    }
 }
-
 
 
 static void collect_integrator_timings(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_memory *mem)

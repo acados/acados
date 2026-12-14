@@ -37,7 +37,6 @@
 #include "acados_c/ocp_qp_interface.h"
 
 
-
 /************************************************
  * options
  ************************************************/
@@ -514,7 +513,6 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     nlp_mem->iter = 0;
     double prev_levenberg_marquardt = 0.0;
     int globalization_status;
-
     double timeout_previous_time_tot = 0.;
     double timeout_time_prev_iter = 0.;
 
@@ -541,12 +539,15 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             {
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
-            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
-            nlp_timings->time_lin += acados_toc(&timer1);
-
             // compute nlp residuals
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
+
+            ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, nlp_mem->iter);
+            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out,
+                nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
+
+            nlp_timings->time_lin += acados_toc(&timer1);
         }
 
         // Initialize globalization strategies (do not move outside the SQP loop)
@@ -569,7 +570,9 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         {
             print_iteration(nlp_mem->iter, config, nlp_res, mem, nlp_opts, prev_levenberg_marquardt, qp_status, qp_iter);
         }
-        prev_levenberg_marquardt = nlp_opts->levenberg_marquardt;
+
+        prev_levenberg_marquardt = nlp_mem->oscillation_lm_damping > nlp_opts->levenberg_marquardt ?
+                                   nlp_mem->oscillation_lm_damping : nlp_opts->levenberg_marquardt;
 
         // QP scaling
         acados_tic(&timer1);
