@@ -1309,6 +1309,8 @@ class AcadosOcpOptions:
 
         Regularization and (adaptive) Levenberg-Marquardt terms are not affected, as they define the QP and not the step size.
 
+        Not supported for nlp_solver_type DDP.
+
         Can be changed between solver calls using ``AcadosOcpSolver.options_set('force_full_step', value)``.
         The internal memory of the globalization is reset whenever a full step is forced,
         such that no outdated information is used once the option is turned off again.

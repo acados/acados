@@ -885,7 +885,7 @@ cdef class AcadosOcpSolverCython:
             - qp_tau_min: for HPIPM QP solvers: minimum value of barrier parameter in HPIPM
             - qp_mu0: for HPIPM QP solvers: initial value for complementarity slackness
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
-            - force_full_step: bool, if True globalization is bypassed and the full step is always taken
+            - force_full_step: bool, if True globalization is bypassed and the full step is always taken, not supported for DDP
         """
         int_fields = ['print_level', 'rti_phase', 'qp_warm_start', 'line_search_use_sufficient_descent', 'full_step_dual', 'globalization_use_SOC', 'warm_start_first_qp']
         double_fields = ['step_length', 'tol_eq', 'tol_stat', 'tol_ineq', 'tol_comp', 'alpha_min', 'alpha_reduction', 'eps_sufficient_descent',
@@ -927,6 +927,9 @@ cdef class AcadosOcpSolverCython:
         elif field_ in bool_fields:
             if not isinstance(value_, bool):
                 raise TypeError('solver option {} must be of type bool. You have {}.'.format(field_, type(value_)))
+
+            if field_ == 'force_full_step' and value_ and self.nlp_solver_type == 'DDP':
+                raise NotImplementedError('AcadosOcpSolverCython.options_set(): force_full_step is not supported for DDP solver.')
 
             bool_value = value_
             acados_solver_common.ocp_nlp_solver_opts_set(self.nlp_config, self.nlp_opts, field, <void *> &bool_value)

@@ -335,7 +335,7 @@ typedef struct ocp_nlp_opts
     bool eval_residual_at_max_iter; // if convergence should be checked after last iterations or only throw max_iter reached
     bool store_iterates; // flag indicating whether intermediate iterates should be stored
 
-    bool force_full_step; // if true, globalization and Anderson acceleration are bypassed and the full QP step is always taken
+    bool force_full_step; // if true, globalization and Anderson acceleration are bypassed and the full QP step is always taken; not supported for DDP
 
     bool with_anderson_acceleration;
     double anderson_activation_threshold;

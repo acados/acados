@@ -116,7 +116,7 @@ classdef AcadosOcpOptions < handle
         store_iterates
         eval_residual_at_max_iter
         with_oscillation_detection
-        force_full_step  % if true, globalization and Anderson acceleration are bypassed and the full QP step is always taken
+        force_full_step  % if true, globalization and Anderson acceleration are bypassed and the full QP step is always taken; not supported for DDP
         with_anderson_acceleration
         anderson_activation_threshold
 

@@ -685,6 +685,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         acados_size = 1;
         MEX_DIM_CHECK_VEC(fun_name, field, matlab_size, acados_size);
         bool force_full_step = value[0] != 0;
+        if (force_full_step && plan->nlp_solver == DDP)
+        {
+            MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "ddp")
+        }
         ocp_nlp_solver_opts_set(config, opts, "force_full_step", &force_full_step);
     }
     else if (!strcmp(field, "anderson_activation_threshold"))

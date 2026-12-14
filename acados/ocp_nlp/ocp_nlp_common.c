@@ -3064,9 +3064,8 @@ static void ocp_nlp_take_full_step(ocp_nlp_config *config, ocp_nlp_dims *dims, o
             mem->dual_step_norm[mem->iter] = ocp_qp_out_compute_dual_nrm_inf(mem->anderson_step);
     }
 
-    // NOTE: the DDP forward sweep needs the current iterate, thus the step can not be done in place.
-    config->step_update(config, dims, in, out, mem->qp_out, opts, mem, work, work->tmp_nlp_out, solver_mem, 1.0, true);
-    copy_ocp_nlp_out(dims, work->tmp_nlp_out, out);
+    // NOTE: in-place update is fine, as force_full_step is not supported for DDP.
+    config->step_update(config, dims, in, out, mem->qp_out, opts, mem, work, out, solver_mem, 1.0, true);
 }
 
 

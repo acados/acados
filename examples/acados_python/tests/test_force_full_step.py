@@ -8,6 +8,7 @@
 # Test option force_full_step:
 # - if True, the step size is 1.0 in all iterations, independent of the globalization
 # - if turned off again, the solver behaves exactly like a solver for which the option was never turned on.
+# - not supported for DDP
 
 import numpy as np
 from acados_template import AcadosOcp, AcadosOcpSolver
@@ -86,24 +87,29 @@ def test_sqp_type(nlp_solver_type: str, globalization: str):
     assert_equal_iterates(iterate, iterate_glob, "result differs after turning off force_full_step")
 
 
-def test_ddp():
-    print("\ntesting force_full_step for DDP")
+def test_ddp_not_supported():
+    print("\ntesting that force_full_step is rejected for DDP")
+    # at solver creation
+    try:
+        create_solver('DDP', 'MERIT_BACKTRACKING', 'ffs_ddp', force_full_step=True)
+    except NotImplementedError as e:
+        print(f"got expected error: {e}")
+    else:
+        raise AssertionError("creating a DDP solver with force_full_step=True should fail")
+
+    # at runtime
     solver = create_solver('DDP', 'MERIT_BACKTRACKING', 'ffs_ddp')
-    iterate_glob = solve(solver, X0_NOMINAL)
+    try:
+        solver.options_set('force_full_step', True)
+    except NotImplementedError as e:
+        print(f"got expected error: {e}")
+    else:
+        raise AssertionError("setting force_full_step=True for a DDP solver should fail")
 
-    # full steps converge for mild initial state
-    solver.options_set('force_full_step', True)
-    iterate_full = solve(solver, X0_MILD)
-    assert solver.status == 0, f"got status {solver.status}"
-
-    # full steps diverge for nominal initial state: globalization is really turned off
-    solve(solver, X0_NOMINAL)
-    assert solver.status == 1, f"expected NaN status, got {solver.status}"
-
-    # diverged solve does not affect subsequent ones
-    assert_equal_iterates(solve(solver, X0_MILD), iterate_full, "result differs after diverged solve")
+    # setting the default value is fine
     solver.options_set('force_full_step', False)
-    assert_equal_iterates(solve(solver, X0_NOMINAL), iterate_glob, "result differs after turning off force_full_step")
+    solve(solver, X0_MILD)
+    assert solver.status == 0, f"got status {solver.status}"
 
 
 def test_rti(globalization: str, fixed_step_length: float = 1.0, with_anderson_acceleration: bool = False):
@@ -150,7 +156,7 @@ if __name__ == '__main__':
     test_sqp_type('SQP', 'MERIT_BACKTRACKING')
     test_sqp_type('SQP', 'FUNNEL_L1PEN_LINESEARCH')
     test_sqp_type('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH')
-    test_ddp()
+    test_ddp_not_supported()
     test_rti('MERIT_BACKTRACKING')
     test_rti('FIXED_STEP', fixed_step_length=0.5)
     test_rti('FIXED_STEP', with_anderson_acceleration=True)
