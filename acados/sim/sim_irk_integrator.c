@@ -1738,10 +1738,6 @@ static inline void sim_irk_backsolve_jacG_mat(sim_irk_dims *dims, sim_opts *opts
 
 void sim_irk_solve(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out *out, sim_irk_memory *mem, sim_irk_workspace *ws, irk_model *model, int ss)
 {
-    // with jac_reuse, the Jacobian is reused from the first iteration of the
-    // first step, and evaluated again after a step that contracted by less
-    // than jac_reuse_refresh_ratio, where the simplified iteration stalls or
-    // diverges
     double prev_step_norm = -1.0;
     bool refresh_jac = false;
     for (int iter = 0; iter < opts->newton_iter; iter++)
