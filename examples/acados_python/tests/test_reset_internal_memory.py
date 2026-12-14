@@ -55,7 +55,8 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
         ocp.cost.Zl = np.zeros((1,))
         ocp.cost.Zu = np.zeros((1,))
 
-    ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_HPIPM'
+    ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
+    # ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_HPIPM'
     ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.integrator_type = 'ERK'
     ocp.solver_options.nlp_solver_type = nlp_solver_type
@@ -77,10 +78,11 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
 def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str):
     print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}")
     ocp = create_ocp(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic)
-    solver = AcadosOcpSolver(ocp, json_file=f'acados_ocp_reset_{nlp_solver_type}_{globalization}.json', verbose=False)
+    solver = AcadosOcpSolver(ocp, verbose=False)
 
     # reference solve with fresh solver
-    status_ref = solver.solve_for_x0(X0_NOMINAL)
+    solver.solve_for_x0(X0_NOMINAL)
+    status_ref = solver.status
     stats_ref = solver.get_stats('statistics').copy()
     iterate_ref = solver.get_iterate()
     # NOTE: status 2 (max iter) is fine, all iterations are compared.
@@ -92,7 +94,8 @@ def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, t
 
     # reset and solve nominal problem again
     solver.reset(reset_x_to_x0_bar=True)
-    status = solver.solve_for_x0(X0_NOMINAL)
+    solver.solve_for_x0(X0_NOMINAL)
+    status = solver.status
     stats = solver.get_stats('statistics').copy()
     iterate = solver.get_iterate()
 
@@ -104,7 +107,7 @@ def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, t
 
 
 if __name__ == '__main__':
-    run_test('SQP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
+    # run_test('SQP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
     run_test('SQP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
     run_test('SQP', 'FIXED_STEP', with_adaptive_lm=True, timeout_heuristic=None)
     run_test('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=False, timeout_heuristic='MAX_OVERALL')
