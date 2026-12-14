@@ -59,7 +59,6 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
     ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.integrator_type = 'ERK'
     ocp.solver_options.nlp_solver_type = nlp_solver_type
-    ocp.solver_options.nlp_solver_max_iter = 100
     ocp.solver_options.globalization = globalization
     ocp.solver_options.with_adaptive_levenberg_marquardt = with_adaptive_lm
     if nlp_solver_type == 'SQP_WITH_FEASIBLE_QP':
@@ -75,42 +74,32 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
     return ocp
 
 
-def solve_from_initial_guess(solver: AcadosOcpSolver, x0: np.ndarray):
-    # NOTE: the solver creation initializes x with x0_bar, whereas reset() sets the primal iterates to zero,
-    # set the primal initial guess explicitly to make it identical.
-    for i in range(N+1):
-        solver.set(i, 'x', x0)
-    for i in range(N):
-        solver.set(i, 'u', np.zeros((1,)))
-    solver.set(0, 'lbx', x0)
-    solver.set(0, 'ubx', x0)
-    status = solver.solve()
-    return status, solver.get_stats('statistics').copy(), solver.get_flat('x'), solver.get_flat('u')
-
-
 def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str):
     print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}")
     ocp = create_ocp(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic)
     solver = AcadosOcpSolver(ocp, json_file=f'acados_ocp_reset_{nlp_solver_type}_{globalization}.json', verbose=False)
 
     # reference solve with fresh solver
-    status_ref, stats_ref, x_ref, u_ref = solve_from_initial_guess(solver, X0_NOMINAL)
+    status_ref = solver.solve_for_x0(X0_NOMINAL)
+    stats_ref = solver.get_stats('statistics').copy()
+    iterate_ref = solver.get_iterate()
     # NOTE: status 2 (max iter) is fine, all iterations are compared.
     assert status_ref in [0, 2], f"reference solve failed with status {status_ref}"
 
     # change internal solver state with a different problem
-    solver.reset()
-    solve_from_initial_guess(solver, X0_OTHER)
+    solver.reset(reset_x_to_x0_bar=True)
+    solver.solve_for_x0(X0_OTHER)
 
     # reset and solve nominal problem again
-    solver.reset()
-    status, stats, x, u = solve_from_initial_guess(solver, X0_NOMINAL)
+    solver.reset(reset_x_to_x0_bar=True)
+    status = solver.solve_for_x0(X0_NOMINAL)
+    stats = solver.get_stats('statistics').copy()
+    iterate = solver.get_iterate()
 
     assert status == status_ref, f"status {status} after reset differs from reference status {status_ref}"
     assert stats.shape == stats_ref.shape, f"number of iterations after reset {stats.shape} differs from reference {stats_ref.shape}"
     np.testing.assert_array_equal(stats, stats_ref, err_msg="statistics after reset differ from fresh solver")
-    np.testing.assert_array_equal(x, x_ref, err_msg="x after reset differs from fresh solver")
-    np.testing.assert_array_equal(u, u_ref, err_msg="u after reset differs from fresh solver")
+    assert iterate_ref.allclose(iterate), f"iterates don't match"
     print(f"success: status {status}, {solver.get_stats('nlp_iter')} iterations, identical results after reset.")
 
 
