@@ -33,6 +33,7 @@ classdef AcadosOcpOptions < handle
         sim_method_newton_iter
         sim_method_newton_tol
         sim_method_jac_reuse
+        sim_method_jac_reuse_refresh_ratio
         sim_method_exploit_singly_implicit
         sim_method_detect_gnsf
         time_steps
@@ -171,6 +172,7 @@ classdef AcadosOcpOptions < handle
             obj.sim_method_newton_iter = 3;
             obj.sim_method_newton_tol = 0.0;
             obj.sim_method_jac_reuse = 0;
+            obj.sim_method_jac_reuse_refresh_ratio = 0.0;
             obj.sim_method_exploit_singly_implicit = true;
             obj.time_steps = [];
             obj.Tsim = [];

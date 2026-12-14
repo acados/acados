@@ -60,6 +60,7 @@ class AcadosSimOptions:
         self.__output_z = True
         self.__exact_z_output = False
         self.__sim_method_jac_reuse = 0
+        self.__sim_method_jac_reuse_refresh_ratio = 0.0
         self.__exploit_singly_implicit = True
         self.__with_batch_functionality: bool = False
 
@@ -214,6 +215,27 @@ class AcadosSimOptions:
             self.__sim_method_jac_reuse = sim_method_jac_reuse
         else:
             raise ValueError('Invalid sim_method_jac_reuse value. sim_method_jac_reuse must be 0 or 1.')
+
+    @property
+    def sim_method_jac_reuse_refresh_ratio(self):
+        """
+        Fraction of the previous Newton step above which a reused jacobian
+        is evaluated and factorized again (IRK only, with sim_method_jac_reuse = 1).
+        Where the jacobian at the Newton seed differs strongly from the one at the
+        solution, the simplified iteration stalls or diverges; a refresh after a step
+        that contracted by less than this ratio restores convergence.
+        Type: float >= 0; 0.0: never refresh.
+        Default: 0.0
+        """
+        return self.__sim_method_jac_reuse_refresh_ratio
+
+    @sim_method_jac_reuse_refresh_ratio.setter
+    def sim_method_jac_reuse_refresh_ratio(self, sim_method_jac_reuse_refresh_ratio):
+        if isinstance(sim_method_jac_reuse_refresh_ratio, float) and sim_method_jac_reuse_refresh_ratio >= 0:
+            self.__sim_method_jac_reuse_refresh_ratio = sim_method_jac_reuse_refresh_ratio
+        else:
+            raise ValueError('Invalid sim_method_jac_reuse_refresh_ratio value. '
+                             'sim_method_jac_reuse_refresh_ratio must be a nonnegative float.')
 
     @property
     def exploit_singly_implicit(self):
@@ -637,6 +659,7 @@ class AcadosSim:
         sim.solver_options.newton_tol = ocp.solver_options.sim_method_newton_tol
 
         sim.solver_options.sim_method_jac_reuse = ocp.solver_options.sim_method_jac_reuse[0]
+        sim.solver_options.sim_method_jac_reuse_refresh_ratio = ocp.solver_options.sim_method_jac_reuse_refresh_ratio
         sim.name = ocp.name + '_sim'
 
         sim.code_gen_options = deepcopy(ocp.code_gen_options)
