@@ -30,7 +30,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int acados_size;
     mxArray *mex_field;
     char fun_name[20] = "ocp_set";
-    char buffer [500]; // for error messages
+    char buffer [1000]; // for error messages
 
     char *ptr_field_name = NULL;
     int field_name_length = 0;
@@ -684,7 +684,8 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     {
         acados_size = 1;
         MEX_DIM_CHECK_VEC(fun_name, field, matlab_size, acados_size);
-        bool force_full_step = value[0] != 0;
+        // NOTE: mxGetScalar also handles logical values, for which reading value[0] as double is out of bounds.
+        bool force_full_step = mxGetScalar(prhs[2]) != 0;
         if (force_full_step && plan->nlp_solver == DDP)
         {
             MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "ddp")

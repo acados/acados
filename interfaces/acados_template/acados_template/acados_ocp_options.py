@@ -1312,8 +1312,9 @@ class AcadosOcpOptions:
         Not supported for nlp_solver_type DDP.
 
         Can be changed between solver calls using ``AcadosOcpSolver.options_set('force_full_step', value)``.
-        The internal memory of the globalization is reset whenever a full step is forced,
-        such that no outdated information is used once the option is turned off again.
+        The internal memory of the globalization is not modified by forced full steps.
+        This is only relevant for SQP_RTI, where e.g. merit function weights are carried over between solver calls.
+        Anderson acceleration is restarted from the last forced full step once the option is turned off again.
 
         Type: bool
         Default: False

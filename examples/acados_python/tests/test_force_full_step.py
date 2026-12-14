@@ -124,8 +124,7 @@ def test_rti(globalization: str, fixed_step_length: float = 1.0, with_anderson_a
     fresh_solver = create_solver('SQP_RTI', globalization, key + '_fresh', force_full_step=True, **kwargs)
     ref_solver = create_solver('SQP_RTI', 'FIXED_STEP', key + '_ref')
 
-    # fill globalization memory
-    # NOTE: without reset, the resulting merit function weights change the step size when solving for X0_NOMINAL afterwards.
+    # fill globalization and Anderson acceleration memory
     solve(solver, X0_OTHER)
 
     # forced full step
@@ -135,7 +134,9 @@ def test_rti(globalization: str, fixed_step_length: float = 1.0, with_anderson_a
     assert_equal_iterates(iterate_full, solve(ref_solver, X0_MILD), "force_full_step differs from FIXED_STEP with step length 1.0")
     assert_equal_iterates(iterate_full, solve(fresh_solver, X0_MILD), "force_full_step depends on previous solver calls")
 
-    # turn off: has to be independent of everything before the forced step
+    # turn off: Anderson acceleration has to be independent of everything before the forced step
+    # NOTE: merit function weights are not modified by forced full steps and thus still depend on previous solver calls.
+    compare_with_fresh_solver = globalization == 'FIXED_STEP'
     solver.options_set('force_full_step', False)
     fresh_solver.options_set('force_full_step', False)
     differs_from_full_step = False
@@ -147,7 +148,8 @@ def test_rti(globalization: str, fixed_step_length: float = 1.0, with_anderson_a
             for s in (solver, fresh_solver, ref_solver):
                 s.solve()
             iterate, iterate_fresh, iterate_ref = [s.get_iterate() for s in (solver, fresh_solver, ref_solver)]
-        assert_equal_iterates(iterate, iterate_fresh, f"iterates differ in step {i} after turning off force_full_step")
+        if compare_with_fresh_solver:
+            assert_equal_iterates(iterate, iterate_fresh, f"iterates differ in step {i} after turning off force_full_step")
         differs_from_full_step |= not iterate.allclose(iterate_ref)
     assert differs_from_full_step, "globalization should be active again after turning off force_full_step"
 

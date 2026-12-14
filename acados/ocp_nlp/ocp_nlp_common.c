@@ -3047,11 +3047,6 @@ void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *d
 static void ocp_nlp_take_full_step(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
     ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work, ocp_nlp_opts *opts)
 {
-    // Reset globalization memory in every full step, such that no outdated information
-    // (e.g. merit function weights, funnel width) is used once force_full_step is turned off again.
-    mem->objective_multiplier = 1.0;
-    config->globalization->memory_reset(config, dims, opts, mem, work);
-
     if (opts->with_anderson_acceleration)
     {
         // Restart Anderson acceleration: store the full step as previous step.
