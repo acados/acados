@@ -2622,6 +2622,9 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     double globalization_funnel_kappa = {{ solver_options.globalization_funnel_kappa }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_kappa", &globalization_funnel_kappa);
 
+    double globalization_funnel_fraction_switching_condition = {{ solver_options.globalization_funnel_fraction_switching_condition }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_fraction_switching_condition", &globalization_funnel_fraction_switching_condition);
+
     double globalization_funnel_initial_penalty_parameter = {{ solver_options.globalization_funnel_initial_penalty_parameter }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_initial_penalty_parameter", &globalization_funnel_initial_penalty_parameter);
 
@@ -3008,6 +3011,8 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     int rti_log_only_available_residuals = {{ solver_options.rti_log_only_available_residuals }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_only_available_residuals", &rti_log_only_available_residuals);
 {%- endif %}
+    bool with_oscillation_detection = {{ solver_options.with_oscillation_detection }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_oscillation_detection", &with_oscillation_detection);
 
     bool with_anderson_acceleration = {{ solver_options.with_anderson_acceleration }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_anderson_acceleration", &with_anderson_acceleration);
@@ -3267,7 +3272,7 @@ int {{ name }}_acados_reset({{ name }}_solver_capsule* capsule, int reset_qp_sol
     // reset integrator memory
     ocp_nlp_solver_reset_integrator_memory(nlp_solver, nlp_in, nlp_out);
 
-    // reset internal solver memory: globalization, adaptive Levenberg-Marquardt, timeout heuristic
+    // reset internal solver memory: globalization, adaptive Levenberg-Marquardt, oscillation detection, timeout heuristic
     ocp_nlp_solver_reset_internal_memory(nlp_solver, nlp_in, nlp_out);
 
     {%- if solver_options.qp_solver == 'PARTIAL_CONDENSING_HPIPM' %}

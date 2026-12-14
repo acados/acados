@@ -392,7 +392,7 @@ ACADOS_SYMBOL_EXPORT void ocp_nlp_solver_reset_integrator_memory(ocp_nlp_solver 
 
 
 /// Resets internal solver memory that is carried between solver calls:
-/// globalization memory, adaptive Levenberg-Marquardt parameters, timeout heuristic memory,
+/// globalization memory, adaptive Levenberg-Marquardt parameters, oscillation detection memory, timeout heuristic memory,
 /// and the first-call flag of the RTI solver.
 ///
 /// \param solver The solver struct.

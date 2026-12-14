@@ -6,7 +6,7 @@
 # Licensed under the 2-Clause BSD License.
 
 # Test that solver.reset() resets all internal memory that is carried between solver calls,
-# i.e. globalization memory, adaptive Levenberg-Marquardt parameters and timeout heuristic memory.
+# i.e. globalization memory, adaptive Levenberg-Marquardt parameters, oscillation detection memory and timeout heuristic memory.
 # After a reset, solving a problem has to give exactly the same result as with a freshly created solver.
 
 import sys
@@ -22,7 +22,7 @@ X0_NOMINAL = np.array([0.0, np.pi, 0.0, 0.0])
 X0_OTHER = np.array([0.5, 0.5*np.pi, -1.0, 2.0])
 
 
-def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str) -> AcadosOcp:
+def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str, with_oscillation_detection: bool = False) -> AcadosOcp:
     ocp = AcadosOcp()
     ocp.model = export_pendulum_ode_model()
     nx = ocp.model.x.rows()
@@ -61,6 +61,7 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
     ocp.solver_options.nlp_solver_type = nlp_solver_type
     ocp.solver_options.globalization = globalization
     ocp.solver_options.with_adaptive_levenberg_marquardt = with_adaptive_lm
+    ocp.solver_options.with_oscillation_detection = with_oscillation_detection
     if nlp_solver_type == 'SQP_WITH_FEASIBLE_QP':
         ocp.solver_options.globalization_full_step_dual = True
         ocp.solver_options.use_constraint_hessian_in_feas_qp = False
@@ -74,9 +75,9 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
     return ocp
 
 
-def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str):
-    print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}")
-    ocp = create_ocp(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic)
+def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str, with_oscillation_detection: bool = False):
+    print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}, oscillation detection {with_oscillation_detection}")
+    ocp = create_ocp(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic, with_oscillation_detection)
     solver = AcadosOcpSolver(ocp, verbose=False)
 
     # reference solve with fresh solver
@@ -110,5 +111,6 @@ if __name__ == '__main__':
     run_test('SQP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
     run_test('SQP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
     run_test('SQP', 'FIXED_STEP', with_adaptive_lm=True, timeout_heuristic=None)
+    run_test('SQP', 'FIXED_STEP', with_adaptive_lm=False, timeout_heuristic=None, with_oscillation_detection=True)
     run_test('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=False, timeout_heuristic='MAX_OVERALL')
     run_test('DDP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic=None)

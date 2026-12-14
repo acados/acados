@@ -44,6 +44,7 @@ extern "C" {
 #include "acados/utils/external_function_generic.h"
 #include "acados/utils/types.h"
 
+#define OCP_NLP_OSCILLATION_WINDOW 4
 
 /************************************************
  * config
@@ -82,7 +83,7 @@ typedef struct ocp_nlp_config
     // prepare memory
     int (*precompute)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
     void (*memory_reset_qp_solver)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
-    // reset internal solver memory carried between solver calls, e.g. globalization, adaptive Levenberg-Marquardt, timeout heuristic
+    // reset internal solver memory carried between solver calls, e.g. globalization, adaptive Levenberg-Marquardt, oscillation detection, timeout heuristic
     void (*memory_reset_internal_state)(void *config, void *dims, void *nlp_in, void *nlp_out, void *opts_, void *mem, void *work);
     // initialize this struct with default values
     void (*config_initialize_default)(void *config);
@@ -316,6 +317,9 @@ typedef struct ocp_nlp_opts
     int with_value_sens_wrt_params;
     double solution_sens_qp_t_lam_min;
 
+    // oscillation detection
+    bool with_oscillation_detection;
+
     int ext_qp_res;
     int qp_warm_start;
     ocp_nlp_qp_tol_strategy_t nlp_qp_tol_strategy; // strategy for setting the QP tolerances
@@ -415,6 +419,7 @@ void ocp_nlp_timings_get(ocp_nlp_config *config, ocp_nlp_timings *timings, const
 void ocp_nlp_timings_reset(ocp_nlp_timings *timings);
 
 
+
 /************************************************
  * memory
  ************************************************/
@@ -484,6 +489,10 @@ typedef struct ocp_nlp_memory
     double adaptive_levenberg_marquardt_mu;
     double adaptive_levenberg_marquardt_mu_bar;
 
+    double oscillation_residuals[OCP_NLP_OSCILLATION_WINDOW];
+    int oscillation_residual_count;
+    double oscillation_lm_damping;  // 0.0: inactive, otherwise lower bound on the LM value; see ocp_nlp_update_oscillation_damping
+
     bool *set_sim_guess; // indicate if there is new explicitly provided guess for integration variables
     double *primal_step_norm;
     double *dual_step_norm;
@@ -502,6 +511,9 @@ ocp_nlp_memory *ocp_nlp_memory_assign(ocp_nlp_config *config, ocp_nlp_dims *dims
 void ocp_nlp_memory_get(ocp_nlp_config *config, ocp_nlp_memory *nlp_mem, const char *field, void *return_value_);
 //
 void ocp_nlp_memory_get_at_stage(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_memory *nlp_mem, int stage, const char *field, void *return_value_);
+
+
+void ocp_nlp_memory_reset(ocp_nlp_memory *memory, ocp_nlp_opts *opts);
 
 /************************************************
  * workspace
@@ -626,13 +638,15 @@ void ocp_nlp_common_eval_lagr_grad_p(ocp_nlp_config *config, ocp_nlp_dims *dims,
 void ocp_nlp_common_eval_solution_sens_adj_p(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
                         ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work,
                         ocp_nlp_out *sens_nlp_out, const char *field, int stage, void *grad_p);
-// resets internal memory that is carried between solver calls (adaptive Levenberg-Marquardt, globalization)
+// resets internal memory that is carried between solver calls (adaptive Levenberg-Marquardt, oscillation detection, globalization)
 void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work);
 //
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,
     ocp_nlp_workspace *work, double alpha, int iter, ocp_qp_in *qp_in);
+//
+void ocp_nlp_update_oscillation_damping(ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem, int iter);
 //
 double ocp_nlp_compute_dual_pi_norm_inf(ocp_nlp_dims *dims, ocp_nlp_out *nlp_out);
 //
