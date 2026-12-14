@@ -112,6 +112,9 @@ int ocp_nlp_ddp(void *config, void *dims, void *nlp_in, void *nlp_out,
 //
 void ocp_nlp_ddp_config_initialize_default(void *config_);
 //
+void ocp_nlp_ddp_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_);
+//
 int ocp_nlp_ddp_precompute(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
                 void *opts_, void *mem_, void *work_);
 //

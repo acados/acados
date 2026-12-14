@@ -46,6 +46,8 @@ typedef struct
     int (*needs_objective_value)();
     int (*needs_qp_objective_value)();
     void (*initialize_memory)(void *config_, void *dims_, void *nlp_mem_, void *nlp_opts_);
+    // reset all internal memory of the globalization module, such that the next solver call does not depend on previous calls
+    void (*memory_reset)(void *config_, void *dims_, void *nlp_opts_, void *nlp_mem_, void *nlp_work_);
 } ocp_nlp_globalization_config;
 
 //

@@ -3020,6 +3020,23 @@ static void adaptive_levenberg_marquardt_update_mu(double iter, double step_size
     }
 }
 
+void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *dims,
+    ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work)
+{
+    // adaptive Levenberg-Marquardt
+    mem->adaptive_levenberg_marquardt_mu = opts->adaptive_levenberg_marquardt_mu0;
+    mem->adaptive_levenberg_marquardt_mu_bar = opts->adaptive_levenberg_marquardt_mu0;
+
+    // oscillation detection
+    mem->oscillation_residual_count = 0;
+    mem->oscillation_lm_damping = 0.0;
+
+    // globalization
+    mem->objective_multiplier = 1.0;
+    config->globalization->memory_reset(config, dims, opts, mem, work);
+}
+
+
 
 // oscillation detection tuning
 // Require the residual to drop to below 90% over the window
