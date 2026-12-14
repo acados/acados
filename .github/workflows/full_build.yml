@@ -72,6 +72,7 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         python reset_test.py
         python test_reset_internal_memory.py
+        python test_force_full_step.py
         python static_lib_test.py
         python test_cython_ctypes.py
         python main_test.py

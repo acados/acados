@@ -1256,6 +1256,8 @@ void ocp_nlp_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->warm_start_first_qp_from_nlp = false;
     opts->eval_residual_at_max_iter = false;
 
+    opts->force_full_step = false;
+
     opts->with_anderson_acceleration = false;
     opts->anderson_activation_threshold = 1e1;
 
@@ -1602,6 +1604,11 @@ void ocp_nlp_opts_set(void *config_, void *opts_, const char *field, void* value
         {
             bool* with_oscillation_detection = (bool *) value;
             opts->with_oscillation_detection = *with_oscillation_detection;
+        }
+        else if (!strcmp(field, "force_full_step"))
+        {
+            bool* force_full_step = (bool *) value;
+            opts->force_full_step = *force_full_step;
         }
         else if (!strcmp(field, "with_anderson_acceleration"))
         {
@@ -3036,6 +3043,69 @@ void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *d
     config->globalization->memory_reset(config, dims, opts, mem, work);
 }
 
+
+static void ocp_nlp_take_full_step(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
+    ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work, ocp_nlp_opts *opts)
+{
+    // Reset globalization memory in every full step, such that no outdated information
+    // (e.g. merit function weights, funnel width) is used once force_full_step is turned off again.
+    mem->objective_multiplier = 1.0;
+    config->globalization->memory_reset(config, dims, opts, mem, work);
+
+    if (opts->with_anderson_acceleration)
+    {
+        // Restart Anderson acceleration: store the full step as previous step.
+        // NOTE: has to be done before the update, as the dual step is computed with respect to the current iterate.
+        ocp_qp_out_copy(mem->qp_out, mem->prev_qp_out);
+        ocp_nlp_convert_primaldelta_absdual_step_to_delta_step(config, dims, out, mem->prev_qp_out);
+        ocp_qp_out_copy(mem->prev_qp_out, mem->anderson_step);
+        // NOTE: with Anderson acceleration, the dual step norm is not logged in the solver.
+        if (opts->log_dual_step_norm)
+            mem->dual_step_norm[mem->iter] = ocp_qp_out_compute_dual_nrm_inf(mem->anderson_step);
+    }
+
+    // NOTE: the DDP forward sweep needs the current iterate, thus the step can not be done in place.
+    config->step_update(config, dims, in, out, mem->qp_out, opts, mem, work, work->tmp_nlp_out, solver_mem, 1.0, true);
+    copy_ocp_nlp_out(dims, work->tmp_nlp_out, out);
+}
+
+
+int ocp_nlp_find_acceptable_iterate(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
+    ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work,
+    ocp_nlp_opts *opts, double *step_size)
+{
+    if (opts->force_full_step)
+    {
+        ocp_nlp_take_full_step(config, dims, in, out, mem, solver_mem, work, opts);
+        *step_size = 1.0;
+        return ACADOS_SUCCESS;
+    }
+    return config->globalization->find_acceptable_iterate(config, dims, in, out, mem, solver_mem, work, opts, step_size);
+}
+
+
+bool ocp_nlp_globalization_needs_qp_objective_value(ocp_nlp_config *config, ocp_nlp_opts *opts)
+{
+    return !opts->force_full_step && config->globalization->needs_qp_objective_value() == 1;
+}
+
+
+void ocp_nlp_globalization_print_iteration_header(ocp_nlp_config *config, ocp_nlp_opts *opts)
+{
+    if (opts->force_full_step)
+        printf("%8s   ", "alpha");
+    else
+        config->globalization->print_iteration_header();
+}
+
+
+void ocp_nlp_globalization_print_iteration(ocp_nlp_config *config, ocp_nlp_opts *opts, ocp_nlp_memory *mem, double step_size)
+{
+    if (opts->force_full_step)
+        printf("%8.2e   ", step_size);
+    else
+        config->globalization->print_iteration(mem->cost_value, opts->globalization, mem->globalization);
+}
 
 
 // oscillation detection tuning

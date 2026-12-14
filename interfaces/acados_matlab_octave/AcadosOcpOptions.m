@@ -116,6 +116,7 @@ classdef AcadosOcpOptions < handle
         store_iterates
         eval_residual_at_max_iter
         with_oscillation_detection
+        force_full_step  % if true, globalization and Anderson acceleration are bypassed and the full QP step is always taken
         with_anderson_acceleration
         anderson_activation_threshold
 
@@ -256,6 +257,7 @@ classdef AcadosOcpOptions < handle
             obj.store_iterates = false;
             obj.eval_residual_at_max_iter = [];
             obj.with_oscillation_detection = false;
+            obj.force_full_step = false;
             obj.with_anderson_acceleration = 0;
             obj.anderson_activation_threshold = 1e1;
             obj.timeout_max_time = 0.;

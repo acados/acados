@@ -2493,7 +2493,7 @@ class AcadosOcpSolver:
                 'globalization_funnel_init_upper_bound', 'globalization_funnel_sufficient_decrease_factor',
                 'globalization_funnel_kappa', 'globalization_funnel_fraction_switching_condition',
                 'globalization_funnel_initial_penalty_parameter', 'globalization_funnel_init_increase_factor',
-                'anderson_activation_threshold',
+                'force_full_step', 'anderson_activation_threshold',
                 'levenberg_marquardt', 'with_adaptive_levenberg_marquardt',
                 'adaptive_levenberg_marquardt_lam', 'adaptive_levenberg_marquardt_mu_min', 'adaptive_levenberg_marquardt_mu0',
                 'tau_min',
@@ -2515,6 +2515,7 @@ class AcadosOcpSolver:
             - qp_t0_init: for HPIPM QP solvers: initialization scheme, see `AcadosOcpOptions.qp_solver_t0_init`
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
             - warm_start_first_qp_from_nlp: indicates if first QP in SQP is initialized from the NLP iterate, see `AcadosOcpOptions.nlp_solver_warm_start_first_qp_from_nlp`
+            - force_full_step: bool, if True globalization is bypassed and the full step is always taken, see :py:attr:`~acados_template.acados_ocp_options.AcadosOcpOptions.force_full_step`
             - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'
         """
         int_fields = ['print_level',
@@ -2559,7 +2560,7 @@ class AcadosOcpSolver:
                          'qp_abs_subopt',
                          'anderson_activation_threshold']
         string_fields = []
-        bool_fields = ['with_adaptive_levenberg_marquardt', 'warm_start_first_qp_from_nlp', 'warm_start_first_qp']
+        bool_fields = ['with_adaptive_levenberg_marquardt', 'warm_start_first_qp_from_nlp', 'warm_start_first_qp', 'force_full_step']
 
         # binary constraints: only PARTIAL_CONDENSING_DAQP (other QP solvers exit on these fields)
         if field_ in ['qp_binary_horizon', 'qp_rel_subopt', 'qp_abs_subopt'] and self.ocp.solver_options.qp_solver != 'PARTIAL_CONDENSING_DAQP':

@@ -661,13 +661,13 @@ static void print_iteration(int iter, ocp_nlp_config *config, ocp_nlp_res *nlp_r
     {
     ocp_nlp_common_print_iteration_header();
     printf("%9s   %9s   %8s   %9s   %9s   ", "step_norm", "step_type", "lm_reg.", "||pi||", "||lam||");
-    config->globalization->print_iteration_header();
+    ocp_nlp_globalization_print_iteration_header(config, nlp_opts);
     printf("\n");
     }
     // print iteration
     ocp_nlp_common_print_iteration(iter, nlp_res);
     printf("%9.2e   %9s   %8.2e   %9.2e   %9.2e   ", mem->step_norm, mem->search_direction_type, prev_levenberg_marquardt, mem->norm_inf_pi, mem->norm_inf_lam);
-    config->globalization->print_iteration(nlp_mem->cost_value, nlp_opts->globalization, nlp_mem->globalization);
+    ocp_nlp_globalization_print_iteration(config, nlp_opts, nlp_mem, mem->alpha);
     printf("\n");
 }
 
@@ -1817,7 +1817,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 
         /* globalization */
         // Calculate optimal QP objective (needed for globalization)
-        if (config->globalization->needs_qp_objective_value() == 1)
+        if (ocp_nlp_globalization_needs_qp_objective_value(config, nlp_opts))
         {
             nlp_mem->qp_cost_value = ocp_nlp_compute_qp_objective_value(dims, nominal_qp_in, nominal_qp_out, nlp_work);
             nlp_mem->predicted_infeasibility_reduction = mem->pred_l1_inf_QP;
@@ -1828,7 +1828,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         acados_tic(&timer1);
 
         int globalization_status;
-        globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in,
+        globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in,
                                                                               nlp_out, nlp_mem, mem,
                                                                               nlp_work, nlp_opts, &mem->alpha);
         if (globalization_status != ACADOS_SUCCESS)
