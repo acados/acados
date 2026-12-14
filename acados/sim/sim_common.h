@@ -133,7 +133,7 @@ typedef struct
     int newton_iter;
     bool jac_reuse;
     // with jac_reuse: evaluate and factorize the Jacobian again when a Newton
-    // step is larger than this fraction of the previous one (IRK only);
+    // step is larger than this fraction of the previous one (IRK and GNSF);
     // 0: never (default)
     double jac_reuse_refresh_ratio;
     // Newton_scheme *scheme;
