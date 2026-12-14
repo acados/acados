@@ -72,6 +72,20 @@ class RemovedAttribute:
         self._raise()
 
 
+def check_ext_cost_custom_hess_shape(custom_hess, name: str, dims) -> None:
+    """
+    The custom Hessian of an external cost is either wrt (u, x) or, with algebraic variables, wrt (u, x, z).
+    """
+    nunx = dims.nu + dims.nx
+    allowed_shapes = [(nunx, nunx)]
+    if dims.nz > 0:
+        allowed_shapes.append((nunx + dims.nz, nunx + dims.nz))
+    if custom_hess.shape not in allowed_shapes:
+        if dims.nz > 0:
+            raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]} or (nu+nx+nz, nu+nx+nz) = {allowed_shapes[1]}, got {custom_hess.shape}.')
+        raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]}, got {custom_hess.shape}.')
+
+
 def check_if_square(mat: np.ndarray, name: str):
     if mat.shape[0] != mat.shape[1]:
         raise ValueError(f"Matrix {name} must be square, got shape {mat.shape}.")

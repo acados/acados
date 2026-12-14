@@ -775,7 +775,10 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess(self):
-        """CasADi expression for custom hessian (only for external cost);
+        """CasADi expression for custom hessian (only for external cost).
+        Either the Hessian wrt (u, x), of shape (nu+nx, nu+nx), in which case the terms involving
+        algebraic variables z are computed exactly, or, with algebraic variables, the Hessian wrt (u, x, z),
+        of shape (nu+nx+nz, nu+nx+nz).
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess
@@ -786,7 +789,7 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess_e(self):
-        """CasADi expression for custom hessian (only for external cost), terminal;
+        """CasADi expression for custom hessian (only for external cost), terminal, of shape (nx, nx);
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess_e
@@ -797,7 +800,10 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess_0(self):
-        """CasADi expression for custom hessian (only for external cost), initial;
+        """CasADi expression for custom hessian (only for external cost), initial.
+        Either the Hessian wrt (u, x), of shape (nu+nx, nu+nx), in which case the terms involving
+        algebraic variables z are computed exactly, or, with algebraic variables, the Hessian wrt (u, x, z),
+        of shape (nu+nx+nz, nu+nx+nz).
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess_0
