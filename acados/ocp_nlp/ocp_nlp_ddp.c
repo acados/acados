@@ -606,9 +606,6 @@ int ocp_nlp_ddp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             {
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
-            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, ddp_iter, nlp_mem->qp_in);
-
-            nlp_timings->time_lin += acados_toc(&timer1);
 
             // update QP rhs for DDP (step prim var, abs dual var)
             // NOTE: The ddp version of approximate does not exist!
@@ -617,6 +614,10 @@ int ocp_nlp_ddp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             // compute nlp residuals
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
+
+            ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, ddp_iter);
+            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, ddp_iter, nlp_mem->qp_in);
+            nlp_timings->time_lin += acados_toc(&timer1);
         }
 
         // save statistics
@@ -837,6 +838,22 @@ void ocp_nlp_ddp_memory_reset_qp_solver(void *config_, void *dims_, void *nlp_in
     config->qp_solver->memory_reset(qp_solver, dims->qp_solver,
         nlp_mem->qp_in, nlp_mem->qp_out, opts->nlp_opts->qp_solver_opts,
         nlp_mem->qp_solver_mem, nlp_work->qp_work);
+}
+
+
+void ocp_nlp_ddp_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_)
+{
+    ocp_nlp_config *config = config_;
+    ocp_nlp_dims *dims = dims_;
+    ocp_nlp_ddp_opts *opts = opts_;
+    ocp_nlp_ddp_memory *mem = mem_;
+    ocp_nlp_ddp_workspace *work = work_;
+
+    mem->alpha = 0.0;
+    mem->step_norm = 0.0;
+
+    ocp_nlp_memory_reset_internal_state(config, dims, opts->nlp_opts, mem->nlp_mem, work->nlp_work);
 }
 
 
@@ -1067,6 +1084,7 @@ void ocp_nlp_ddp_config_initialize_default(void *config_)
     config->evaluate = &ocp_nlp_ddp;
     config->setup_qp_matrices_and_factorize = &ocp_nlp_ddp_setup_qp_matrices_and_factorize;
     config->memory_reset_qp_solver = &ocp_nlp_ddp_memory_reset_qp_solver;
+    config->memory_reset_internal_state = &ocp_nlp_ddp_memory_reset_internal_state;
     config->eval_param_sens = &ocp_nlp_ddp_eval_param_sens;
     config->eval_lagr_grad_p = &ocp_nlp_ddp_eval_lagr_grad_p;
     config->eval_solution_sens_adj_p = &ocp_nlp_ddp_eval_solution_sens_adj_p;

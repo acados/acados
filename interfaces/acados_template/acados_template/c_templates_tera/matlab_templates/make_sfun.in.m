@@ -11,6 +11,39 @@
 {% else %}
     {%- set custom_update_filename = solver_options.custom_update_filename %}
 {%- endif %}
+{#- Solver options exposed as S-function dialog parameters.
+    Mirrors AcadosOcpSolver.options_set(), restricted to the options that the
+    generated solver accepts at runtime. Entries are "type:name" with type in int, double, bool.
+    NOTE: this block is duplicated in acados_solver_sfun.in.c and make_sfun.in.m, keep them in sync! #}
+{%- set sfun_opts = ["int:print_level"] %}
+{%- if solver_options.nlp_solver_type == "SQP_RTI" %}
+  {%- if not simulink_opts.inputs.rti_phase and custom_update_filename == "" %}
+    {%- set sfun_opts = sfun_opts | concat(with="int:rti_phase") %}
+  {%- endif %}
+  {%- set sfun_opts = sfun_opts | concat(with="int:as_rti_level") %}
+{%- else %}
+  {%- set sfun_opts = sfun_opts | concat(with="int:nlp_solver_max_iter") %}
+{%- endif %}
+{%- set sfun_opts = sfun_opts | concat(with=["int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"]) %}
+{%- if solver_options.globalization == "FIXED_STEP" %}
+  {%- set sfun_opts = sfun_opts | concat(with="double:globalization_fixed_step_length") %}
+{%- elif solver_options.globalization == "FUNNEL_L1PEN_LINESEARCH" %}
+  {%- set sfun_opts = sfun_opts | concat(with=["double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"]) %}
+{%- endif %}
+{%- if not simulink_opts.inputs.levenberg_marquardt %}
+  {%- set sfun_opts = sfun_opts | concat(with="double:levenberg_marquardt") %}
+{%- endif %}
+{%- set sfun_opts = sfun_opts | concat(with=["bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"]) %}
+{#- NLP tolerances are forwarded to the QP solver, so they have to come before the QP tolerances #}
+{%- set sfun_opts = sfun_opts | concat(with=["double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"]) %}
+{%- if solver_options.qp_solver is containing("HPIPM") %}
+  {%- set sfun_opts = sfun_opts | concat(with=["double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"]) %}
+{%- endif %}
+{%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
+  {%- set sfun_opts = sfun_opts | concat(with=["int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"]) %}
+{%- endif %}
+{%- set n_sfun_opts = sfun_opts | length %}
+
 
 
 {% if problem_class == "OCP" %}
@@ -607,6 +640,21 @@ sfun_output_names = [sfun_output_names; 'parameter_traj [{{ np_total }}]'];
 
 fprintf(output_note)
 
+% solver options that can be changed without recompiling, as tunable S-function parameters
+sfun_solver_opts_names = { ...
+{%- for entry in sfun_opts %}
+    '{{ entry | split(pat=":") | last }}', ...
+{%- endfor %}
+};
+sfun_solver_opts_types = { ...
+{%- for entry in sfun_opts %}
+    '{{ entry | split(pat=":") | first }}', ...
+{%- endfor %}
+};
+fprintf(['\nThe S-function takes either no parameters or the following %d solver options as tunable ', ...
+    'S-function parameters (scalar, NaN: keep value from code generation):\n'], length(sfun_solver_opts_names));
+fprintf('  %s\n', strjoin(sfun_solver_opts_names, ', '));
+
 {%- if simulink_opts.generate_simulink_block == 1 %}
 modelName = '{{ name }}_ocp_solver_simulink_block';
 new_system(modelName);
@@ -635,6 +683,16 @@ mask_str = sprintf('disp(''%s'')', display_name);
 
 mask = Simulink.Mask.get(blockPath);
 mask.Display = mask_str;
+
+% solver options as tunable mask parameters, forwarded as S-function parameters
+mask.addDialogControl('Type', 'group', 'Name', 'solver_options_group', ...
+    'Prompt', 'Solver options (NaN: keep value from code generation)');
+for i = 1:length(sfun_solver_opts_names)
+    mask.addParameter('Type', 'edit', 'Name', sfun_solver_opts_names{i}, ...
+        'Prompt', sprintf('%s (%s)', sfun_solver_opts_names{i}, sfun_solver_opts_types{i}), ...
+        'Value', 'NaN', 'Evaluate', 'on', 'Tunable', 'on', 'Container', 'solver_options_group');
+end
+set_param(blockPath, 'Parameters', strjoin(sfun_solver_opts_names, ', '));
 
 save_system(modelName);
 close_system(modelName);

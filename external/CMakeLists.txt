@@ -108,6 +108,42 @@ if(ACADOS_WITH_CLARABEL)
         INTERFACE_LINK_LIBRARIES "${CLARABEL_LINK_LIBS_EXPORT}")
 endif()
 
+if(ACADOS_WITH_FATROP)
+    # fatrop is built as a separate project: a static library against the BLASFEO of acados,
+    # installed with acados.
+    include(ExternalProject)
+    if(ACADOS_WITH_SYSTEM_BLASFEO)
+        set(FATROP_BLASFEO_DIR ${blasfeo_DIR})
+    else()
+        # package config for the in-tree BLASFEO; a static fatrop only needs its headers
+        set(FATROP_BLASFEO_DIR ${CMAKE_CURRENT_BINARY_DIR}/fatrop-blasfeo)
+        file(GENERATE OUTPUT ${FATROP_BLASFEO_DIR}/blasfeoConfig.cmake CONTENT
+"if(NOT TARGET blasfeo)
+    add_library(blasfeo INTERFACE IMPORTED)
+    set_target_properties(blasfeo PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES \"$<TARGET_PROPERTY:blasfeo,INTERFACE_INCLUDE_DIRECTORIES>\")
+endif()
+")
+    endif()
+    set(FATROP_INSTALL_DIR ${CMAKE_CURRENT_BINARY_DIR}/fatrop-install)
+    ExternalProject_Add(fatrop
+        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/fatrop
+        BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/fatrop
+        CMAKE_ARGS
+            -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+            -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+            -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+            -DCMAKE_INSTALL_PREFIX=${FATROP_INSTALL_DIR}
+            -DCMAKE_INSTALL_LIBDIR=lib
+            -DBUILD_SHARED_LIBS=OFF
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+            -DBUILD_TESTS=OFF
+            -DBUILD_EXAMPLES=OFF
+            -DBUILD_WITH_C_INTERFACE=OFF
+            -Dblasfeo_DIR=${FATROP_BLASFEO_DIR})
+    install(DIRECTORY ${FATROP_INSTALL_DIR}/ DESTINATION .)
+endif()
+
 if (ACADOS_WITH_OOQP)
     include(external/ooqp)
 endif()

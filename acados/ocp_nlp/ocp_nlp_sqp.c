@@ -37,7 +37,6 @@
 #include "acados_c/ocp_qp_interface.h"
 
 
-
 /************************************************
  * options
  ************************************************/
@@ -514,7 +513,6 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     nlp_mem->iter = 0;
     double prev_levenberg_marquardt = 0.0;
     int globalization_status;
-
     double timeout_previous_time_tot = 0.;
     double timeout_time_prev_iter = 0.;
 
@@ -541,12 +539,15 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             {
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
-            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
-            nlp_timings->time_lin += acados_toc(&timer1);
-
             // compute nlp residuals
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
+
+            ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, nlp_mem->iter);
+            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out,
+                nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
+
+            nlp_timings->time_lin += acados_toc(&timer1);
         }
 
         // Initialize globalization strategies (do not move outside the SQP loop)
@@ -569,7 +570,9 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         {
             print_iteration(nlp_mem->iter, config, nlp_res, mem, nlp_opts, prev_levenberg_marquardt, qp_status, qp_iter);
         }
-        prev_levenberg_marquardt = nlp_opts->levenberg_marquardt;
+
+        prev_levenberg_marquardt = nlp_mem->oscillation_lm_damping > nlp_opts->levenberg_marquardt ?
+                                   nlp_mem->oscillation_lm_damping : nlp_opts->levenberg_marquardt;
 
         // QP scaling
         acados_tic(&timer1);
@@ -848,6 +851,24 @@ void ocp_nlp_sqp_memory_reset_qp_solver(void *config_, void *dims_, void *nlp_in
 }
 
 
+void ocp_nlp_sqp_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_)
+{
+    ocp_nlp_config *config = config_;
+    ocp_nlp_dims *dims = dims_;
+    ocp_nlp_sqp_opts *opts = opts_;
+    ocp_nlp_sqp_memory *mem = mem_;
+    ocp_nlp_sqp_workspace *work = work_;
+
+    mem->alpha = 0.0;
+    mem->step_norm = 0.0;
+    // timeout heuristic, relevant for MAX_OVERALL, which keeps memory between solver calls
+    mem->timeout_estimated_per_iteration_time = 0.0;
+
+    ocp_nlp_memory_reset_internal_state(config, dims, opts->nlp_opts, mem->nlp_mem, work->nlp_work);
+}
+
+
 int ocp_nlp_sqp_precompute(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
                 void *opts_, void *mem_, void *work_)
 {
@@ -1052,6 +1073,7 @@ void ocp_nlp_sqp_config_initialize_default(void *config_)
     config->evaluate = &ocp_nlp_sqp;
     config->setup_qp_matrices_and_factorize = &ocp_nlp_sqp_setup_qp_matrices_and_factorize;
     config->memory_reset_qp_solver = &ocp_nlp_sqp_memory_reset_qp_solver;
+    config->memory_reset_internal_state = &ocp_nlp_sqp_memory_reset_internal_state;
     config->eval_param_sens = &ocp_nlp_sqp_eval_param_sens;
     config->eval_lagr_grad_p = &ocp_nlp_sqp_eval_lagr_grad_p;
     config->eval_solution_sens_adj_p = &ocp_nlp_sqp_eval_solution_sens_adj_p;

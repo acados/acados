@@ -369,6 +369,38 @@ class AcadosOcpSimulinkOptions:
     Class containing the options that configure the acados Simulink block,
     i.e. which inputs/outputs are exposed as ports, as well as block-level
     settings such as the sampling time.
+
+    **Solver options as tunable block parameters**
+
+    In addition to the input ports, the generated OCP solver S-function accepts a set of solver options
+    as tunable S-function parameters.
+    These can be changed without recompiling the S-function, also while a simulation is running.
+    The option names are the ones used in :py:meth:`acados_template.acados_ocp_solver.AcadosOcpSolver.options_set`.
+    A value of ``NaN`` keeps the value used for code generation.
+
+    If ``generate_simulink_block`` is ``1``, the generated block ``<name>_ocp_solver_simulink_block.slx``
+    has one mask parameter per option in the dialog group "Solver options", all initialized to ``NaN``.
+    The options can then be set in the block dialog or via ``set_param``, e.g.
+
+    .. code-block:: matlab
+
+        make_sfun;  % also prints the list of solver options supported by the block
+        model = '<name>_ocp_solver_simulink_block';
+        load_system(model);
+        block = [model '/<name>_ocp_solver'];
+        set_param(block, 'nlp_solver_max_iter', '10');
+        set_param(block, 'tol_stat', '1e-4');
+        sim(model);
+        set_param(block, 'tol_stat', 'NaN');  % back to the value from code generation
+
+    When the S-function is used in a custom block, the "S-function parameters" field must either be empty
+    (all options keep their values from code generation),
+    or contain exactly one real scalar per supported option, in the order printed by ``make_sfun``.
+
+    The supported options are a subset of the ones in :py:meth:`acados_template.acados_ocp_solver.AcadosOcpSolver.options_set`.
+    Which ones are available depends on the solver options used for code generation, e.g. the NLP and QP solver type.
+    Options that are set via an input port, e.g. ``rti_phase`` or ``levenberg_marquardt``, are not available as block parameters.
+    ``make_sfun`` prints the supported options in the order expected by the S-function.
     """
     problem_class: InitVar[str] = 'OCP'
     outputs: AcadosOcpSimulinkOutputs = field(default_factory=AcadosOcpSimulinkOutputs)

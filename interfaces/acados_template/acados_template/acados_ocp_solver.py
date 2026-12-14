@@ -483,12 +483,13 @@ class AcadosOcpSolver:
         getattr(self.shared_lib, f"{self.ocp.name}_acados_set_p_global_and_precompute_dependencies").argtypes = [c_void_p, POINTER(c_double), c_int]
         getattr(self.shared_lib, f"{self.ocp.name}_acados_set_p_global_and_precompute_dependencies").restype = c_int
 
+        getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").argtypes = [c_void_p, c_int, c_void_p]
+        getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").restype = c_int
+
         # these do not work for multi phase OCPs
         if self.__problem_class == "OCP":
             getattr(self.shared_lib, f'{self.ocp.name}_acados_update_qp_solver_cond_N').argtypes = [c_void_p, c_int]
             getattr(self.shared_lib, f'{self.ocp.name}_acados_update_qp_solver_cond_N').restype = c_int
-            getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").argtypes = [c_void_p, c_int, c_void_p]
-            getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps").restype = c_int
 
         return
 
@@ -664,6 +665,8 @@ class AcadosOcpSolver:
         """
         Reset the solver.
         A reset sets all primal-dual iterates as well as the internal memory of the integrators to zero.
+        It also resets the internal solver memory that is carried between solver calls, i.e. the memory of the globalization strategy,
+        the adaptive Levenberg-Marquardt parameters, the memory of the oscillation detection and the memory of the timeout heuristic.
         Additional behavior can be specified with the reset flags:
 
         reset_qp_solver_mem: reset the memory of the QP solver, only implemented for HPIPM. Default: True.
@@ -690,8 +693,6 @@ class AcadosOcpSolver:
                   the shooting nodes without changing the number, e.g., to reach a different final time. Both cases
                   do not require a new code export and compilation.
         """
-        if self.__problem_class == "MOCP":
-            raise ValueError('This function can only be used for single phase OCPs!')
 
         # unlikely but still possible
         if not self.solver_created:
@@ -708,6 +709,8 @@ class AcadosOcpSolver:
         if len(self.ocp.solver_options.time_steps) == N:
             assert getattr(self.shared_lib, f"{self.ocp.name}_acados_update_time_steps")(self.capsule, N, new_time_steps_data) == 0
         else:  # recreate the solver with the new time steps
+            if self.__problem_class == "MOCP":
+                raise ValueError('This function can only be used for single phase OCPs if changing the number of steps!')
             self.solver_created = False
 
             # delete old memory (analog to __del__)
@@ -2480,17 +2483,18 @@ class AcadosOcpSolver:
         Set options of the solver.
 
         :param field: string, possible values are:
-                'print_level', 'rti_phase', 'nlp_solver_max_iter, 'as_rti_level',
+                'print_level', 'rti_phase', 'nlp_solver_max_iter', 'max_iter', 'as_rti_level',
                 'tol_eq', 'tol_stat', 'tol_ineq', 'tol_comp',
                 'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min',
-                'qp_warm_start', 'qp_mu0', 'qp_print_level', 'warm_start_first_qp',
+                'qp_warm_start', 'qp_mu0', 'qp_t0_init', 'qp_print_level', 'warm_start_first_qp', 'warm_start_first_qp_from_nlp',
                 'globalization_fixed_step_length', 'globalization_alpha_min', 'globalization_alpha_reduction',
+                'globalization_eps_sufficient_descent',
                 'globalization_line_search_use_sufficient_descent', 'globalization_full_step_dual', 'globalization_use_SOC',
                 'globalization_funnel_init_upper_bound', 'globalization_funnel_sufficient_decrease_factor',
                 'globalization_funnel_kappa', 'globalization_funnel_fraction_switching_condition',
                 'globalization_funnel_initial_penalty_parameter', 'globalization_funnel_init_increase_factor',
                 'anderson_activation_threshold',
-                'levenberg_marquardt',
+                'levenberg_marquardt', 'with_adaptive_levenberg_marquardt',
                 'adaptive_levenberg_marquardt_lam', 'adaptive_levenberg_marquardt_mu_min', 'adaptive_levenberg_marquardt_mu0',
                 'tau_min',
                 'qp_binary_horizon', 'qp_rel_subopt', 'qp_abs_subopt' (binary constraints, PARTIAL_CONDENSING_DAQP only)
@@ -2508,7 +2512,9 @@ class AcadosOcpSolver:
             - qp_rel_subopt, qp_abs_subopt: for PARTIAL_CONDENSING_DAQP with binary constraints: branch and bound stops
               when no node can improve the objective J of the best binary solution by more than qp_abs_subopt + qp_rel_subopt*|J|
               (default 0: optimal)
+            - qp_t0_init: for HPIPM QP solvers: initialization scheme, see `AcadosOcpOptions.qp_solver_t0_init`
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
+            - warm_start_first_qp_from_nlp: indicates if first QP in SQP is initialized from the NLP iterate, see `AcadosOcpOptions.nlp_solver_warm_start_first_qp_from_nlp`
             - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'.
               Between the preparation and the feedback phase, the bounds (in particular on the initial state) and
               yref of LINEAR_LS and NONLINEAR_LS costs can be changed and are taken into account in the feedback phase.
@@ -2586,7 +2592,8 @@ class AcadosOcpSolver:
             else:
                 value_ctypes = value_.encode('utf-8')
         else:
-            fields = ', '.join(int_fields + double_fields + string_fields)
+            # NOTE: dict.fromkeys removes duplicates and keeps the order
+            fields = ', '.join(dict.fromkeys(int_fields + double_fields + string_fields + bool_fields))
             raise ValueError(f'AcadosOcpSolver.options_set() does not support field \'{field_}\'.\n'
                 f' Possible values are {fields}.')
 

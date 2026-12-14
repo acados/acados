@@ -53,6 +53,7 @@ typedef struct ocp_qp_daqp_opts_
     int *binary;  // 0/1 per constraint
     int m_binary;  // length of binary
     int binary_horizon;  // -1: all stages, 0: relaxed, k > 0: stages t < k
+    double tol_comp;  // refine the active constraints when complementarity exceeds it
 } ocp_qp_daqp_opts;
 
 
