@@ -3018,6 +3018,9 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     bool with_oscillation_detection = {{ solver_options.with_oscillation_detection }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_oscillation_detection", &with_oscillation_detection);
 
+    bool force_full_step = {{ solver_options.force_full_step }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "force_full_step", &force_full_step);
+
     bool with_anderson_acceleration = {{ solver_options.with_anderson_acceleration }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_anderson_acceleration", &with_anderson_acceleration);
 

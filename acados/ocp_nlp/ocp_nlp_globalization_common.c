@@ -10,6 +10,7 @@
 #include "acados/ocp_nlp/ocp_nlp_globalization_common.h"
 
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,6 +18,7 @@
 #include "blasfeo_d_aux.h"
 #include "blasfeo_d_blas.h"
 // acados
+#include "acados/ocp_nlp/ocp_nlp_common.h"
 #include "acados/utils/mem.h"
 
 /************************************************
@@ -124,3 +126,4 @@ void ocp_nlp_globalization_opts_set(void *config_, void *opts_, const char *fiel
 
     return;
 }
+

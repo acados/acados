@@ -874,9 +874,9 @@ cdef class AcadosOcpSolverCython:
         """
         Set options of the solver.
 
-            :param field: string, e.g. 'print_level', 'rti_phase', 'step_length', 'alpha_min', 'alpha_reduction', 'qp_warm_start', 'line_search_use_sufficient_descent', 'full_step_dual', 'globalization_use_SOC', 'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min', 'qp_mu0'
+            :param field: string, e.g. 'print_level', 'rti_phase', 'step_length', 'alpha_min', 'alpha_reduction', 'qp_warm_start', 'line_search_use_sufficient_descent', 'full_step_dual', 'globalization_use_SOC', 'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min', 'qp_mu0', 'force_full_step'
 
-            :param value: of type int, float, string
+            :param value: of type int, float, string, bool
 
             - qp_tol_stat: QP solver tolerance stationarity
             - qp_tol_eq: QP solver tolerance equalities
@@ -885,11 +885,13 @@ cdef class AcadosOcpSolverCython:
             - qp_tau_min: for HPIPM QP solvers: minimum value of barrier parameter in HPIPM
             - qp_mu0: for HPIPM QP solvers: initial value for complementarity slackness
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
+            - force_full_step: bool, if True globalization is bypassed and the full step is always taken, not supported for DDP
         """
         int_fields = ['print_level', 'rti_phase', 'qp_warm_start', 'line_search_use_sufficient_descent', 'full_step_dual', 'globalization_use_SOC', 'warm_start_first_qp']
         double_fields = ['step_length', 'tol_eq', 'tol_stat', 'tol_ineq', 'tol_comp', 'alpha_min', 'alpha_reduction', 'eps_sufficient_descent',
         'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min', 'qp_mu0']
         string_fields = ['globalization']
+        bool_fields = ['force_full_step']
 
         # encode
         field = field_.encode('utf-8')
@@ -897,6 +899,7 @@ cdef class AcadosOcpSolverCython:
         cdef int int_value
         cdef double double_value
         cdef unsigned char[::1] string_value
+        cdef unsigned char bool_value # same size as C bool
 
         # check field availability and type
         if field_ in int_fields:
@@ -921,6 +924,16 @@ cdef class AcadosOcpSolverCython:
             double_value = value_
             acados_solver_common.ocp_nlp_solver_opts_set(self.nlp_config, self.nlp_opts, field, <void *> &double_value)
 
+        elif field_ in bool_fields:
+            if not isinstance(value_, bool):
+                raise TypeError('solver option {} must be of type bool. You have {}.'.format(field_, type(value_)))
+
+            if field_ == 'force_full_step' and value_ and (self.nlp_solver_type == 'DDP' or self.nlp_solver_type == 'SQP_RTI'):
+                raise NotImplementedError('AcadosOcpSolverCython.options_set(): force_full_step is not supported for DDP solver.')
+
+            bool_value = value_
+            acados_solver_common.ocp_nlp_solver_opts_set(self.nlp_config, self.nlp_opts, field, <void *> &bool_value)
+
         elif field_ in string_fields:
             if not isinstance(value_, bytes):
                 raise TypeError('solver option {} must be of type str. You have {}.'.format(field_, type(value_)))
@@ -930,7 +943,7 @@ cdef class AcadosOcpSolverCython:
 
         else:
             raise NotImplementedError('AcadosOcpSolverCython.options_set() does not support field {}.'\
-                '\n Possible values are {}.'.format(field_, ', '.join(int_fields + double_fields + string_fields)))
+                '\n Possible values are {}.'.format(field_, ', '.join(int_fields + double_fields + bool_fields + string_fields)))
 
 
     def set_params_sparse(self, int stage, idx_values_, param_values_):
