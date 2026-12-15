@@ -3282,7 +3282,7 @@ int {{ name }}_acados_reset({{ name }}_solver_capsule* capsule, int reset_qp_sol
     // reset internal solver memory: globalization, adaptive Levenberg-Marquardt, oscillation detection, timeout heuristic
     ocp_nlp_solver_reset_internal_memory(nlp_solver, nlp_in, nlp_out);
 
-    {%- if solver_options.qp_solver == 'PARTIAL_CONDENSING_HPIPM' %}
+    {%- if solver_options.qp_solver in ['PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP', 'FULL_CONDENSING_DAQP'] %}
     // get qp_status: if NaN -> reset memory
     int qp_status;
     ocp_nlp_get(capsule->nlp_solver, "qp_status", &qp_status);
