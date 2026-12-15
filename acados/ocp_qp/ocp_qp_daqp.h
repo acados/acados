@@ -69,6 +69,7 @@ typedef struct ocp_qp_daqp_memory_
     double *z;  // [x_0; u_0; x_1; ...] (format of DAQP)
     double *lam;  // multipliers of the bounds and general constraints (signed)
     double *pi;  // multipliers of the dynamics
+    int has_duals;  // lam and pi are available (not after branch and bound)
     // copies of the matrices of the previous call (the first nu+nx rows of
     // BAbt and RSQrq, and DCt), to detect changes
     struct blasfeo_dmat *cBAbt, *cRSQrq, *cDCt;
