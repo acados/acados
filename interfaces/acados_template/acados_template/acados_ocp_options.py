@@ -785,9 +785,9 @@ class AcadosOcpOptions:
     def nlp_solver_warm_start_first_qp(self):
         """
         Flag indicating whether the first QP in an NLP solve should be warm started.
-        If the warm start should be done using the NLP iterate, see property nlp_solver_warm_start_first_qp_from_nlp.
+        If the warm start should be done using the NLP iterate, see :py:attr:`nlp_solver_warm_start_first_qp_from_nlp`.
 
-        The warm start level of the QP solver is controlled by the property qp_solver_warm_start.
+        The warm start level of the QP solver is controlled by :py:attr:`qp_solver_warm_start`.
 
         Type: bool.
         Default: False.
@@ -804,10 +804,12 @@ class AcadosOcpOptions:
     @property
     def nlp_solver_warm_start_first_qp_from_nlp(self):
         """
-        Only relevant if `nlp_solver_warm_start_first_qp` is True.
+        Only relevant if :py:attr:`nlp_solver_warm_start_first_qp` is True.
         If True first QP will be initialized using values from NLP iterate, otherwise from previous QP solution.
 
-        Note: for now only works with HPIPM and partial condensing with N = qp_solver_partial_cond_N
+        The warm start level of the QP solver is controlled by :py:attr:`qp_solver_warm_start`.
+
+        Note: for now only works with HPIPM and partial condensing with N = :py:attr:`qp_solver_cond_N`
         Type: bool.
         Default: False.
         """
@@ -1045,20 +1047,22 @@ class AcadosOcpOptions:
         """
         Controls the QP solver warm start level.
         The very first QP in an NLP solve is by default not warm started, i.e. the QP warm start level for the first QP solve is set to 0.
-        To warm start also the first QP, set nlp_solver_warm_start_first_qp.
-        Also see nlp_solver_warm_start_first_qp_from_nlp.
+        To warm start also the first QP, set :py:attr:`nlp_solver_warm_start_first_qp`.
+        Also see :py:attr:`nlp_solver_warm_start_first_qp_from_nlp`.
 
         0: no warm start; 1: warm start; 2: hot start; 3: very hot start
 
         What warm/hot start means in detail depends on the QP solver being used.
 
         For HPIPM:
-        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
-        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option. NOTE: this is the same as 0, as acados resets the initial guess of primal variables to zero, as QPs have primal variables in delta space.
+
+        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`qp_solver_t0_init`.
+        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`qp_solver_t0_init`. NOTE: this is the same as 0, as acados resets the initial guess of primal variables to zero, as QPs have primal variables in delta space.
         - 2: t and lam are clipped with 0.1 from below, otherwise QP initialization is exactly what is in qp_out before
         - 3: QP initialization is exactly what is in qp_out before
 
         For DAQP and qpOASES, as common in active-set solver literature.
+
         - 0: cold
         - 1: warm
         - 2: hot
@@ -1066,6 +1070,7 @@ class AcadosOcpOptions:
         For Clarabel: does nothing
 
         For OSQP:
+
         - 0: cold
         - 1: warm
 
@@ -1154,15 +1159,16 @@ class AcadosOcpOptions:
     def qp_solver_t0_init(self):
         """
         For HPIPM QP solver: Initialization scheme of lambda and t slacks within HPIPM.
-        Complementarity slackness condition: lambda * t = mu0, mu0 settable via `mu0`.
+        Complementarity slackness condition: lambda * t = mu0, mu0 settable via :py:attr:`qp_solver_mu0`.
         Values:
+
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
 
-        When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
+        When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start < 2.
+        NOTE: Only used if :py:attr:`qp_solver_warm_start` < 2.
 
         Type: int >= 0
         Default: 2
@@ -1200,6 +1206,7 @@ class AcadosOcpOptions:
         For PARTIAL_CONDENSING_DAQP with binary constraints (`idxbinu`, `idxbinx`, `idxbing`):
         the stages at which the binary constraints are enforced by branch and bound.
         Values:
+
         - -1: all stages
         - k > 0: only the stages t < k, relaxed to their ranges at the others
         - 0: relaxed at all stages (no branch and bound, with multipliers, e.g. for the AS-RTI preparation)
@@ -1690,6 +1697,7 @@ class AcadosOcpOptions:
         default: None.
 
         If None is given:
+
         - in case of FUNNEL_L1PEN_LINESEARCH, value is set to 1e-17.
         - in case of MERIT_BACKTRACKING, value is set to 0.05.
         """
@@ -1802,6 +1810,7 @@ class AcadosOcpOptions:
         Default: None.
 
         If None is given:
+
         - in case of FUNNEL_L1PEN_LINESEARCH, value is set to 1e-6.
         - in case of MERIT_BACKTRACKING, value is set to 1e-4.
         """
@@ -2269,6 +2278,7 @@ class AcadosOcpOptions:
         Default: 0
 
         Meaning of different print levels:
+
         - Level 1: Print iteration log
         - Level 2: Print high level debug output in funnel globalization
         - Level 3: Print QP stats, print more detailed debug output in funnel, including objective values and infeasibilities.
@@ -2644,12 +2654,14 @@ class AcadosOcpQpOptions:
         0: no warm start; 1: warm start; 2: hot start; 3: very hot start
 
         For HPIPM:
-        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
-        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
+
+        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpHpipmOptions.t0_init`.
+        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpHpipmOptions.t0_init`.
         - 2: t and lam are clipped with 0.1 from below, otherwise QP initialization is exactly what is in qp_out before
         - 3: QP initialization is exactly what is in qp_out before
 
         For DAQP and qpOASES, as common in active-set solver literature.
+
         - 0: cold
         - 1: warm
         - 2: hot
@@ -2657,6 +2669,7 @@ class AcadosOcpQpOptions:
         For Clarabel: does nothing
 
         For OSQP:
+
         - 0: cold
         - 1: warm
 
@@ -2752,6 +2765,7 @@ class AcadosOcpQpOptions:
         """
         Setting print level of feasibility LP based on simplex, set with_simplex_feas_detect = 1.
         Print levels:
+
             - 0: no printing,
             - 1: print warning & final report,
             - 2: print LP in, print simplex iterations and basis
@@ -2953,15 +2967,16 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     def t0_init(self):
         """
         For HPIPM QP solver: Initialization scheme of lambda and t slacks within HPIPM.
-        Complementarity slackness condition: lambda * t = mu0, mu0 settable via `mu0`.
+        Complementarity slackness condition: lambda * t = mu0, mu0 settable via :py:attr:`mu0`.
         Values:
+
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
 
-        When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
+        When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start < 2.
+        NOTE: Only used if :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpOptions.warm_start` < 2.
 
         Type: int >= 0
         Default: :code:`None`
