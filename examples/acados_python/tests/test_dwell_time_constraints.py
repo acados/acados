@@ -22,7 +22,9 @@ Checks:
   2. MIQP solution == best of all binary sequences that satisfy the dwell times (brute force, independent check),
      for several initial states and control histories,
   3. relaxed problem is a lower bound; binary horizon,
-  4. closed loop: the applied heater signal respects the dwell times.
+  4. closed loop: the applied heater signal respects the dwell times,
+  5. multiphase formulation (N_horizon_binary at creation): same solution as the single-phase formulation with the
+     binary horizon set at solve time, with and without switching penalty; closed loop with shift_solution.
 Run with pytest or as a script.
 """
 
@@ -32,9 +34,10 @@ import casadi as ca
 import numpy as np
 
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
-from acados_template import AcadosMixedIntegerOcpSolver, DwellTime
+from acados_template import AcadosMixedIntegerOcpSolver, DwellTime, SwitchingPenalty
 
 N = 8
+N_BIN = 3  # binary horizon of the multiphase formulation
 DT = 1.0
 MIN_UP, MIN_DOWN = 3, 2
 K12, K2 = 0.3, 0.15
@@ -265,6 +268,110 @@ def test_closed_loop(mi: AcadosMixedIntegerOcpSolver, n_steps: int = 50):
     print("closed loop ok; max T1 =", max(t[0] for t in traj))
 
 
+def make_multiphase_solvers(switching_penalty: bool):
+    """Single-phase solver (binary horizon set at solve time) and multiphase solver (binary horizon N_BIN)."""
+    kwargs = dict(dwell_times={1: DwellTime(min_uptime=MIN_UP, min_downtime=MIN_DOWN)})
+    if switching_penalty:
+        kwargs["switching_penalties"] = {1: SwitchingPenalty(w_lin=0.01, w_quad=0.2)}
+    tag = "_sw" if switching_penalty else ""
+    single = AcadosMixedIntegerOcpSolver(create_ocp(f"mi_single{tag}", mixed_integer=True), **kwargs)
+    multi = AcadosMixedIntegerOcpSolver(create_ocp(f"mi_multi{tag}", mixed_integer=True),
+                                        N_horizon_binary=N_BIN, **kwargs)
+    return single, multi
+
+
+def test_multiphase_structure(multi: AcadosMixedIntegerOcpSolver, switching_penalty: bool):
+    n_tail = 1 if switching_penalty else 0
+    # extra transition stage N_BIN without inputs: the solver has N + 1 stages
+    assert multi.is_multiphase and multi.N_horizon_binary == N_BIN and multi.N == N + 1
+    assert multi.N_horizon_original == N and multi.transition_stage == N_BIN
+    assert multi._dwell.N_list == [N_BIN, 1, N - N_BIN]
+    assert multi.ocp.mocp_opts.integrator_type == ["DISCRETE"] * 3
+    assert [multi.stage_index(k) for k in range(N + 1)] == list(range(N_BIN)) + list(range(N_BIN + 1, N + 2))
+    assert [multi.n_history_at(k) for k in range(N + 2)] == [3] * (N_BIN + 1) + [n_tail] * (N + 1 - N_BIN)
+    assert multi.get(N_BIN, "u").shape == (0,)
+    for k in range(N + 2):
+        assert multi.get(k, "x").shape == (2,)
+        assert multi.get(k, "x", full_iterate=True).shape == (2 + multi.n_history_at(k),)
+    assert multi.get_flat("x").shape == (2 * (N + 2),)
+    assert multi.get_u_history(N_BIN).shape == (3, 1)
+    for call in (lambda: multi.get_u_history(N_BIN + 1), lambda: multi.solve(N_horizon_binary=N_BIN + 1)):
+        try:
+            call()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected a ValueError beyond the binary horizon")
+    print(f"multiphase structure ok (switching penalty: {switching_penalty})")
+
+
+def test_multiphase_matches_single_phase(single: AcadosMixedIntegerOcpSolver, multi: AcadosMixedIntegerOcpSolver):
+    """The history after the binary horizon is not needed: both formulations have the same solution."""
+    cases = [(np.array([0.0, 0.0]), [0, 0, 0]), (np.array([0.2, 0.1]), [1, 0, 0]), (np.array([0.4, 0.3]), [0, 1, 1])]
+    for x0, hist in cases:
+        u_history = np.array(hist, dtype=float).reshape(3, 1)
+        for N_bin in [N_BIN, 1]:  # binary horizon of the multiphase solver, and a shorter one at solve time
+            single.reset()
+            multi.reset()
+            single.solve_for_x0(x0, u_history=u_history, N_horizon_binary=N_bin)
+            multi.solve_for_x0(x0, u_history=u_history, N_horizon_binary=None if N_bin == N_BIN else N_bin)
+            assert abs(single.get_cost() - multi.get_cost()) <= 1e-8 * max(1.0, abs(single.get_cost()))
+            assert np.allclose(single.get_flat("u"), multi.get_flat("u"), atol=1e-7)  # transition: no inputs
+            x_multi = np.concatenate([multi.get(multi.stage_index(k), "x") for k in range(N + 1)])
+            assert np.allclose(single.get_flat("x"), x_multi, atol=1e-7)
+            # the transition only drops the history: nodes N_BIN and N_BIN + 1 hold the same original state
+            assert np.allclose(multi.get(N_BIN, "x"), multi.get(N_BIN + 1, "x"), atol=1e-10)
+            s = np.array([multi.get(k, "u")[1] for k in range(N_bin)])
+            assert np.all(np.minimum(np.abs(s), np.abs(s - 1)) < 1e-8)
+            assert dwell_ok(hist, np.round(s).astype(int))
+
+        # relaxed and fixed-binaries solves
+        single.solve_for_x0_relaxed(x0, u_history=u_history)
+        multi.solve_for_x0_relaxed(x0, u_history=u_history)
+        assert abs(single.get_cost() - multi.get_cost()) <= 1e-8 * max(1.0, abs(single.get_cost()))
+        multi.solve_for_x0(x0, u_history=u_history)
+        cost_mi = multi.get_cost()
+        multi.solve_for_x0_fixed_binaries(x0, u_history=u_history)
+        assert abs(multi.get_cost() - cost_mi) <= 1e-6 * max(1.0, abs(cost_mi))
+    print("multiphase == single phase ok")
+
+
+def test_multiphase_closed_loop(single: AcadosMixedIntegerOcpSolver, multi: AcadosMixedIntegerOcpSolver,
+                                n_steps: int = 50):
+    """Closed loop with warm start by shift_solution: the history states of the shifted iterate are consistent and
+    the applied inputs are the ones of the single-phase formulation with the same binary horizon."""
+    x = np.zeros(2)
+    u_history = np.zeros((multi.N_u_history, 1))
+    applied = []
+    for step in range(n_steps):
+        t_ref = T_REF if step < 35 else 0.3
+        for k in range(N):  # stages of the original OCP, multi has the extra transition stage
+            for solver in (single, multi):
+                solver.cost_set(solver.stage_index(k), "yref",
+                                np.concatenate(([t_ref, 0.0, 0.0], solver.switching_yref)))
+        for solver in (single, multi):
+            solver.cost_set(solver.stage_index(N), "yref", np.array([t_ref]))
+        u0 = multi.solve_for_x0(x, u_history=u_history)
+        u0_single = single.solve_for_x0(x, u_history=u_history, N_horizon_binary=N_BIN)
+        assert np.allclose(u0, u0_single, atol=1e-7), f"step {step}: {u0} vs {u0_single}"
+        applied.append(int(round(u0[1])))
+        u_history = multi.update_u_history(u_history, u0)
+        x = A @ x + B @ u0
+        multi.shift_solution()
+        # shifted iterate: the history at stage 0 is the one of the next step, the history dynamics hold
+        assert np.allclose(multi.get_u_history(0), u_history)
+        histories = [multi.get_u_history(0)]
+        for k in range(N):
+            histories.append(multi.update_u_history(histories[-1], multi.get(multi.stage_index(k), "u")))
+        for stage in range(multi.N + 1):
+            n_hist = multi.n_history_at(stage)
+            assert np.allclose(multi.get(stage, "x", full_iterate=True)[:n_hist],
+                               multi._history_states(stage, histories[multi._original_node(stage)]))
+    applied = np.array(applied)
+    assert dwell_ok([0] * multi.N_u_history, applied), f"dwell times violated: {applied}"
+    print("multiphase closed loop heater signal:", "".join(map(str, applied)))
+
+
 try:  # pytest fixtures; the script mode below does not need pytest
     import pytest
 
@@ -280,6 +387,24 @@ try:  # pytest fixtures; the script mode below does not need pytest
     @pytest.fixture
     def reference(solvers):
         return solvers[1]
+
+    @pytest.fixture(scope="module", params=[False, True], ids=["no_switching", "switching"])
+    def multiphase_solvers(request):
+        return (*make_multiphase_solvers(request.param), request.param)
+
+    @pytest.fixture
+    def switching_penalty(multiphase_solvers):
+        return multiphase_solvers[2]
+
+    @pytest.fixture
+    def single(multiphase_solvers):
+        multiphase_solvers[0].reset()
+        return multiphase_solvers[0]
+
+    @pytest.fixture
+    def multi(multiphase_solvers):
+        multiphase_solvers[1].reset()
+        return multiphase_solvers[1]
 except ImportError:
     pass
 
@@ -291,6 +416,13 @@ def main():
     test_fixed_binaries(mi_solver, ref_solver)
     mi_solver.reset()
     test_closed_loop(mi_solver)
+    for switching_penalty in [False, True]:
+        single, multi = make_multiphase_solvers(switching_penalty)
+        test_multiphase_structure(multi, switching_penalty)
+        test_multiphase_matches_single_phase(single, multi)
+        single.reset()
+        multi.reset()
+        test_multiphase_closed_loop(single, multi)
     print("all tests passed")
 
 

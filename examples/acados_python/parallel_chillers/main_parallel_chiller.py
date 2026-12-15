@@ -273,8 +273,11 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
         2*M + i: SwitchingPenalty(w_quad=2.0 * c.switching_weight)
         for i in range(M) if i != c.permanent_on_unit
     }
+    # binary and dwell-time constraints at the first N_HORIZON_BINARY stages only: with dwell times, the solver
+    # formulates a multiphase OCP whose later stages carry no dwell-time history
     return AcadosMixedIntegerOcpSolver(ocp, dwell_times=dwell_times,
-                                       switching_penalties=switching_penalties)
+                                       switching_penalties=switching_penalties,
+                                       N_horizon_binary=N_HORIZON_BINARY)
 
 
 def set_soft_constraints(ocp: AcadosOcp) -> None:
@@ -401,7 +404,8 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
         # update parameters
         for j in range(N + 1):
             jj = min(j, N - 1)
-            solver.set(j, "p", np.array([raw[k + jj], filtered[k + jj]]))
+            # stage_index skips the transition stage of the multiphase formulation (identity otherwise)
+            solver.set(solver.stage_index(j), "p", np.array([raw[k + jj], filtered[k + jj]]))
 
         # Preparation phase: solve NLP with binaries fixed to previous solution and using predicted state
         if k > 0:
