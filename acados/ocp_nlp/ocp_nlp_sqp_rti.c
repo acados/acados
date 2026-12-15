@@ -26,6 +26,7 @@
 // acados
 #include "acados/ocp_nlp/ocp_nlp_common.h"
 #include "acados/ocp_nlp/ocp_nlp_dynamics_cont.h"
+#include "acados/ocp_nlp/ocp_nlp_globalization_common.h"
 #include "acados/ocp_nlp/ocp_nlp_reg_common.h"
 #include "acados/ocp_qp/ocp_qp_common.h"
 #include "acados/utils/mem.h"
@@ -617,7 +618,16 @@ static void ocp_nlp_sqp_rti_feedback_step(ocp_nlp_config *config, ocp_nlp_dims *
     // Update variables
     double step_size;
     acados_tic(&timer1);
-    globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+    if (nlp_opts->force_full_step)
+    {
+        ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+        step_size = 1.0;
+        globalization_status = ACADOS_SUCCESS;
+    }
+    else
+    {
+        globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+    }
     timings->time_glob += acados_toc(&timer1);
 
     if (globalization_status != ACADOS_SUCCESS)
@@ -866,7 +876,16 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
 
         // update variables
         double step_size;
-        globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+        if (nlp_opts->force_full_step)
+        {
+            ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+            step_size = 1.0;
+            globalization_status = ACADOS_SUCCESS;
+        }
+        else
+        {
+            globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+        }
         if (globalization_status != ACADOS_SUCCESS)
         {
             if (nlp_opts->print_level > 1)
@@ -934,7 +953,16 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
 
             // update variables
             double step_size;
-            globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            if (nlp_opts->force_full_step)
+            {
+                ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+                step_size = 1.0;
+                globalization_status = ACADOS_SUCCESS;
+            }
+            else
+            {
+                globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            }
             if (globalization_status != ACADOS_SUCCESS)
             {
                 if (nlp_opts->print_level > 1)
@@ -998,7 +1026,16 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
 
             // update variables
             double step_size;
-            globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            if (nlp_opts->force_full_step)
+            {
+                ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+                step_size = 1.0;
+                globalization_status = ACADOS_SUCCESS;
+            }
+            else
+            {
+                globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            }
             if (globalization_status != ACADOS_SUCCESS)
             {
                 if (nlp_opts->print_level > 1)
@@ -1064,7 +1101,16 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
 
             // update variables
             double step_size;
-            globalization_status = ocp_nlp_find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            if (nlp_opts->force_full_step)
+            {
+                ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+                step_size = 1.0;
+                globalization_status = ACADOS_SUCCESS;
+            }
+            else
+            {
+                globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &step_size);
+            }
             if (globalization_status != ACADOS_SUCCESS)
             {
                 if (nlp_opts->print_level > 1)

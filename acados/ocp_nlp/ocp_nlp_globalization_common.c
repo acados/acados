@@ -10,6 +10,7 @@
 #include "acados/ocp_nlp/ocp_nlp_globalization_common.h"
 
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,6 +18,7 @@
 #include "blasfeo_d_aux.h"
 #include "blasfeo_d_blas.h"
 // acados
+#include "acados/ocp_nlp/ocp_nlp_common.h"
 #include "acados/utils/mem.h"
 
 /************************************************
@@ -123,4 +125,34 @@ void ocp_nlp_globalization_opts_set(void *config_, void *opts_, const char *fiel
     }
 
     return;
+}
+
+
+/************************************************
+ * functions
+ ************************************************/
+void ocp_nlp_globalization_take_full_step(void *nlp_config_, void *nlp_dims_, void *nlp_in_, void *nlp_out_, void *nlp_mem_, void *solver_mem, void *nlp_work_, void *nlp_opts_)
+{
+    ocp_nlp_config *config = nlp_config_;
+    ocp_nlp_dims *dims = nlp_dims_;
+    ocp_nlp_in *in = nlp_in_;
+    ocp_nlp_out *out = nlp_out_;
+    ocp_nlp_memory *mem = nlp_mem_;
+    ocp_nlp_workspace *work = nlp_work_;
+    ocp_nlp_opts *opts = nlp_opts_;
+
+    if (opts->with_anderson_acceleration)
+    {
+        // Restart Anderson acceleration: store the full step as previous step.
+        // NOTE: has to be done before the update, as the dual step is computed with respect to the current iterate.
+        ocp_qp_out_copy(mem->qp_out, mem->prev_qp_out);
+        ocp_nlp_convert_primaldelta_absdual_step_to_delta_step(config, dims, out, mem->prev_qp_out);
+        ocp_qp_out_copy(mem->prev_qp_out, mem->anderson_step);
+        // NOTE: with Anderson acceleration, the dual step norm is not logged in the solver.
+        if (opts->log_dual_step_norm)
+            mem->dual_step_norm[mem->iter] = ocp_qp_out_compute_dual_nrm_inf(mem->anderson_step);
+    }
+
+    // NOTE: in-place update is fine, as force_full_step is not supported for DDP.
+    config->step_update(config, dims, in, out, mem->qp_out, opts, mem, work, out, solver_mem, 1.0, true);
 }

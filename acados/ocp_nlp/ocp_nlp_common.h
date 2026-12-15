@@ -643,16 +643,6 @@ void ocp_nlp_common_eval_solution_sens_adj_p(ocp_nlp_config *config, ocp_nlp_dim
 // resets internal memory that is carried between solver calls (adaptive Levenberg-Marquardt, oscillation detection, globalization)
 void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work);
-// computes next iterate in nlp_out: takes the full step if force_full_step is set, calls the globalization module otherwise
-int ocp_nlp_find_acceptable_iterate(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
-    ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work,
-    ocp_nlp_opts *opts, double *step_size);
-//
-bool ocp_nlp_globalization_needs_qp_objective_value(ocp_nlp_config *config, ocp_nlp_opts *opts);
-//
-void ocp_nlp_globalization_print_iteration_header(ocp_nlp_config *config, ocp_nlp_opts *opts);
-//
-void ocp_nlp_globalization_print_iteration(ocp_nlp_config *config, ocp_nlp_opts *opts, ocp_nlp_memory *mem, double step_size);
 //
 void ocp_nlp_add_levenberg_marquardt_term(ocp_nlp_config *config, ocp_nlp_dims *dims,
     ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem,

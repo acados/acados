@@ -81,6 +81,14 @@ void ocp_nlp_globalization_opts_initialize_default(void *config, void *dims, voi
 void ocp_nlp_globalization_opts_set(void *config_, void *opts_, const char *field, void* value);
 
 
+/************************************************
+ * functions
+ ************************************************/
+// takes the full QP step and restarts Anderson acceleration;
+// called by the NLP solvers instead of find_acceptable_iterate if the option force_full_step is set
+void ocp_nlp_globalization_take_full_step(void *nlp_config_, void *nlp_dims_, void *nlp_in_, void *nlp_out_, void *nlp_mem_, void *solver_mem, void *nlp_work_, void *nlp_opts_);
+
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

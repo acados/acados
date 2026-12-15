@@ -3044,63 +3044,6 @@ void ocp_nlp_memory_reset_internal_state(ocp_nlp_config *config, ocp_nlp_dims *d
 }
 
 
-static void ocp_nlp_take_full_step(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
-    ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work, ocp_nlp_opts *opts)
-{
-    if (opts->with_anderson_acceleration)
-    {
-        // Restart Anderson acceleration: store the full step as previous step.
-        // NOTE: has to be done before the update, as the dual step is computed with respect to the current iterate.
-        ocp_qp_out_copy(mem->qp_out, mem->prev_qp_out);
-        ocp_nlp_convert_primaldelta_absdual_step_to_delta_step(config, dims, out, mem->prev_qp_out);
-        ocp_qp_out_copy(mem->prev_qp_out, mem->anderson_step);
-        // NOTE: with Anderson acceleration, the dual step norm is not logged in the solver.
-        if (opts->log_dual_step_norm)
-            mem->dual_step_norm[mem->iter] = ocp_qp_out_compute_dual_nrm_inf(mem->anderson_step);
-    }
-
-    // NOTE: in-place update is fine, as force_full_step is not supported for DDP.
-    config->step_update(config, dims, in, out, mem->qp_out, opts, mem, work, out, solver_mem, 1.0, true);
-}
-
-
-int ocp_nlp_find_acceptable_iterate(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
-    ocp_nlp_out *out, ocp_nlp_memory *mem, void *solver_mem, ocp_nlp_workspace *work,
-    ocp_nlp_opts *opts, double *step_size)
-{
-    if (opts->force_full_step)
-    {
-        ocp_nlp_take_full_step(config, dims, in, out, mem, solver_mem, work, opts);
-        *step_size = 1.0;
-        return ACADOS_SUCCESS;
-    }
-    return config->globalization->find_acceptable_iterate(config, dims, in, out, mem, solver_mem, work, opts, step_size);
-}
-
-
-bool ocp_nlp_globalization_needs_qp_objective_value(ocp_nlp_config *config, ocp_nlp_opts *opts)
-{
-    return !opts->force_full_step && config->globalization->needs_qp_objective_value() == 1;
-}
-
-
-void ocp_nlp_globalization_print_iteration_header(ocp_nlp_config *config, ocp_nlp_opts *opts)
-{
-    if (opts->force_full_step)
-        printf("%8s   ", "alpha");
-    else
-        config->globalization->print_iteration_header();
-}
-
-
-void ocp_nlp_globalization_print_iteration(ocp_nlp_config *config, ocp_nlp_opts *opts, ocp_nlp_memory *mem, double step_size)
-{
-    if (opts->force_full_step)
-        printf("%8.2e   ", step_size);
-    else
-        config->globalization->print_iteration(mem->cost_value, opts->globalization, mem->globalization);
-}
-
 
 // oscillation detection tuning
 // Require the residual to drop to below 90% over the window
