@@ -1309,12 +1309,9 @@ class AcadosOcpOptions:
 
         Regularization and (adaptive) Levenberg-Marquardt terms are not affected, as they define the QP and not the step size.
 
-        Not supported for nlp_solver_type DDP.
+        Only supported for nlp_solver_type SQP and SQP_WITH_FEASIBLE_QP, not for DDP and SQP_RTI.
 
         Can be changed between solver calls using ``AcadosOcpSolver.options_set('force_full_step', value)``.
-        The internal memory of the globalization is not modified by forced full steps.
-        This is only relevant for SQP_RTI, where e.g. merit function weights are carried over between solver calls.
-        Anderson acceleration is restarted from the last forced full step once the option is turned off again.
 
         Type: bool
         Default: False

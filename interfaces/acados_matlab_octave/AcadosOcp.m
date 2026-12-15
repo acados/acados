@@ -1589,8 +1589,8 @@ classdef AcadosOcp < handle
             end
 
             % force full step
-            if opts.force_full_step && strcmp(opts.nlp_solver_type, "DDP")
-                error('force_full_step is not supported for DDP solver.');
+            if opts.force_full_step && (strcmp(opts.nlp_solver_type, "DDP") || strcmp(opts.nlp_solver_type, "SQP_RTI"))
+                error(['force_full_step is not supported for ', opts.nlp_solver_type, ' solver, only for SQP and SQP_WITH_FEASIBLE_QP.']);
             end
 
             % Anderson acceleration

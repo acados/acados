@@ -690,6 +690,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         {
             MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "ddp")
         }
+        if (force_full_step && plan->nlp_solver == SQP_RTI)
+        {
+            MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "sqp_rti")
+        }
         ocp_nlp_solver_opts_set(config, opts, "force_full_step", &force_full_step);
     }
     else if (!strcmp(field, "anderson_activation_threshold"))

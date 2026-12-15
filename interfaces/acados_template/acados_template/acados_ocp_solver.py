@@ -2515,7 +2515,7 @@ class AcadosOcpSolver:
             - qp_t0_init: for HPIPM QP solvers: initialization scheme, see `AcadosOcpOptions.qp_solver_t0_init`
             - warm_start_first_qp: indicates if first QP in SQP is warm_started
             - warm_start_first_qp_from_nlp: indicates if first QP in SQP is initialized from the NLP iterate, see `AcadosOcpOptions.nlp_solver_warm_start_first_qp_from_nlp`
-            - force_full_step: bool, if True globalization is bypassed and the full step is always taken, not supported for DDP, see :py:attr:`~acados_template.acados_ocp_options.AcadosOcpOptions.force_full_step`
+            - force_full_step: bool, if True globalization is bypassed and the full step is always taken, not supported for DDP and SQP_RTI, see :py:attr:`~acados_template.acados_ocp_options.AcadosOcpOptions.force_full_step`
             - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'
         """
         int_fields = ['print_level',
@@ -2599,8 +2599,8 @@ class AcadosOcpSolver:
             raise ValueError('AcadosOcpSolver.options_set() cannot increase nlp_solver_max_iter' \
                     f' above initial value {self.ocp.solver_options.nlp_solver_max_iter} (you have {value_})')
 
-        if field_ == 'force_full_step' and value_ and self.ocp.solver_options.nlp_solver_type == 'DDP':
-            raise NotImplementedError('AcadosOcpSolver.options_set(): force_full_step is not supported for DDP solver.')
+        if field_ == 'force_full_step' and value_ and self.ocp.solver_options.nlp_solver_type in ['DDP', 'SQP_RTI']:
+            raise NotImplementedError(f'AcadosOcpSolver.options_set(): force_full_step is not supported for {self.ocp.solver_options.nlp_solver_type} solver.')
 
         if field_ == 'rti_phase':
             if value_ < 0 or value_ > 2:
