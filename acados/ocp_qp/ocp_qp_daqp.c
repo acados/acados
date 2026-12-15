@@ -216,9 +216,9 @@ static acados_size_t ocp_qp_daqp_copies_size(const ocp_qp_dims *dims)
 }
 
 
-// Size of the memory of DAQP's multistage solver (from the dimensions alone), with the number of variables n and soft
-// constraints ns of its core workspace
-static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, int *n, int *ns)
+// Size of the memory of DAQP's multistage solver, with the number of variables n and soft constraints ns of its core
+// workspace. Depends on the binaries in opts, which therefore have to be set before the solver is created
+static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, const ocp_qp_daqp_opts *opts, int *n, int *ns)
 {
     DAQPMultistage ocp;
     memset(&ocp, 0, sizeof(ocp));
@@ -227,7 +227,10 @@ static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, int *n, int
     for (int t = 0; t <= dims->N; t++)
         *ns += dims->ns[t];
     *n = daqp_multistage_nvmax(&ocp);
-    return daqp_multistage_memsize(&ocp, *ns);
+    int nbin = 0;
+    for (int i = 0; i < opts->m_binary; i++)
+        nbin += opts->binary[i] != 0;
+    return daqp_multistage_memsize(&ocp, *ns) + daqp_bnb_memsize(*n, nbin, *ns, opts->m_binary);
 }
 
 
@@ -241,7 +244,7 @@ acados_size_t ocp_qp_daqp_memory_calculate_size(void *config_, void *dims_, void
 
     acados_size_t size = 0;
     size += sizeof(ocp_qp_daqp_memory);
-    size += ocp_qp_daqp_block_size(dims, &n, &ns);
+    size += ocp_qp_daqp_block_size(dims, opts_, &n, &ns);
     size += daqp_workspace_calculate_size(n, m, 0, ns, 0);
     size += (OCP_QP_DAQP_NPTR*(N+1)) * sizeof(double *);
     size += (N+1) * sizeof(int *);  // idxb
@@ -271,7 +274,7 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     memset(mem, 0, sizeof(*mem));
 
     // DAQP (nothing is allocated by its multistage solver)
-    mem->daqp_mem_size = ocp_qp_daqp_block_size(dims, &n, &ns);
+    mem->daqp_mem_size = ocp_qp_daqp_block_size(dims, opts_, &n, &ns);
     mem->daqp_mem = c_ptr;
     c_ptr += mem->daqp_mem_size;
     align_char_to(8, &c_ptr);
