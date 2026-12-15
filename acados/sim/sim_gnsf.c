@@ -2508,6 +2508,8 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                 blasfeo_dgemv_n(nyy, nx1, 1.0, YYx, 0, 0, x0_traj, ss*nx, 1.0, yyu, 0, yyss, nyy*ss);
 
                 y_in.x = &yy_traj[ss];
+                double prev_step_norm = -1.0;
+                bool refresh_jac = false;
                 for (int iter = 0; iter < newton_iter; iter++)
                 {  // NEWTON-ITERATION
                     /* EVALUATE RESIDUAL FUNCTION & JACOBIAN */
@@ -2516,7 +2518,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                                     &yy_traj[ss], 0);
                     // printf("yy =  \n");
                     // blasfeo_print_exp_dvec(nyy, &yy_traj[ss], 0);
-                    bool update_jac = !opts->jac_reuse || (ss == 0 && iter == 0);
+                    bool update_jac = !opts->jac_reuse || (ss == 0 && iter == 0) || refresh_jac;
                     if (update_jac)
                     {
                         // set J_r_vv to unit matrix
@@ -2568,6 +2570,16 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     out->info->LAtime += acados_toc(&la_timer);
 
                     blasfeo_daxpy(nvv, -1.0, res_val, 0, &vv_traj[ss], 0, &vv_traj[ss], 0);
+
+                    if (opts->jac_reuse && opts->jac_reuse_refresh_ratio > 0.0)
+                    {
+                        double step_norm;
+                        blasfeo_dvecnrm_inf(nvv, res_val, 0, &step_norm);
+                        // not for steps at rounding level, which need no new Jacobian
+                        refresh_jac = prev_step_norm > 0.0 && step_norm > 1e-10
+                                      && step_norm > opts->jac_reuse_refresh_ratio * prev_step_norm;
+                        prev_step_norm = step_norm;
+                    }
 
                     // check early termination based on tolerance
                     if (opts->newton_tol > 0)

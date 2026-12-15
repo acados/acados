@@ -816,6 +816,9 @@ def _peel_affine_term(gnsf, model, var, var_label, key, negate, print_info):
     J = _constant_jacobian(gnsf["phi_expr"], var, var_label, print_info)
     gnsf[key] = -J if negate else J
 
+    if casadi_length(var) == 0:
+        return
+
     phi_next = ca.simplify(gnsf["phi_expr"] - J @ var)
     n_nodes_next = ca.n_nodes(phi_next)
 
