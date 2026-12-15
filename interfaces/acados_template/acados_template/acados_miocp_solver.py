@@ -11,21 +11,20 @@ import os
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Mapping, Optional, Union
+from typing import Dict, List, Mapping, Optional, Tuple, Union
 
 import casadi as ca
 import numpy as np
 
 from .acados_ocp import AcadosOcp
+from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedIterate, AcadosOcpIterate, AcadosOcpIterates
 from .acados_ocp_solver import AcadosOcpSolver
 from .utils import (ACADOS_INFTY, check_up_down_times, make_object_json_dumpable, status_to_str,
                     up_down_time_history_length)
 
 
-# ----------------------------------------------------------------------------------------------------------------------
 # Dwell-time specification
-# ----------------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class DwellTime:
     """
@@ -52,9 +51,7 @@ class DwellTime:
         return up_down_time_history_length(self.min_uptime, self.min_downtime, self.max_uptime, self.max_downtime)
 
 
-# ----------------------------------------------------------------------------------------------------------------------
 # Switching-penalty specification
-# ----------------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class SwitchingPenalty:
     """
@@ -89,9 +86,7 @@ class SwitchingPenalty:
         return self.w_lin != 0.0 or self.w_quad != 0.0
 
 
-# ----------------------------------------------------------------------------------------------------------------------
 # Reformulation of the OCP (no solver needed, can be tested on its own)
-# ----------------------------------------------------------------------------------------------------------------------
 @dataclass
 class DwellTimeReformulation:
     """Result of :py:func:`reformulate_ocp_with_dwell_times`."""
@@ -102,8 +97,8 @@ class DwellTimeReformulation:
     N_u_history: int  # number of past samples stored for each of the history_inputs
     has_x0: bool
     dwell_idx: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # rows of g of the dwell constraints
-    dwell_lg: np.ndarray = None  # (N, len(dwell_idx)) stagewise lower bounds when the constraints are active
-    dwell_ug: np.ndarray = None  # (N, len(dwell_idx)) stagewise upper bounds when the constraints are active
+    dwell_lg: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise lower bounds when the constraints are active
+    dwell_ug: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise upper bounds when the constraints are active
     switching_penalties: Dict[int, SwitchingPenalty] = field(default_factory=dict)  # penalty per binary input
     switching_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # inputs with active penalty
     # Reference entries appended to yref for the switching residuals of LINEAR_LS / NONLINEAR_LS stages
@@ -138,9 +133,7 @@ class DwellTimeReformulation:
         return self.n_history if self.has_full_history(stage) else len(self.tail_history_inputs)
 
 
-# ----------------------------------------------------------------------------------------------------------------------
 # Switching cost, for every cost type
-# ----------------------------------------------------------------------------------------------------------------------
 _LS_COST_TYPES = ("LINEAR_LS", "NONLINEAR_LS")
 _SWITCHING_COST_TYPES = _LS_COST_TYPES + ("CONVEX_OVER_NONLINEAR", "EXTERNAL")
 
@@ -548,7 +541,7 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
                                     default: Optional[DwellTime] = None,
                                     switching_penalties: Optional[Mapping[int, Union[SwitchingPenalty, dict]]] = None,
                                     default_switching_penalty: Optional[SwitchingPenalty] = None,
-                                    ) -> tuple:
+                                    ) -> Tuple[Union[AcadosOcp, "AcadosMultiphaseOcp"], DwellTimeReformulation]:
     """
     Formulate the mixed-integer problem with binary and dwell-time constraints at the stages
     0, ..., N_horizon_binary - 1 only.
@@ -652,9 +645,7 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
     return mocp, info
 
 
-# ----------------------------------------------------------------------------------------------------------------------
 # Solver
-# ----------------------------------------------------------------------------------------------------------------------
 class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     """OCP solver with binary inputs, individual dwell-time constraints and switching penalties per binary input.
 
@@ -764,7 +755,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self._dwell_applied_horizon = None  # binary horizon for which the dwell bounds are currently set
         super().__init__(problem, verbose=verbose, **solver_kwargs)
 
-    # ---------------------------------------------------------------- properties
     @property
     def N_u_history(self) -> int:
         """Number of past samples stored for each input in ``history_inputs``."""
@@ -978,13 +968,13 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             self._force_full_step = bool(value_)
         return status
 
-    def reset(self, *args, **kwargs):
+    def reset(self, *args, **kwargs) -> None:
         """Reset the solver. A reset may restore the original constraint bounds, so the dwell bounds are set again."""
         self._dwell_applied_horizon = None
         return super().reset(*args, **kwargs)
 
 
-    def _binary_horizon(self, N_horizon_binary: Optional[int]) -> tuple:
+    def _binary_horizon(self, N_horizon_binary: Optional[int]) -> Tuple[int, int]:
         """Return (binary_horizon, active_horizon): the option value (-1: all stages) and the number of stages.
         None and -1 mean the binary horizon given at creation (all stages by default)."""
         N_max = self._dwell.N_horizon_binary
@@ -1044,7 +1034,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     # absolute tolerance for a binary input to count as being at one of its bounds, see solve_fixed_binaries
     BINARY_TOL = 1e-6
 
-    def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, tuple]:
+    def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
         """
         Fix every binary input to its value in the current u trajectory by setting lbu = ubu at the stages
         0, ..., active_horizon - 1.
@@ -1085,7 +1075,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             self.constraints_set(stage, "ubu", ubu_fixed)
         return original
 
-    def _restore_input_bounds(self, original: Dict[int, tuple]) -> None:
+    def _restore_input_bounds(self, original: Dict[int, Tuple[np.ndarray, np.ndarray]]) -> None:
         for stage, (lbu, ubu) in original.items():
             self.constraints_set(stage, "lbu", lbu)
             self.constraints_set(stage, "ubu", ubu)
@@ -1142,7 +1132,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     def solve_for_x0(self, x0_bar, fail_on_nonzero_status=True,
                      print_stats_on_failure=True, full_iterate: bool = False,
                      N_horizon_binary: Optional[int] = None,
-                     u_history: Optional[np.ndarray] = None):
+                     u_history: Optional[np.ndarray] = None) -> np.ndarray:
         """Solve from x0_bar and return u0. ``u_history`` (newest first) overrides the stored control history."""
         self._set_x0(x0_bar, full_iterate, u_history)
         status = self.solve(N_horizon_binary)
@@ -1151,7 +1141,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def solve_for_x0_relaxed(self, x0_bar, fail_on_nonzero_status=True,
                              print_stats_on_failure=True, full_iterate: bool = False,
-                             u_history: Optional[np.ndarray] = None):
+                             u_history: Optional[np.ndarray] = None) -> np.ndarray:
         """Solve the relaxed problem from x0_bar and return u0."""
         self._set_x0(x0_bar, full_iterate, u_history)
         status = self.solve_relaxed()
@@ -1161,7 +1151,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     def solve_for_x0_fixed_binaries(self, x0_bar, fail_on_nonzero_status=True,
                                     print_stats_on_failure=True, full_iterate: bool = False,
                                     u_history: Optional[np.ndarray] = None,
-                                    N_horizon_binary: Optional[int] = None):
+                                    N_horizon_binary: Optional[int] = None) -> np.ndarray:
         """Solve from x0_bar with the binary inputs fixed to their values in the current u trajectory and return u0.
         See ``solve_fixed_binaries``."""
         self._set_x0(x0_bar, full_iterate, u_history)
