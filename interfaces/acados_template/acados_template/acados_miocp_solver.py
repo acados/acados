@@ -6,11 +6,8 @@
 # Licensed under the 2-Clause BSD License.
 
 import copy
-import json
-import os
 import warnings
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Dict, List, Mapping, Optional, Tuple, Union
 
 import casadi as ca
@@ -20,8 +17,7 @@ from .acados_ocp import AcadosOcp
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedIterate, AcadosOcpIterate, AcadosOcpIterates
 from .acados_ocp_solver import AcadosOcpSolver
-from .utils import (ACADOS_INFTY, check_up_down_times, make_object_json_dumpable, status_to_str,
-                    up_down_time_history_length)
+from .utils import ACADOS_INFTY, check_up_down_times, status_to_str, up_down_time_history_length
 
 
 # Dwell-time specification
@@ -374,16 +370,16 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                 )
             r_sw = type(model.x).sym(f"r_switching{suffix}", n)
             wq = ca.DM(w_quad)
-            model.__setattr__(f"cost_y_expr{suffix}", ca.vertcat(y_expr, d_sym))
-            model.__setattr__(f"cost_r_in_psi_expr{suffix}", ca.vertcat(r_in_psi, r_sw))
-            model.__setattr__(f"cost_psi_expr{suffix}", psi + 0.5 * ca.dot(r_sw, wq * r_sw))
+            setattr(model, f"cost_y_expr{suffix}", ca.vertcat(y_expr, d_sym))
+            setattr(model, f"cost_r_in_psi_expr{suffix}", ca.vertcat(r_in_psi, r_sw))
+            setattr(model, f"cost_psi_expr{suffix}", psi + 0.5 * ca.dot(r_sw, wq * r_sw))
 
         else:  # EXTERNAL
             ext = getattr(model, f"cost_expr_ext_cost{suffix}")
             if not _is_set(ext):
                 raise ValueError(f"model.cost_expr_ext_cost{suffix} must be set for an EXTERNAL cost.")
             wq = ca.DM(w_quad)
-            model.__setattr__(f"cost_expr_ext_cost{suffix}", ext + 0.5 * ca.dot(d_sym, wq * d_sym))
+            setattr(model, f"cost_expr_ext_cost{suffix}", ext + 0.5 * ca.dot(d_sym, wq * d_sym))
 
 
 def _collect_specification(ocp: AcadosOcp,
@@ -618,6 +614,55 @@ def _create_transition_phase(info: DwellTimeReformulation, x_aug, p_global, name
     return transition
 
 
+def _parse_binary_horizon(N_horizon_binary: Optional[int], N_default: int, N_max: int) -> int:
+    """Number of stages with binary constraints: ``N_default`` for None or -1, otherwise the given non-negative
+    value, capped at ``N_max``."""
+    if N_horizon_binary is None or int(N_horizon_binary) == -1:
+        return N_default
+    value = int(N_horizon_binary)
+    if value < 0:
+        raise ValueError(f"N_horizon_binary must be None, -1 or non-negative, got {N_horizon_binary}.")
+    return min(value, N_max)
+
+
+def _assemble_multiphase_ocp(ocp: AcadosOcp, phases: List[Tuple[AcadosOcp, int]], N_bin: int) -> AcadosMultiphaseOcp:
+    """
+    Multiphase OCP from ``phases`` [(phase OCP, number of stages)], with the solver options of ``ocp``; per-stage
+    options get an entry for the transition stage at ``N_bin``.
+    """
+    N = int(ocp.solver_options.N_horizon)
+    mocp = AcadosMultiphaseOcp(N_list=[n for _, n in phases])
+    for i, (phase, _) in enumerate(phases):
+        # assigned directly instead of set_phase: the phases are copies of ocp and carry its solver options
+        mocp.model[i] = phase.model
+        mocp.cost[i] = phase.cost
+        mocp.constraints[i] = phase.constraints
+        mocp.parameter_values[i] = phase.parameter_values
+    mocp.p_global_values = ocp.p_global_values
+
+    # shared solver options; per-stage values get an entry for the transition stage
+    opts = copy.deepcopy(ocp.solver_options)
+    time_steps = np.asarray(ocp.solver_options.time_steps, dtype=float)
+    cost_scaling = opts.cost_scaling if opts.cost_scaling is not None else np.append(time_steps, 1.0)
+    opts.cost_scaling = np.insert(np.asarray(cost_scaling, dtype=float).reshape(-1), N_bin, 1.0)  # no cost anyway
+    opts.time_steps = np.insert(time_steps, N_bin, 0.0)
+    opts.shooting_nodes = np.concatenate(([0.0], np.cumsum(opts.time_steps)))
+    for field_name in ("sim_method_num_steps", "sim_method_num_stages", "sim_method_jac_reuse",
+                       "sim_method_exploit_singly_implicit"):
+        value = getattr(opts, field_name)
+        setattr(opts, field_name, _insert_stage_value(value, N, N_bin, np.asarray(value).reshape(-1)[0]
+                                                      if np.size(value) else 0))
+    if opts.qp_solver_cond_N == N:  # binary constraints need qp_solver_cond_N == N_horizon
+        opts.qp_solver_cond_N = N + 1
+    mocp.solver_options = opts
+    mocp.mocp_opts.integrator_type = [phase.solver_options.integrator_type for phase, _ in phases]
+    mocp.code_gen_options = copy.deepcopy(ocp.code_gen_options)
+    mocp.simulink_opts = ocp.simulink_opts
+    name = ocp.name if ocp.name is not None else ocp.model.name
+    mocp.name = f"{name}_mi"
+    return mocp
+
+
 def formulate_mixed_integer_problem(ocp: AcadosOcp,
                                     N_horizon_binary: Optional[int] = None,
                                     dwell_times: Optional[Mapping[int, Union[DwellTime, dict]]] = None,
@@ -650,13 +695,7 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
         :py:class:`DwellTimeReformulation`.
     """
     N = int(ocp.solver_options.N_horizon or 0)
-    if N_horizon_binary is None or N_horizon_binary == -1:
-        N_bin = N
-    else:
-        N_bin = int(N_horizon_binary)
-        if N_bin < 0:
-            raise ValueError(f"N_horizon_binary must be None, -1 or non-negative, got {N_horizon_binary}.")
-        N_bin = min(N_bin, N)
+    N_bin = _parse_binary_horizon(N_horizon_binary, N_default=N, N_max=N)
 
     info = _collect_specification(ocp, dwell_times, default, switching_penalties, default_switching_penalty)
     info.N_horizon_binary = N_bin
@@ -670,14 +709,9 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
             _augment_with_history(ocp, info, info.history_inputs, info.N_u_history, with_dwell_times=True, initial=True)
         return ocp, info
 
-    # local import: acados_multiphase_ocp imports acados_ocp, which is imported by this module
-    from .acados_multiphase_ocp import AcadosMultiphaseOcp
-
     _check_history_formulation(ocp, info)  # sets ocp.solver_options.time_steps
     info.is_multiphase = True
     info.tail_history_inputs = tail_history_inputs
-    no_binaries = np.array([], dtype=int)
-    name = ocp.name if ocp.name is not None else ocp.model.name
 
     # phase 0: full history, binary and dwell-time constraints
     phase_0 = copy.deepcopy(ocp)
@@ -692,40 +726,12 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
     tail = copy.deepcopy(ocp)
     _augment_with_history(tail, info, tail_history_inputs, 1 if tail_history_inputs.size else 0,
                           with_dwell_times=False, initial=False)
-    tail.constraints.idxbinu = no_binaries
+    tail.constraints.idxbinu = np.array([], dtype=int)
     tail.model.name = f"{ocp.model.name}_continuous"
 
     phases = [(phase_0, N_bin), (transition, 1), (tail, N - N_bin)]
     info.N_list = [n for _, n in phases]
-    mocp = AcadosMultiphaseOcp(N_list=list(info.N_list))
-    for i, (phase, _) in enumerate(phases):
-        # assigned directly instead of set_phase: the phases are copies of ocp and carry its solver options
-        mocp.model[i] = phase.model
-        mocp.cost[i] = phase.cost
-        mocp.constraints[i] = phase.constraints
-        mocp.parameter_values[i] = phase.parameter_values
-    mocp.p_global_values = ocp.p_global_values
-
-    # shared solver options; per-stage values get an entry for the transition stage
-    opts = copy.deepcopy(ocp.solver_options)
-    time_steps = np.asarray(ocp.solver_options.time_steps, dtype=float)
-    cost_scaling = opts.cost_scaling if opts.cost_scaling is not None else np.append(time_steps, 1.0)
-    opts.cost_scaling = np.insert(np.asarray(cost_scaling, dtype=float).reshape(-1), N_bin, 1.0)  # no cost anyway
-    opts.time_steps = np.insert(time_steps, N_bin, 0.0)
-    opts.shooting_nodes = np.concatenate(([0.0], np.cumsum(opts.time_steps)))
-    for field_name in ("sim_method_num_steps", "sim_method_num_stages", "sim_method_jac_reuse",
-                       "sim_method_exploit_singly_implicit"):
-        value = getattr(opts, field_name)
-        setattr(opts, field_name, _insert_stage_value(value, N, N_bin, np.asarray(value).reshape(-1)[0]
-                                                      if np.size(value) else 0))
-    if opts.qp_solver_cond_N == N:  # binary constraints need qp_solver_cond_N == N_horizon
-        opts.qp_solver_cond_N = N + 1
-    mocp.solver_options = opts
-    mocp.mocp_opts.integrator_type = [phase.solver_options.integrator_type for phase, _ in phases]
-    mocp.code_gen_options = copy.deepcopy(ocp.code_gen_options)
-    mocp.simulink_opts = ocp.simulink_opts
-    mocp.name = f"{name}_mi"
-    return mocp, info
+    return _assemble_multiphase_ocp(ocp, phases, N_bin), info
 
 
 # Solver
@@ -815,6 +821,11 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     ``u_{k-1-i}[history_inputs]``; see ``update_u_history`` for closed-loop use. The history also defines b_{-1} of
     the switching penalty at stage 0.
     """
+
+    SUPPORTED_NLP_SOLVERS = ("SQP", "SQP_WITH_FEASIBLE_QP", "SQP_RTI")
+
+    # absolute tolerance for a binary input to count as being at one of its bounds, see solve_fixed_binaries
+    BINARY_TOL = 1e-6
 
     def __init__(self, ocp: AcadosOcp,
                  dwell_times: Optional[Mapping[int, Union[DwellTime, dict]]] = None,
@@ -982,7 +993,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             augmented[:n_history] = self._history_vector(u_history)
         return augmented
 
-
     def _set_dwell_time_constraints(self, active_horizon: int) -> None:
         """Activate the dwell-time rows at the stages < active_horizon, deactivate them at all others."""
         dwell = self._dwell
@@ -1000,7 +1010,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             self.constraints_set(stage, "lg", lg)
             self.constraints_set(stage, "ug", ug)
         self._dwell_applied_horizon = active_horizon
-
 
     def _history_trajectory(self, u_history_0: np.ndarray, us: List[np.ndarray]) -> List[np.ndarray]:
         """Histories at the stages 0, ..., N obtained from the history at stage 0 and the inputs u_0, ..., u_{N-1}."""
@@ -1037,9 +1046,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         for k in range(N):
             super().set(self.stage_index(k), "u", us_shifted[k])
 
-
-    SUPPORTED_NLP_SOLVERS = ("SQP", "SQP_WITH_FEASIBLE_QP", "SQP_RTI")
-
     @staticmethod
     def _check_full_step(nlp_solver_type: str, globalization: str, fixed_step_length: float) -> None:
         """The MIQP step must be taken in full: a shortened step moves the binary inputs back to fractional
@@ -1070,24 +1076,16 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self._dwell_applied_horizon = None
         return super().reset(*args, **kwargs)
 
-
     def _binary_horizon(self, N_horizon_binary: Optional[int]) -> Tuple[int, int]:
         """Return (binary_horizon, active_horizon): the option value (-1: all stages) and the number of stages.
         None and -1 mean the binary horizon given at creation (all stages by default)."""
         N_max = self._dwell.N_horizon_binary
-        if N_horizon_binary is None or int(N_horizon_binary) == -1:
-            active_horizon = N_max
-        else:
-            active_horizon = int(N_horizon_binary)
-            if active_horizon < 0:
-                raise ValueError("N_horizon_binary must be None, -1 or non-negative.")
-            if active_horizon > N_max and N_max < self.N:
-                raise ValueError(f"N_horizon_binary = {active_horizon} exceeds the binary horizon {N_max} the solver "
-                                 "was created with: binary and dwell-time constraints are not formulated beyond it.")
-            active_horizon = min(active_horizon, self.N)
+        active_horizon = _parse_binary_horizon(N_horizon_binary, N_default=N_max, N_max=self.N)
+        if N_horizon_binary is not None and int(N_horizon_binary) > N_max and N_max < self.N:
+            raise ValueError(f"N_horizon_binary = {N_horizon_binary} exceeds the binary horizon {N_max} the solver "
+                             "was created with: binary and dwell-time constraints are not formulated beyond it.")
         binary_horizon = -1 if active_horizon == self.N else active_horizon
         return binary_horizon, active_horizon
-
 
     def solve(self, N_horizon_binary: Optional[int] = None) -> int:
         """Solve an MI-QP arising from linearization at the current initial guess.
@@ -1126,10 +1124,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self._status = status if status != 2 else 0
 
         return self.status
-
-
-    # absolute tolerance for a binary input to count as being at one of its bounds, see solve_fixed_binaries
-    BINARY_TOL = 1e-6
 
     def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
         """
@@ -1207,12 +1201,11 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         finally:
             self._restore_input_bounds(original_bounds)
 
-    @staticmethod
-    def _check_status(status: int, fail_on_nonzero_status: bool, print_stats_on_failure: bool, solver) -> None:
+    def _check_status(self, status: int, fail_on_nonzero_status: bool, print_stats_on_failure: bool) -> None:
         if status == 0:
             return
         if print_stats_on_failure:
-            solver.print_statistics()
+            self.print_statistics()
         message = f"AcadosOcpSolver returned status {status} ({status_to_str(status)})"
         if fail_on_nonzero_status:
             raise RuntimeError(message)
@@ -1233,7 +1226,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         """Solve from x0_bar and return u0. ``u_history`` (newest first) overrides the stored control history."""
         self._set_x0(x0_bar, full_iterate, u_history)
         status = self.solve(N_horizon_binary)
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure, self)
+        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
         return self.get(0, "u")
 
     def solve_for_x0_relaxed(self, x0_bar, fail_on_nonzero_status=True,
@@ -1242,7 +1235,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         """Solve the relaxed problem from x0_bar and return u0."""
         self._set_x0(x0_bar, full_iterate, u_history)
         status = self.solve_relaxed()
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure, self)
+        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
         return self.get(0, "u")
 
     def solve_for_x0_fixed_binaries(self, x0_bar, fail_on_nonzero_status=True,
@@ -1253,7 +1246,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         See ``solve_fixed_binaries``."""
         self._set_x0(x0_bar, full_iterate, u_history)
         status = self.solve_fixed_binaries(N_horizon_binary)
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure, self)
+        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
         return self.get(0, "u")
 
     # ---------------------------------------------------------------- accessors
@@ -1348,12 +1341,11 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def set_iterate(self, iterate: Union[AcadosOcpIterate, AcadosOcpFlattenedIterate],
                     full_iterate: bool = False) -> None:
+        """Load ``iterate`` into the solver. Its states are original states, or augmented ones if ``full_iterate``;
+        all other fields have the dimensions of the augmented problem."""
         if isinstance(iterate, AcadosOcpFlattenedIterate):
             for field_name, value in iterate.__dict__.items():
-                if field_name == "x":
-                    self.set_flat(field_name, value, full_iterate=full_iterate)
-                else:
-                    super().set_flat(field_name, value)
+                self.set_flat(field_name, value, full_iterate=full_iterate)
         elif isinstance(iterate, AcadosOcpIterate):
             for field_name, trajectory in iterate.__dict__.items():
                 for stage, value in enumerate(trajectory):
