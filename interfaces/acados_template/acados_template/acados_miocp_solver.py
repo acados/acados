@@ -1263,35 +1263,3 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                     self.set(stage, field_name, value, full_iterate=full_iterate)
         else:
             raise TypeError(f"Expected AcadosOcpIterate or AcadosOcpFlattenedIterate, got {type(iterate)}.")
-
-    def store_iterate(self, filename: str = "", overwrite: bool = False,
-                      verbose: bool = True, full_iterate: bool = False):
-        if filename == "":
-            filename = f"{self.ocp.name}_iterate.json"
-        if not overwrite and os.path.isfile(filename):
-            root, ext = os.path.splitext(filename)
-            filename = root + datetime.now().strftime('%Y-%m-%d-%H:%M:%S.%f') + (ext or '.json')
-
-        solution = {}
-        length = len(str(self.N + 1))
-        for stage in range(self.N + 1):
-            stage_string = f'{stage:0{length}d}'
-            for field_name in ["x", "u", "z", "sl", "su", "pi", "lam"]:
-                if stage < self.N or field_name in ["x", "sl", "su", "lam"]:
-                    solution[f"{field_name}_{stage_string}"] = self.get(stage, field_name, full_iterate=full_iterate)
-        solution = {key: value for key, value in solution.items() if len(value) > 0}
-        with open(filename, "w") as file:
-            json.dump(solution, file, default=make_object_json_dumpable, indent=4, sort_keys=True)
-        if verbose:
-            print("stored current iterate in ", os.path.join(os.getcwd(), filename))
-
-    def load_iterate(self, filename: str, verbose: bool = True, full_iterate: bool = False):
-        if not os.path.isfile(filename):
-            raise FileNotFoundError(f"load_iterate: failed, file does not exist: {os.path.join(os.getcwd(), filename)}")
-        with open(filename, "r") as file:
-            solution = json.load(file)
-        if verbose:
-            print(f"loading iterate {filename}")
-        for key, value in solution.items():
-            field_name, stage = key.split("_")
-            self.set(int(stage), field_name, np.asarray(value), full_iterate=full_iterate)
