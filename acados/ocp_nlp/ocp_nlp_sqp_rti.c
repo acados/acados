@@ -143,7 +143,12 @@ void ocp_nlp_sqp_rti_opts_set(void *config_, void *opts_,
     }
     else // nlp opts
     {
-        if (!strcmp(field, "rti_phase"))
+        if (!strcmp(field, "force_full_step") && *((bool *) value))
+        {
+            printf("\nerror: ocp_nlp_sqp_rti_opts_set: force_full_step is not supported for SQP_RTI.\n");
+            exit(1);
+        }
+        else if (!strcmp(field, "rti_phase"))
         {
             int* rti_phase = (int *) value;
             if (*rti_phase < 0 || *rti_phase > 2)

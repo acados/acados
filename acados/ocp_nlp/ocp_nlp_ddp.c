@@ -125,6 +125,11 @@ void ocp_nlp_ddp_opts_set(void *config_, void *opts_, const char *field, void* v
     }
     else // nlp opts
     {
+        if (!strcmp(field, "force_full_step") && *((bool *) value))
+        {
+            printf("\nerror: ocp_nlp_ddp_opts_set: force_full_step is not supported for DDP.\n");
+            exit(1);
+        }
         ocp_nlp_opts_set(config, nlp_opts, field, value);
     }
 

@@ -1256,6 +1256,8 @@ void ocp_nlp_opts_initialize_default(void *config_, void *dims_, void *opts_)
     opts->warm_start_first_qp_from_nlp = false;
     opts->eval_residual_at_max_iter = false;
 
+    opts->force_full_step = false;
+
     opts->with_anderson_acceleration = false;
     opts->anderson_activation_threshold = 1e1;
 
@@ -1602,6 +1604,11 @@ void ocp_nlp_opts_set(void *config_, void *opts_, const char *field, void* value
         {
             bool* with_oscillation_detection = (bool *) value;
             opts->with_oscillation_detection = *with_oscillation_detection;
+        }
+        else if (!strcmp(field, "force_full_step"))
+        {
+            bool* force_full_step = (bool *) value;
+            opts->force_full_step = *force_full_step;
         }
         else if (!strcmp(field, "with_anderson_acceleration"))
         {

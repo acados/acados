@@ -142,6 +142,7 @@ class AcadosOcpOptions:
         self.__timeout_max_time = 0.
         self.__timeout_heuristic = 'LAST'
         self.__with_oscillation_detection: bool = False
+        self.__force_full_step: bool = False
         self.__with_anderson_acceleration: bool = False
         self.__anderson_activation_threshold: float = 1e1
 
@@ -1320,6 +1321,30 @@ class AcadosOcpOptions:
         if not isinstance(with_oscillation_detection, bool):
             raise TypeError('Invalid with_oscillation_detection value, must be bool.')
         self.__with_oscillation_detection = with_oscillation_detection
+
+    @property
+    def force_full_step(self):
+        """
+        If True, the full QP step is always taken, i.e. the step size is 1.0 in every iteration.
+        This bypasses the globalization strategy specified in ``globalization``, including second-order corrections and
+        ``globalization_fixed_step_length``, as well as Anderson acceleration.
+
+        Regularization and (adaptive) Levenberg-Marquardt terms are not affected, as they define the QP and not the step size.
+
+        Only supported for nlp_solver_type SQP and SQP_WITH_FEASIBLE_QP, not for DDP and SQP_RTI.
+
+        Can be changed between solver calls using ``AcadosOcpSolver.options_set('force_full_step', value)``.
+
+        Type: bool
+        Default: False
+        """
+        return self.__force_full_step
+
+    @force_full_step.setter
+    def force_full_step(self, force_full_step):
+        if not isinstance(force_full_step, bool):
+            raise TypeError('Invalid force_full_step value, must be bool.')
+        self.__force_full_step = force_full_step
 
     @property
     def with_anderson_acceleration(self):

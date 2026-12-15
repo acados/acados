@@ -656,18 +656,25 @@ static void print_iteration(int iter, ocp_nlp_config *config, ocp_nlp_res *nlp_r
     ocp_nlp_opts *nlp_opts, double prev_levenberg_marquardt, int qp_status, int qp_iter)
 {
     ocp_nlp_memory *nlp_mem = mem->nlp_mem;
+
     // print iteration header
     if (iter % 10 == 0)
     {
     ocp_nlp_common_print_iteration_header();
     printf("%9s   %9s   %8s   %9s   %9s   ", "step_norm", "step_type", "lm_reg.", "||pi||", "||lam||");
-    config->globalization->print_iteration_header();
+    if (nlp_opts->force_full_step)
+        printf("%8s   ", "alpha");
+    else
+        config->globalization->print_iteration_header();
     printf("\n");
     }
     // print iteration
     ocp_nlp_common_print_iteration(iter, nlp_res);
     printf("%9.2e   %9s   %8.2e   %9.2e   %9.2e   ", mem->step_norm, mem->search_direction_type, prev_levenberg_marquardt, mem->norm_inf_pi, mem->norm_inf_lam);
-    config->globalization->print_iteration(nlp_mem->cost_value, nlp_opts->globalization, nlp_mem->globalization);
+    if (nlp_opts->force_full_step)
+        printf("%8.2e   ", mem->alpha);
+    else
+        config->globalization->print_iteration(nlp_mem->cost_value, nlp_opts->globalization, nlp_mem->globalization);
     printf("\n");
 }
 
@@ -1641,6 +1648,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     omp_set_num_threads(opts->nlp_opts->num_threads);
 #endif
 
+
     ocp_nlp_initialize_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
 
     // gradient of feasibility QP is always constant. So is Hessian, if identity Hessian is used
@@ -1817,7 +1825,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 
         /* globalization */
         // Calculate optimal QP objective (needed for globalization)
-        if (config->globalization->needs_qp_objective_value() == 1)
+        if (!nlp_opts->force_full_step && config->globalization->needs_qp_objective_value() == 1)
         {
             nlp_mem->qp_cost_value = ocp_nlp_compute_qp_objective_value(dims, nominal_qp_in, nominal_qp_out, nlp_work);
             nlp_mem->predicted_infeasibility_reduction = mem->pred_l1_inf_QP;
@@ -1828,9 +1836,16 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         acados_tic(&timer1);
 
         int globalization_status;
-        globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in,
-                                                                              nlp_out, nlp_mem, mem,
-                                                                              nlp_work, nlp_opts, &mem->alpha);
+        if (nlp_opts->force_full_step)
+        {
+            config->step_update(config, dims, nlp_in, nlp_out, nlp_mem->qp_out, nlp_opts, nlp_mem, nlp_work, nlp_out, mem, 1.0, true);
+            mem->alpha = 1.0;
+            globalization_status = ACADOS_SUCCESS;
+        }
+        else
+        {
+            globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &mem->alpha);
+        }
         if (globalization_status != ACADOS_SUCCESS)
         {
             if (nlp_opts->print_level > 1)

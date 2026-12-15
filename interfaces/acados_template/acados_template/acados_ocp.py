@@ -1380,6 +1380,10 @@ class AcadosOcp:
         if opts.with_oscillation_detection and opts.nlp_solver_type == "SQP_RTI":
             raise NotImplementedError('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.')
 
+        # force full step
+        if opts.force_full_step and opts.nlp_solver_type in ["DDP", "SQP_RTI"]:
+            raise NotImplementedError(f'force_full_step is not supported for {opts.nlp_solver_type} solver, only for SQP and SQP_WITH_FEASIBLE_QP.')
+
         # Anderson acceleration
         if opts.with_anderson_acceleration:
             if opts.nlp_solver_type == "DDP":
