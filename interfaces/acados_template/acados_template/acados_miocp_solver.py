@@ -660,8 +660,12 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     The OCP is formulated on the *original* model. Binary inputs are declared as usual, via
     ``constraints.idxbinu`` (bounds [0, 1] in ``idxbu``, ``lbu``, ``ubu``), and the solver needs
-    ``qp_solver = 'PARTIAL_CONDENSING_DAQP'`` and ``globalization = 'FIXED_STEP'`` with step length 1 (a shortened
-    step makes the binaries fractional). Dwell times and switching penalties are given per binary input::
+    ``qp_solver = 'PARTIAL_CONDENSING_DAQP'``. The MIQP step must be taken in full, since a shortened step makes the
+    binaries fractional: with ``nlp_solver_type`` ``SQP`` or ``SQP_WITH_FEASIBLE_QP``, ``solve`` sets
+    ``force_full_step`` for the MIQP iteration, so any globalization can be used (it applies to ``solve_relaxed`` and
+    ``solve_fixed_binaries``). ``SQP_RTI`` does not support ``force_full_step`` and needs
+    ``globalization = 'FIXED_STEP'`` with step length 1. ``DDP`` is not supported. Dwell times and switching
+    penalties are given per binary input::
 
         solver = AcadosMixedIntegerOcpSolver(
             ocp,
@@ -743,7 +747,14 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                  N_horizon_binary: Optional[int] = None,
                  verbose: bool = False,
                  **solver_kwargs):
-        self._check_full_step(ocp.solver_options.globalization, ocp.solver_options.globalization_fixed_step_length)
+        self.solver_created = False  # for __del__ if a check below raises
+        opts = ocp.solver_options
+        if opts.nlp_solver_type not in self.SUPPORTED_NLP_SOLVERS:
+            raise ValueError(f"AcadosMixedIntegerOcpSolver does not support nlp_solver_type = "
+                             f"'{opts.nlp_solver_type}', use one of {', '.join(self.SUPPORTED_NLP_SOLVERS)}.")
+        self._check_full_step(opts.nlp_solver_type, opts.globalization, opts.globalization_fixed_step_length)
+        # value of force_full_step outside the MIQP solve, changed by options_set
+        self._force_full_step = bool(opts.force_full_step)
         default = DwellTime(min_uptime=min_uptime, min_downtime=min_downtime,
                             max_uptime=max_uptime, max_downtime=max_downtime)
         problem, self._dwell = formulate_mixed_integer_problem(ocp, N_horizon_binary, dwell_times, default,
@@ -940,22 +951,32 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
             super().set(self.stage_index(k), "u", us_shifted[k])
 
 
+    SUPPORTED_NLP_SOLVERS = ("SQP", "SQP_WITH_FEASIBLE_QP", "SQP_RTI")
+
     @staticmethod
-    def _check_full_step(globalization: str, fixed_step_length: float) -> None:
+    def _check_full_step(nlp_solver_type: str, globalization: str, fixed_step_length: float) -> None:
         """The MIQP step must be taken in full: a shortened step moves the binary inputs back to fractional
-        values. Hence only FIXED_STEP globalization with step length 1 is supported."""
+        values. SQP and SQP_WITH_FEASIBLE_QP force the full step in ``solve`` (force_full_step); SQP_RTI does not
+        support force_full_step and needs FIXED_STEP globalization with step length 1."""
+        if nlp_solver_type != "SQP_RTI":
+            return
         if globalization != "FIXED_STEP":
-            raise ValueError("AcadosMixedIntegerOcpSolver requires globalization = 'FIXED_STEP', got "
-                             f"'{globalization}': a line search can shorten the step and make the binary inputs "
-                             "fractional.")
+            raise ValueError("AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires "
+                             f"globalization = 'FIXED_STEP', got '{globalization}': a line search can shorten the "
+                             "step and make the binary inputs fractional, and SQP_RTI does not support "
+                             "force_full_step.")
         if fixed_step_length != 1.0:
-            raise ValueError("AcadosMixedIntegerOcpSolver requires globalization_fixed_step_length = 1.0, got "
-                             f"{fixed_step_length}: a shortened step makes the binary inputs fractional.")
+            raise ValueError("AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires "
+                             f"globalization_fixed_step_length = 1.0, got {fixed_step_length}: a shortened step "
+                             "makes the binary inputs fractional.")
 
     def options_set(self, field_, value_):
         if field_ == "globalization_fixed_step_length":
-            self._check_full_step("FIXED_STEP", value_)
-        return super().options_set(field_, value_)
+            self._check_full_step(self.ocp.solver_options.nlp_solver_type, "FIXED_STEP", value_)
+        status = super().options_set(field_, value_)
+        if field_ == "force_full_step":
+            self._force_full_step = bool(value_)
+        return status
 
     def reset(self, *args, **kwargs):
         """Reset the solver. A reset may restore the original constraint bounds, so the dwell bounds are set again."""
@@ -999,16 +1020,20 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         # always solved. Only tol_stat is changed: options_set also forwards it to the QP solver, which DAQP
         # ignores, whereas tol_ineq sets DAQP's primal feasibility tolerance.
         # SQP_RTI performs exactly one QP and has no such check.
+        # SQP and SQP_WITH_FEASIBLE_QP take the MIQP step in full via force_full_step, independent of the
+        # globalization; SQP_RTI has FIXED_STEP globalization with step length 1, see _check_full_step.
         if self.ocp.solver_options.nlp_solver_type == "SQP_RTI":
             status = super().solve()
         else:
-            self.options_set("nlp_solver_max_iter", 1)
-            self.options_set("tol_stat", 0.0)
+            super().options_set("nlp_solver_max_iter", 1)
+            super().options_set("tol_stat", 0.0)
+            super().options_set("force_full_step", True)
             try:
                 status = super().solve()
             finally:
-                self.options_set("tol_stat", float(self.ocp.solver_options.nlp_solver_tol_stat))
-                self.options_set("nlp_solver_max_iter", self.ocp.solver_options.nlp_solver_max_iter)
+                super().options_set("force_full_step", self._force_full_step)
+                super().options_set("tol_stat", float(self.ocp.solver_options.nlp_solver_tol_stat))
+                super().options_set("nlp_solver_max_iter", self.ocp.solver_options.nlp_solver_max_iter)
 
         # with max_iter = 1, MAXITER (2) means that the MIQP step was taken
         self._status = status if status != 2 else 0

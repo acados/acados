@@ -24,7 +24,9 @@ Checks:
   3. relaxed problem is a lower bound; binary horizon,
   4. closed loop: the applied heater signal respects the dwell times,
   5. multiphase formulation (N_horizon_binary at creation): same solution as the single-phase formulation with the
-     binary horizon set at solve time, with and without switching penalty; closed loop with shift_solution.
+     binary horizon set at solve time, with and without switching penalty; closed loop with shift_solution,
+  6. solver options: DDP is rejected, SQP_RTI requires FIXED_STEP with step length 1; SQP forces the full MIQP
+     step (force_full_step) with any globalization, which stays active in the other solves.
 Run with pytest or as a script.
 """
 
@@ -43,11 +45,13 @@ MIN_UP, MIN_DOWN = 3, 2
 K12, K2 = 0.3, 0.15
 P_HEAT, G_TRIM = 0.6, 0.05
 T_REF = 1.0
+DWELL_TIMES = {1: DwellTime(min_uptime=MIN_UP, min_downtime=MIN_DOWN)}  # the heater s = u[1]
 A = np.array([[1 - DT * K12, DT * K12], [DT * K12, 1 - DT * (K12 + K2)]])
 B = DT * np.array([[G_TRIM, P_HEAT], [0.0, 0.0]])  # u = [c, s]
 
 
-def create_ocp(name: str, mixed_integer: bool) -> AcadosOcp:
+def create_ocp(name: str, mixed_integer: bool, nlp_solver_type: str = "SQP_RTI",
+               globalization: str = "FIXED_STEP", fixed_step_length: float = 1.0) -> AcadosOcp:
     model = AcadosModel()
     model.name = name
     x = ca.SX.sym("x", 2)
@@ -65,7 +69,9 @@ def create_ocp(name: str, mixed_integer: bool) -> AcadosOcp:
     opts.N_horizon = N
     opts.tf = N * DT
     opts.integrator_type = "DISCRETE"
-    opts.nlp_solver_type = "SQP_RTI"  # the problem is a QP, one RTI iteration solves it
+    opts.nlp_solver_type = nlp_solver_type  # the problem is a QP, one RTI iteration solves it
+    opts.globalization = globalization
+    opts.globalization_fixed_step_length = fixed_step_length
     opts.hessian_approx = "GAUSS_NEWTON"
     opts.qp_solver = "PARTIAL_CONDENSING_DAQP" if mixed_integer else "FULL_CONDENSING_DAQP"
 
@@ -116,7 +122,7 @@ def dwell_ok(hist_newest_first, s_seq) -> bool:
 def make_solvers():
     mi = AcadosMixedIntegerOcpSolver(
         create_ocp("mi_dwell", mixed_integer=True),
-        dwell_times={1: DwellTime(min_uptime=MIN_UP, min_downtime=MIN_DOWN)},
+        dwell_times=DWELL_TIMES,
     )
     # note: the brute force below also tries binary sequences that make the QP infeasible, the solver reports these
     reference = AcadosOcpSolver(create_ocp("ref_dwell", mixed_integer=False), verbose=False)
@@ -268,9 +274,71 @@ def test_closed_loop(mi: AcadosMixedIntegerOcpSolver, n_steps: int = 50):
     print("closed loop ok; max T1 =", max(t[0] for t in traj))
 
 
+def expect_value_error(fun, match: str):
+    try:
+        fun()
+    except ValueError as err:
+        assert match in str(err), str(err)
+    else:
+        raise AssertionError(f"expected a ValueError containing '{match}'")
+
+
+def test_solver_option_checks(mi: AcadosMixedIntegerOcpSolver):
+    """DDP is not supported. SQP_RTI does not support force_full_step: only FIXED_STEP globalization with step
+    length 1 is allowed."""
+    # the checks raise before any code is generated
+    invalid = [
+        ("mi_ddp", dict(nlp_solver_type="DDP"), "DDP"),
+        ("mi_rti_merit", dict(globalization="MERIT_BACKTRACKING"), "FIXED_STEP"),
+        ("mi_rti_half_step", dict(fixed_step_length=0.5), "globalization_fixed_step_length"),
+    ]
+    for name, options, match in invalid:
+        expect_value_error(lambda: AcadosMixedIntegerOcpSolver(create_ocp(name, True, **options),
+                                                               dwell_times=DWELL_TIMES), match)
+    expect_value_error(lambda: mi.options_set("globalization_fixed_step_length", 0.5),
+                       "globalization_fixed_step_length")
+    print("solver option checks ok")
+
+
+def make_sqp_solvers():
+    """SQP solvers with globalizations that shorten the step: MERIT_BACKTRACKING and FIXED_STEP with length 0.5."""
+    merit = AcadosMixedIntegerOcpSolver(
+        create_ocp("mi_sqp_merit", True, nlp_solver_type="SQP", globalization="MERIT_BACKTRACKING"),
+        dwell_times=DWELL_TIMES)
+    half_step = AcadosMixedIntegerOcpSolver(
+        create_ocp("mi_sqp_half_step", True, nlp_solver_type="SQP", fixed_step_length=0.5), dwell_times=DWELL_TIMES)
+    return merit, half_step
+
+
+def test_force_full_step(half_step: AcadosMixedIntegerOcpSolver):
+    """With step length 0.5, the MIQP step is still taken in full, and force_full_step is restored afterwards."""
+    x0, u_history = np.array([0.2, 0.1]), np.array([1, 0, 0], dtype=float).reshape(3, 1)
+    # step length changes at runtime are allowed for SQP
+    half_step.options_set("globalization_fixed_step_length", 0.5)
+
+    for user_force_full_step in [False, True]:
+        half_step.options_set("force_full_step", user_force_full_step)
+        half_step.reset()
+        half_step.solve_for_x0(x0, u_history=u_history)
+        s = np.array([half_step.get(k, "u")[1] for k in range(N)])
+        assert np.all(np.minimum(np.abs(s), np.abs(s - 1)) < 1e-8), f"not binary: {s}"
+        assert dwell_ok(u_history[:, 0], np.round(s).astype(int)), f"dwell times violated by {s}"
+
+        # relaxed solve from scratch: the user setting of force_full_step applies again
+        half_step.reset()
+        half_step.solve_for_x0_relaxed(x0, u_history=u_history)
+        sqp_iter = half_step.get_stats("sqp_iter")
+        if user_force_full_step:
+            assert sqp_iter <= 2, f"full steps solve the QP in one iteration, got {sqp_iter}"
+        else:
+            assert sqp_iter > 2, f"half steps need several iterations, got {sqp_iter}"
+    half_step.options_set("force_full_step", False)
+    print("force full step ok")
+
+
 def make_multiphase_solvers(switching_penalty: bool):
     """Single-phase solver (binary horizon set at solve time) and multiphase solver (binary horizon N_BIN)."""
-    kwargs = dict(dwell_times={1: DwellTime(min_uptime=MIN_UP, min_downtime=MIN_DOWN)})
+    kwargs = dict(dwell_times=DWELL_TIMES)
     if switching_penalty:
         kwargs["switching_penalties"] = {1: SwitchingPenalty(w_lin=0.01, w_quad=0.2)}
     tag = "_sw" if switching_penalty else ""
@@ -388,6 +456,26 @@ try:  # pytest fixtures; the script mode below does not need pytest
     def reference(solvers):
         return solvers[1]
 
+    @pytest.fixture(scope="module")
+    def sqp_solvers():
+        return make_sqp_solvers()
+
+    @pytest.fixture
+    def merit(sqp_solvers):
+        sqp_solvers[0].reset()
+        return sqp_solvers[0]
+
+    @pytest.fixture
+    def half_step(sqp_solvers):
+        sqp_solvers[1].reset()
+        return sqp_solvers[1]
+
+    def test_sqp_merit_against_brute_force(merit, reference):
+        test_against_brute_force(merit, reference)
+
+    def test_sqp_merit_fixed_binaries(merit, reference):
+        test_fixed_binaries(merit, reference)
+
     @pytest.fixture(scope="module", params=[False, True], ids=["no_switching", "switching"])
     def multiphase_solvers(request):
         return (*make_multiphase_solvers(request.param), request.param)
@@ -416,6 +504,12 @@ def main():
     test_fixed_binaries(mi_solver, ref_solver)
     mi_solver.reset()
     test_closed_loop(mi_solver)
+    test_solver_option_checks(mi_solver)
+    merit, half_step = make_sqp_solvers()
+    test_against_brute_force(merit, ref_solver)
+    merit.reset()
+    test_fixed_binaries(merit, ref_solver)
+    test_force_full_step(half_step)
     for switching_penalty in [False, True]:
         single, multi = make_multiphase_solvers(switching_penalty)
         test_multiphase_structure(multi, switching_penalty)
