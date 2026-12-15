@@ -29,16 +29,9 @@ def create_solver(nlp_solver_type: str, globalization: str, name: str, force_ful
 
 def solve(solver: AcadosOcpSolver, x0: np.ndarray):
     """solve from a default initialization without resetting any solver memory"""
-    for i in range(N+1):
-        solver.set(i, 'x', x0)
-        solver.set(i, 'lam', np.zeros_like(solver.get(i, 'lam')))
-        if i < N:
-            solver.set(i, 'u', np.zeros((1,)))
-            solver.set(i, 'pi', np.zeros((4,)))
-            for field in ['sl', 'su']:
-                solver.set(i, field, np.zeros_like(solver.get(i, field)))
     solver.set(0, 'lbx', x0)
     solver.set(0, 'ubx', x0)
+    solver.reset(reset_x_to_x0_bar=True)
     solver.solve()
     return solver.get_iterate()
 
