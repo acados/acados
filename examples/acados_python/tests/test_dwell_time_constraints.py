@@ -26,7 +26,9 @@ Checks:
   5. multiphase formulation (N_horizon_binary at creation): same solution as the single-phase formulation with the
      binary horizon set at solve time, with and without switching penalty; closed loop with shift_solution,
   6. solver options: DDP is rejected, SQP_RTI requires FIXED_STEP with step length 1; SQP forces the full MIQP
-     step (force_full_step) with any globalization, which stays active in the other solves.
+     step (force_full_step) with any globalization, which stays active in the other solves,
+  7. l1 switching penalty w_lin |b_{k-1} - b_k| via soft linear constraints: slack layout next to soft constraints of
+     the user, slacks equal |b_{k-1} - b_k|, MIQP solution == brute force including the penalty.
 Run with pytest or as a script.
 """
 
@@ -440,6 +442,91 @@ def test_multiphase_closed_loop(single: AcadosMixedIntegerOcpSolver, multi: Acad
     print("multiphase closed loop heater signal:", "".join(map(str, applied)))
 
 
+W_L1 = 0.05  # weight of the l1 switching penalty
+
+
+def create_ocp_with_user_slacks(name: str) -> AcadosOcp:
+    """create_ocp with an inactive soft bound on T2 and an inactive soft linear constraint, to test that the slacks
+    of the l1 switching penalty are placed after those of the user (path: [sbx, sg], initial stage: [sg])."""
+    ocp = create_ocp(name, mixed_integer=True)
+    con, cost = ocp.constraints, ocp.cost
+    con.idxbx, con.lbx, con.ubx = np.array([0, 1]), np.array([-5.0, -100.0]), np.array([1.8, 100.0])
+    con.idxsbx = np.array([1])
+    con.C = np.vstack((con.C, [[1.0, 1.0]]))
+    con.D = np.vstack((con.D, np.zeros((1, 2))))
+    con.lg, con.ug = np.append(con.lg, -100.0), np.append(con.ug, 100.0)
+    con.idxsg = np.array([1])
+    cost.zl, cost.zu, cost.Zl, cost.Zu = [np.array(v) for v in ([5.0, 6.0], [5.0, 6.0], [1.0, 2.0], [1.0, 2.0])]
+    cost.zl_0, cost.zu_0, cost.Zl_0, cost.Zu_0 = [np.array(v) for v in ([6.0], [6.0], [2.0], [2.0])]
+    return ocp
+
+
+def n_switches(hist_newest_first, s_seq) -> int:
+    seq = [hist_newest_first[0]] + list(s_seq)  # b_{-1}, b_0, ..., b_{N-1}
+    return int(np.sum(np.abs(np.diff(seq))))
+
+
+def test_l1_switching_penalty(reference: AcadosOcpSolver):
+    for bad in (dict(w_lin=-1.0), dict(w_quad=-1.0)):
+        try:
+            SwitchingPenalty(**bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"expected a ValueError for {bad}")
+
+    # LINEAR_LS cost with w_quad = 0: the l1 term needs no least-squares residual
+    mi = AcadosMixedIntegerOcpSolver(create_ocp_with_user_slacks("mi_l1"), dwell_times=DWELL_TIMES,
+                                     switching_penalties={1: SwitchingPenalty(w_lin=W_L1)})
+    ocp = mi.ocp
+    assert ocp.dims.ny == 3 and mi.switching_yref.size == 0, "no quadratic residual for w_quad = 0"
+    assert list(mi.switching_l1_idx) == [2], "l1 row appended after the linear constraints of the user"
+    assert list(ocp.constraints.idxsg) == [1, 2]
+    assert np.allclose(ocp.cost.zl, [5.0, 6.0, W_L1]) and np.allclose(ocp.cost.zu, [5.0, 6.0, W_L1])
+    assert np.allclose(ocp.cost.Zl, [1.0, 2.0, 0.0]) and np.allclose(ocp.cost.Zu, [1.0, 2.0, 0.0])
+    assert np.allclose(ocp.cost.zl_0, [6.0, W_L1]) and np.allclose(ocp.cost.Zl_0, [2.0, 0.0])
+    assert ocp.dims.ns == 3 and ocp.dims.ns_0 == 2
+
+    cases = [(np.array([0.0, 0.0]), [0, 0, 0]), (np.array([0.2, 0.1]), [1, 0, 0]),
+             (np.array([0.7, 0.5]), [1, 1, 1])]
+    for x0, hist in cases:
+        u_history = np.array(hist, dtype=float).reshape(3, 1)
+        mi.reset()
+        mi.solve_for_x0(x0, u_history=u_history)
+        s_mi = np.array([mi.get(k, "u")[1] for k in range(N)])
+        assert np.all(np.minimum(np.abs(s_mi), np.abs(s_mi - 1)) < 1e-8), f"{x0}, {hist}: not binary: {s_mi}"
+        s_mi = np.round(s_mi).astype(int)
+        assert dwell_ok(hist, s_mi)
+
+        # the slacks of the l1 rows are |b_{k-1} - b_k| (stage 0: after the soft g row of the user, else after
+        # the soft bx and g rows); the slacks of the user are inactive
+        b = [hist[0]] + list(s_mi)
+        for k in range(N):
+            sl, su = mi.get(k, "sl"), mi.get(k, "su")
+            j = 1 if k == 0 else 2
+            assert abs(sl[j] + su[j] - abs(b[k] - b[k + 1])) < 1e-7, f"stage {k}: sl = {sl}, su = {su}, b = {b}"
+            assert np.all(np.abs(np.delete(sl + su, j)) < 1e-7)
+        cost_mi = mi.get_cost()
+
+        best, best_seq = np.inf, None
+        for s_seq in itertools.product([0, 1], repeat=N):
+            if not dwell_ok(hist, s_seq):
+                continue
+            status, cost = solve_fixed_binary(reference, x0, s_seq)
+            cost += W_L1 * n_switches(hist, s_seq)
+            if status == 0 and cost < best:
+                best, best_seq = cost, s_seq
+        assert abs(cost_mi - best) <= 1e-6 * max(1.0, abs(best)), \
+            f"{x0}, {hist}: MIQP cost {cost_mi} (s = {s_mi}) vs brute force {best} (s = {best_seq})"
+        print(f"x0 = {x0}, hist = {hist}: s = {s_mi}, {n_switches(hist, s_mi)} switches, "
+              f"cost = {cost_mi:.6f} == brute force {best:.6f}")
+
+        # fixed binaries: same cost, the l1 term is part of it
+        mi.solve_for_x0_fixed_binaries(x0, u_history=u_history)
+        assert abs(mi.get_cost() - cost_mi) <= 1e-6 * max(1.0, abs(cost_mi))
+    print("l1 switching penalty ok")
+
+
 try:  # pytest fixtures; the script mode below does not need pytest
     import pytest
 
@@ -510,6 +597,7 @@ def main():
     merit.reset()
     test_fixed_binaries(merit, ref_solver)
     test_force_full_step(half_step)
+    test_l1_switching_penalty(ref_solver)
     for switching_penalty in [False, True]:
         single, multi = make_multiphase_solvers(switching_penalty)
         test_multiphase_structure(multi, switching_penalty)
