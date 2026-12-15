@@ -25,7 +25,7 @@ from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 
 
-from .utils import RemovedAttribute
+from .utils import RemovedAttribute, check_ext_cost_custom_hess_shape
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
@@ -261,8 +261,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost_0) == 1:
                 raise ValueError('cost_expr_ext_cost_0 should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess_0):
-                if model.cost_expr_ext_cost_custom_hess_0.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess_0 should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess_0, 'cost_expr_ext_cost_custom_hess_0', dims)
 
 
     def _make_consistent_cost_path(self, verbose: bool = True):
@@ -334,8 +333,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost) == 1:
                 raise ValueError('cost_expr_ext_cost should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess):
-                if model.cost_expr_ext_cost_custom_hess.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess, 'cost_expr_ext_cost_custom_hess', dims)
 
 
     def _make_consistent_cost_terminal(self, verbose: bool = True):
@@ -1377,6 +1375,10 @@ class AcadosOcp:
         if opts.nlp_solver_warm_start_first_qp_from_nlp and (opts.qp_solver != "PARTIAL_CONDENSING_HPIPM" or opts.qp_solver_cond_N != opts.N_horizon):
             raise NotImplementedError('nlp_solver_warm_start_first_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N.')
 
+        # oscillation detection
+        if opts.with_oscillation_detection and opts.nlp_solver_type == "SQP_RTI":
+            raise NotImplementedError('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.')
+
         # Anderson acceleration
         if opts.with_anderson_acceleration:
             if opts.nlp_solver_type == "DDP":
@@ -1701,7 +1703,7 @@ class AcadosOcp:
                 generate_c_code_implicit_ode(context, model, model_dir)
             elif self.solver_options.integrator_type == 'IRK_WITH_DISCRETE':
                 if self.dims.nx_cont > 0:
-                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont)
+                    generate_c_code_implicit_ode(context, model, model_dir, nx_cont=self.dims.nx_cont, nu_cont=self.dims.nu_cont)
                 if self.dims.nx - self.dims.nx_cont > 0:
                     generate_c_code_discrete_dynamics(context, model, model_dir)
             elif self.solver_options.integrator_type == 'GNSF_WITH_DISCRETE':

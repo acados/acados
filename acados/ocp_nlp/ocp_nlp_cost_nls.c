@@ -357,7 +357,7 @@ acados_size_t ocp_nlp_cost_nls_workspace_calculate_size(void *config_, void *dim
     size += 1 * blasfeo_memsize_dmat(nu + nx, nu + nx);  // tmp_nv_nv
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);  // Cyt_tilde
     size += 1 * blasfeo_memsize_dmat(nx + nu, nx);       // S_forw_t
-    size += 1 * blasfeo_memsize_dmat(nz, ny);           // Vz
+    size += 1 * blasfeo_memsize_dmat(ny, nz);           // Vz
     size += 1 * blasfeo_memsize_dvec(ny);                // tmp_ny
     size += 1 * blasfeo_memsize_dvec(2*ns);              // tmp_2ns
     size += 1 * blasfeo_memsize_dvec(nz);           // tmp_nz
@@ -394,7 +394,7 @@ static void ocp_nlp_cost_nls_cast_workspace(void *config_, void *dims_, void *op
     assign_and_advance_blasfeo_dmat_mem(nu + nx, nu + nx, &work->tmp_nv_nv, &c_ptr);
 
     // Vz
-    assign_and_advance_blasfeo_dmat_mem(nz, ny, &work->Vz, &c_ptr);
+    assign_and_advance_blasfeo_dmat_mem(ny, nz, &work->Vz, &c_ptr);
 
     // Cyt_tilde
     assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &work->Cyt_tilde, &c_ptr);

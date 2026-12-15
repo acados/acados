@@ -316,12 +316,17 @@ def generate_c_code_explicit_ode(context: GenerateContext, model: AcadosModel, m
     _add_explicit_ode_function_definitions(context, model.name, model.x, model.u, model.p, model.f_expl_expr, model_dir)
 
 
-def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str, nx_cont: Optional[int] = None):
+def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str, nx_cont: Optional[int] = None, nu_cont: Optional[int] = None):
 
     # load model
     x = model.x if nx_cont is None else model.x[-nx_cont:]
     xdot = model.xdot
-    u = model.u if nx_cont is None else ca.vertcat(model.u, model.x[:-nx_cont])
+
+    if nx_cont is None or nu_cont is None or nu_cont <= casadi_length(model.u):
+        u = model.u
+    else:
+        u = ca.vertcat(model.u, model.x[:-nx_cont])
+
     z = model.z
     p = model.p
     t = model.t
@@ -570,7 +575,14 @@ def generate_c_code_external_cost(context: GenerateContext, model: AcadosModel, 
     hess_z_ux = hess_uxz[nunx:, :nunx]
 
     if not is_empty(custom_hess):
-        hess_ux = custom_hess
+        if custom_hess.shape == (nunx, nunx):
+            # custom Hessian wrt (u, x), the terms involving z are computed exactly
+            hess_ux = custom_hess
+        else:
+            # custom Hessian wrt (u, x, z), shape checked in AcadosOcp.make_consistent
+            hess_ux = custom_hess[:nunx, :nunx]
+            hess_z = custom_hess[nunx:, nunx:]
+            hess_z_ux = custom_hess[nunx:, :nunx]
 
     # lower triangular is sufficient
     hess_ux = ca.tril(hess_ux)

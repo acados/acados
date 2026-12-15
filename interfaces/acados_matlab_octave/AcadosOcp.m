@@ -1583,6 +1583,11 @@ classdef AcadosOcp < handle
                 self.zoro_description.make_consistent(self.dims, self.code_gen_options);
             end
 
+            % oscillation detection
+            if opts.with_oscillation_detection && strcmp(opts.nlp_solver_type, "SQP_RTI")
+                error('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.');
+            end
+
             % Anderson acceleration
             if opts.with_anderson_acceleration
                 if strcmp(opts.nlp_solver_type, "DDP")
@@ -2051,9 +2056,21 @@ classdef AcadosOcp < handle
 
         function template_list = get_external_function_header_templates(self)
             template_list = {};
-            template_list{end+1} = {'model.in.h', [self.model.name, '_model.h'], [self.model.name, '_model']};
-            template_list{end+1} = {'cost.in.h', [self.model.name, '_cost.h'], [self.model.name, '_cost']};
-            template_list{end+1} = {'constraints.in.h', [self.model.name, '_constraints.h'], [self.model.name, '_constraints']};
+
+            if self.solver_options.N_horizon > 0
+                template_list{end+1} = {'model.in.h', [self.model.name, '_model.h'], [self.model.name, '_model']};
+            end
+
+            dims = self.dims;
+            if any([dims.nh, dims.nh_e, dims.nh_0, dims.nphi, dims.nphi_e, dims.nphi_0] > 0)
+                template_list{end+1} = {'constraints.in.h', [self.model.name, '_constraints.h'], [self.model.name, '_constraints']};
+            end
+
+            if isempty(self.cost.cost_type) || ~strcmp(self.cost.cost_type, 'LINEAR_LS') || ...
+                    isempty(self.cost.cost_type_0) || ~strcmp(self.cost.cost_type_0, 'LINEAR_LS') || ...
+                    isempty(self.cost.cost_type_e) || ~strcmp(self.cost.cost_type_e, 'LINEAR_LS')
+                template_list{end+1} = {'cost.in.h', [self.model.name, '_cost.h'], [self.model.name, '_cost']};
+            end
         end
 
         function dump_to_json(self, json_file)

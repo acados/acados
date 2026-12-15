@@ -64,6 +64,7 @@ jobs:
         python test_qp_sparsity.py
         python test_hpipm_factorization_stats.py
         python test_simplex_feas_detect.py
+        python test_ext_qp_res_sqp.py
 
     - name: tests
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
@@ -71,6 +72,7 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         python reset_test.py
+        python test_reset_internal_memory.py
         python static_lib_test.py
         python test_cython_ctypes.py
         python main_test.py
@@ -96,6 +98,7 @@ jobs:
         python test_dwell_time_reformulation.py
         python test_parametric_nonlinear_constraint_h.py
         python test_sim_dae.py
+        python test_irk_jac_reuse_refresh.py
         python test_gnsf_regression.py
         python test_dae_external_hess.py
         python sparse_param_test.py
@@ -194,6 +197,18 @@ jobs:
         pip install -e .
         cd ..
         python test_casados.py
+
+    - name: AcadosFatrop
+      working-directory: ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/ocp
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        # fatrop is installed with acados (ACADOS_WITH_FATROP); its CMake config needs the one of BLASFEO,
+        # which is in share/, not in the build artifacts
+        cmake --install ${{ github.workspace }}/build/external/blasfeo --prefix ${{ github.workspace }}
+        python test_fatrop_native.py
+        cd ${{ github.workspace }}/examples/acados_python/mocp_transition_example
+        python test_fatrop_native_mocp.py
 
     - name: Anderson_acceleration
       working-directory: ${{ github.workspace }}/examples/acados_python/anderson_acceleration
@@ -486,6 +501,14 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         python convex_problem_globalization_necessary.py
+
+    - name: python_oscillation_detection
+      working-directory: ${{ github.workspace }}/examples/acados_python/convex_problem_globalization_needed
+      shell: bash
+      run: |
+        source ${{ github.workspace }}/acadosenv/bin/activate
+        python convex_problem_with_oscillations.py
+        python convex_problem_two_cycles_oscillation.py
 
     - name: python_max_iter_termination_test
       working-directory: ${{ github.workspace }}/examples/acados_python/max_iter_test
@@ -1031,6 +1054,12 @@ jobs:
       if: always()
       with:
         command: cd ${{ github.workspace }}/examples/acados_matlab_octave/test; simulink_sparse_param_test
+
+    - name: Run Simulink solver options test
+      uses: matlab-actions/run-command@v2
+      if: always()
+      with:
+        command: cd ${{ github.workspace }}/examples/acados_matlab_octave/test; simulink_solver_options_test
 
 
   octave_test:

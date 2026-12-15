@@ -895,6 +895,25 @@ void ocp_nlp_globalization_merit_backtracking_initialize_memory(void *config_,
     return;
 }
 
+void ocp_nlp_globalization_merit_backtracking_memory_reset(void *config_, void *dims_,
+    void *nlp_opts_, void *nlp_mem_, void *nlp_work_)
+{
+    ocp_nlp_dims *dims = dims_;
+    ocp_nlp_memory *nlp_mem = nlp_mem_;
+    ocp_nlp_workspace *nlp_work = nlp_work_;
+    ocp_nlp_globalization_merit_backtracking_memory *mem = nlp_mem->globalization;
+
+    mem->alpha = 0.0;
+    mem->step_norm = 0.0;
+
+    // merit function weights
+    int N = dims->N;
+    for (int i = 0; i < N; i++)
+        blasfeo_dvecse(dims->nx[i+1], 0.0, nlp_work->weight_merit_fun->pi+i, 0);
+    for (int i = 0; i <= N; i++)
+        blasfeo_dvecse(2*dims->ni[i], 0.0, nlp_work->weight_merit_fun->lam+i, 0);
+}
+
 void ocp_nlp_globalization_merit_backtracking_config_initialize_default(ocp_nlp_globalization_config *config)
 {
     // opts
@@ -913,4 +932,5 @@ void ocp_nlp_globalization_merit_backtracking_config_initialize_default(ocp_nlp_
     config->needs_objective_value = &ocp_nlp_globalization_merit_backtracking_needs_objective_value;
     config->needs_qp_objective_value = &ocp_nlp_globalization_merit_backtracking_needs_qp_objective_value;
     config->initialize_memory = &ocp_nlp_globalization_merit_backtracking_initialize_memory;
+    config->memory_reset = &ocp_nlp_globalization_merit_backtracking_memory_reset;
 }

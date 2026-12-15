@@ -146,6 +146,34 @@ static const double p_global_init[] = {
     return capsule;
 }
 
+int {{ name }}_acados_update_time_steps({{ name }}_solver_capsule* capsule, int N, double* new_time_steps)
+{
+{% if solver_options.N_horizon == 0 %}
+    printf("\nacados_update_time_steps() not implemented, since N_horizon = 0!\n\n");
+    exit(1);
+{% else %}
+    if (N != capsule->nlp_solver_plan->N) {
+        fprintf(stderr, "{{ name }}_acados_update_time_steps: given number of time steps (= %d) " \
+            "differs from the currently allocated number of " \
+            "time steps (= %d)!\n" \
+            "Please recreate with new discretization and provide a new vector of time_stamps!\n",
+            N, capsule->nlp_solver_plan->N);
+        return 1;
+    }
+
+    ocp_nlp_config * nlp_config = capsule->nlp_config;
+    ocp_nlp_dims * nlp_dims = capsule->nlp_dims;
+    ocp_nlp_in * nlp_in = capsule->nlp_in;
+
+    for (int i = 0; i < N; i++)
+    {
+        ocp_nlp_in_set(nlp_config, nlp_dims, nlp_in, i, "Ts", &new_time_steps[i]);
+        ocp_nlp_cost_model_set(nlp_config, nlp_dims, nlp_in, i, "scaling", &new_time_steps[i]);
+    }
+    return 0;
+{% endif %}
+}
+
 
 int {{ name }}_acados_free_capsule({{ name }}_solver_capsule *capsule)
 {
@@ -404,8 +432,12 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
   {%- endif %}
   {%- if mocp_opts.integrator_type[jj] in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] -%}
     int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
+    int nu_cont = {{ phases_dims[jj].nu_cont }};
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+    {
         ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
+        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+    }
   {%- endif %}
 {%- endfor %}{# phases loop !#}
 
@@ -2392,6 +2424,7 @@ void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
     bool tmp_bool;
     int newton_iter_val;
     double newton_tol_val;
+    double jac_reuse_refresh_ratio_val;
     /************************************************
     *  opts
     ************************************************/
@@ -2451,6 +2484,9 @@ void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
 
     double globalization_funnel_kappa = {{ solver_options.globalization_funnel_kappa }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_kappa", &globalization_funnel_kappa);
+
+    double globalization_funnel_fraction_switching_condition = {{ solver_options.globalization_funnel_fraction_switching_condition }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_fraction_switching_condition", &globalization_funnel_fraction_switching_condition);
 
     double globalization_funnel_initial_penalty_parameter = {{ solver_options.globalization_funnel_initial_penalty_parameter }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_initial_penalty_parameter", &globalization_funnel_initial_penalty_parameter);
@@ -2687,6 +2723,9 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_only_available_residuals", &rti_log_only_available_residuals);
 {%- endif %}
 
+    bool with_oscillation_detection = {{ solver_options.with_oscillation_detection }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_oscillation_detection", &with_oscillation_detection);
+
     bool with_anderson_acceleration = {{ solver_options.with_anderson_acceleration }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_anderson_acceleration", &with_anderson_acceleration);
 
@@ -2793,6 +2832,11 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     newton_tol_val = {{ solver_options.sim_method_newton_tol }};
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_newton_tol", &newton_tol_val);
+
+    // sim_method_jac_reuse_refresh_ratio
+    jac_reuse_refresh_ratio_val = {{ solver_options.sim_method_jac_reuse_refresh_ratio }};
+    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse_refresh_ratio", &jac_reuse_refresh_ratio_val);
 
     // possibly varying: sim_method_num_steps, sim_method_num_stages, sim_method_jac_reuse, sim_method_exploit_singly_implicit
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
@@ -3058,6 +3102,9 @@ int {{ name }}_acados_reset({{ name }}_solver_capsule* capsule, int reset_qp_sol
 
     // reset integrator memory
     ocp_nlp_solver_reset_integrator_memory(nlp_solver, nlp_in, nlp_out);
+
+    // reset internal solver memory: globalization, adaptive Levenberg-Marquardt, oscillation detection, timeout heuristic
+    ocp_nlp_solver_reset_internal_memory(nlp_solver, nlp_in, nlp_out);
 
 {%- if solver_options.qp_solver == 'PARTIAL_CONDENSING_HPIPM' %}
     // get qp_status: if NaN -> reset memory

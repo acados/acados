@@ -53,6 +53,7 @@ class AcadosOcpOptions:
         self.__sim_method_newton_iter = 3
         self.__sim_method_newton_tol = 0.0
         self.__sim_method_jac_reuse = 0
+        self.__sim_method_jac_reuse_refresh_ratio = 0.0
         self.__sim_method_exploit_singly_implicit = True
         self.__shooting_nodes = None
         self.__time_steps = None
@@ -140,6 +141,7 @@ class AcadosOcpOptions:
         self.__store_iterates: bool = False
         self.__timeout_max_time = 0.
         self.__timeout_heuristic = 'LAST'
+        self.__with_oscillation_detection: bool = False
         self.__with_anderson_acceleration: bool = False
         self.__anderson_activation_threshold: float = 1e1
 
@@ -907,6 +909,27 @@ class AcadosOcpOptions:
         self.__sim_method_jac_reuse = use_int_or_cast_to_1d_nparray(sim_method_jac_reuse, 'sim_method_jac_reuse')
 
     @property
+    def sim_method_jac_reuse_refresh_ratio(self):
+        """
+        Fraction of the previous Newton step above which a reused jacobian
+        is evaluated and factorized again (IRK only, with sim_method_jac_reuse = 1).
+        Where the jacobian at the Newton seed differs strongly from the one at the
+        solution, the simplified iteration stalls or diverges; a refresh after a step
+        that contracted by less than this ratio restores convergence.
+        Type: float >= 0; 0.0: never refresh.
+        Default: 0.0
+        """
+        return self.__sim_method_jac_reuse_refresh_ratio
+
+    @sim_method_jac_reuse_refresh_ratio.setter
+    def sim_method_jac_reuse_refresh_ratio(self, sim_method_jac_reuse_refresh_ratio):
+        if isinstance(sim_method_jac_reuse_refresh_ratio, float) and sim_method_jac_reuse_refresh_ratio >= 0:
+            self.__sim_method_jac_reuse_refresh_ratio = sim_method_jac_reuse_refresh_ratio
+        else:
+            raise ValueError('Invalid sim_method_jac_reuse_refresh_ratio value. '
+                             'sim_method_jac_reuse_refresh_ratio must be a nonnegative float.')
+
+    @property
     def sim_method_exploit_singly_implicit(self):
         """
         Boolean determining if jacobians are reused, exploiting singly explicit structure in SDIRK methods.
@@ -1138,7 +1161,7 @@ class AcadosOcpOptions:
 
         When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start > 1.
+        NOTE: Only used if qp_solver_warm_start < 2.
 
         Type: int >= 0
         Default: 2
@@ -1278,6 +1301,25 @@ class AcadosOcpOptions:
             self.__as_rti_iter = as_rti_iter
         else:
             raise ValueError('Invalid as_rti_iter value. as_rti_iter must be a nonnegative int.')
+
+    @property
+    def with_oscillation_detection(self):
+        """
+        Flag indicating whether oscillations of the NLP residual should be detected.
+        If the residual does not decrease sufficiently over a window of iterations, a Levenberg-Marquardt damping
+        is activated, and increased on every further detection; while the residual decreases, the damping is halved.
+        Supported for nlp_solver_type SQP, SQP_WITH_FEASIBLE_QP and DDP.
+
+        Type: bool
+        Default: False
+        """
+        return self.__with_oscillation_detection
+
+    @with_oscillation_detection.setter
+    def with_oscillation_detection(self, with_oscillation_detection):
+        if not isinstance(with_oscillation_detection, bool):
+            raise TypeError('Invalid with_oscillation_detection value, must be bool.')
+        self.__with_oscillation_detection = with_oscillation_detection
 
     @property
     def with_anderson_acceleration(self):
@@ -2894,7 +2936,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
         When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start > 1.
+        NOTE: Only used if qp_solver_warm_start < 2.
 
         Type: int >= 0
         Default: :code:`None`
