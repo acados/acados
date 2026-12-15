@@ -72,7 +72,8 @@ def create_acados_solver_and_solve_problem(method="SQP"):
     ocp.solver_options.tf = Tf
 
     json_name = "acados_" + method + "_ocp.json"
-    ocp_solver = AcadosOcpSolver(ocp, json_file = json_name)
+    ocp.code_gen_options.json_file = json_name
+    ocp_solver = AcadosOcpSolver(ocp)
 
     status = ocp_solver.solve()
     iter = ocp_solver.get_stats("nlp_iter")

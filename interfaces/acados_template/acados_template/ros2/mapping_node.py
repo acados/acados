@@ -503,7 +503,7 @@ class RosTopicMapper(AcadosRosBaseOptions):
             missing in either solver, or if message field trees are incomplete at finalize-time.
         """
         ocp = ocp_solver.acados_ocp
-        sim = sim_solver.acados_sim
+        sim = sim_solver.sim
         obj = cls()
 
         # State and Control names

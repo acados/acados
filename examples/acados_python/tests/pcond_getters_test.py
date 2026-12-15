@@ -139,7 +139,8 @@ def main_pcond(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimination=T
     os.makedirs(os.path.dirname(ocp.code_gen_options.code_export_directory), exist_ok=True)
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
 
-    solver = AcadosOcpSolver(ocp, json_file=json_path)
+    ocp.code_gen_options.json_file = json_path
+    solver = AcadosOcpSolver(ocp)
 
     solver.solve()
     cond_N = ocp.solver_options.qp_solver_cond_N
@@ -176,7 +177,8 @@ def main_fcond(N=20, x0_elimination=True, fig_title=None, with_legend=True, fig_
     os.makedirs(os.path.dirname(ocp.code_gen_options.code_export_directory), exist_ok=True)
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
 
-    solver = AcadosOcpSolver(ocp, json_file=json_path)
+    ocp.code_gen_options.json_file = json_path
+    solver = AcadosOcpSolver(ocp)
 
     solver.solve()
 

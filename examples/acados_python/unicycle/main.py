@@ -1,4 +1,4 @@
-from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSimSolver
+from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSim, AcadosSimSolver
 from robot_model import export_robot_model
 import numpy as np
 import scipy.linalg
@@ -73,7 +73,9 @@ def closed_loop_simulation():
     ocp = create_ocp_solver_description()
     model = ocp.model
     acados_ocp_solver = AcadosOcpSolver(ocp)
-    acados_integrator = AcadosSimSolver(ocp)
+    sim = AcadosSim.from_ocp(ocp)
+    sim.code_gen_options.json_file = 'acados_sim.json'
+    acados_integrator = AcadosSimSolver(sim)
 
     N_horizon = acados_ocp_solver.N
 

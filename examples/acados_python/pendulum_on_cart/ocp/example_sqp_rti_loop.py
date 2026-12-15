@@ -82,7 +82,8 @@ def main():
     # set prediction horizon
     ocp.solver_options.tf = Tf
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     simX = np.zeros((N+1, nx))
     simU = np.zeros((N, nu))

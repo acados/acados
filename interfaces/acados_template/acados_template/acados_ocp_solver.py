@@ -44,7 +44,6 @@ class AcadosOcpSolver:
     Class to interact with the acados OCP solver C object.
 
     :param ocp: type :py:class:`~acados_template.acados_ocp.AcadosOcp` or :py:class:`~acados_template.acados_multiphase_ocp.AcadosMultiphaseOcp` (description of the OCP for acados)
-    :param json_file: name for the json file used to render the templated code (default: ``acados_ocp_nlp.json``)
     """
     if os.name == 'nt':
         dlclose = DllLoader('kernel32', use_last_error=True).FreeLibrary
@@ -276,7 +275,6 @@ class AcadosOcpSolver:
     get_optimal_value_gradient = RemovedAttribute("AcadosOcpSolver.eval_and_get_optimal_value_gradient()")
 
     def __init__(self, ocp: Union[AcadosOcp, AcadosMultiphaseOcp, None],
-                 json_file: Optional[str] = None,
                  build: bool = True, generate: bool = True,
                  cmake_builder: CMakeBuilder = None, verbose: bool = True, save_p_global: bool = False, check_reuse_possible: bool = True,
                  tol_code_reuse: float = 1e-13):
@@ -291,9 +289,6 @@ class AcadosOcpSolver:
         if not isinstance(ocp, (AcadosOcp, AcadosMultiphaseOcp)):
             raise TypeError('ocp should be of type AcadosOcp or AcadosMultiphaseOcp.')
 
-        if json_file is not None:
-            warnings.warn(" The `json_file` argument is deprecated in v0.5.6 and will be removed in a future release. Set AcadosOcp.code_gen_options.json_file instead.", DeprecationWarning, stacklevel=2)
-            ocp.code_gen_options.json_file = json_file
         ocp.make_consistent(verbose=verbose)
 
         # Store a reference to the OCP formulation instead of re-loading its data from json.

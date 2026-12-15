@@ -15,10 +15,14 @@ import casadi as ca
 import numpy as np
 from typing import Dict
 
-from .utils import get_shared_lib_ext, get_acados_path, get_os_str
+from .utils import get_shared_lib_ext, get_acados_path, get_os_str, RemovedAttribute
 from sysconfig import get_paths
 
 class AcadosCodeGenOptions:
+    # removed after deprecation
+    with_solution_sens_wrt_params = RemovedAttribute(
+        "AcadosCodeGenOptions.with_solution_sens_wrt_params_forw and/or AcadosCodeGenOptions.with_solution_sens_wrt_params_adj")
+
     def __init__(self) -> None:
         acados_path = get_acados_path()
 
@@ -229,35 +233,6 @@ class AcadosCodeGenOptions:
         else:
             raise TypeError('Invalid model_external_shared_lib_name value. Str expected.'
             + '.\n\nYou have: ' + type(model_external_shared_lib_name) + '.\n\n')
-
-    @property
-    def with_solution_sens_wrt_params(self):
-        """
-        Indicates whether solution sensitivities wrt. parameters can be computed.
-        Deprecated in acados v0.5.6.
-        NOTE: with_solution_sens_wrt_params_forw and with_solution_sens_wrt_params_adj should be used in the future.
-        Setting with_solution_sens_wrt_params, sets both options to the same value.
-        """
-        if self.__with_solution_sens_wrt_params_forw != self.__with_solution_sens_wrt_params_forw:
-            warnings.warn(
-                f"with_solution_sens_wrt_params_forw and with_solution_sens_wrt_params_adj have different values, returning with_solution_sens_wrt_params_forw = {self.__with_solution_sens_wrt_params_forw}.",
-                Warning,
-                stacklevel=2,
-            )
-        return self.__with_solution_sens_wrt_params_forw
-
-    @with_solution_sens_wrt_params.setter
-    def with_solution_sens_wrt_params(self, with_solution_sens_wrt_params):
-        warnings.warn(
-            "Option with_solution_sens_wrt_params is deprecated in acados v0.5.6, set with_solution_sens_wrt_params_forw and/or with_solution_sens_wrt_params_adj instead. Adjoint sensitivities are now more efficiently implemented.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        if isinstance(with_solution_sens_wrt_params, bool):
-            self.__with_solution_sens_wrt_params_forw = with_solution_sens_wrt_params
-            self.__with_solution_sens_wrt_params_adj = with_solution_sens_wrt_params
-        else:
-            raise TypeError('Invalid with_solution_sens_wrt_params value. Expected bool.')
 
     @property
     def with_solution_sens_wrt_params_forw(self):
