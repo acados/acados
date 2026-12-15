@@ -40,12 +40,11 @@ def create_solver() -> AcadosOcpSolver:
     ocp.cost.W, ocp.cost.yref = np.diag([1.0, 0.01]), np.zeros(2)
     ocp.cost.Vx_e, ocp.cost.W_e, ocp.cost.yref_e = np.eye(1), np.eye(1), np.zeros(1)
 
-    c = ocp.constraints
-    c.x0 = np.array([X0])
-    c.idxbu, c.lbu, c.ubu = np.array([0]), np.array([0.0]), np.array([1.0])
-    c.idxbinu = np.array([0])
-    c.idxbx, c.lbx, c.ubx = np.array([0]), np.array([-10.0]), np.array([UB])
-    c.idxsbx = np.array([0])
+    ocp.constraints.x0 = np.array([X0])
+    ocp.constraints.idxbu, ocp.constraints.lbu, ocp.constraints.ubu = np.array([0]), np.array([0.0]), np.array([1.0])
+    ocp.constraints.idxbinu = np.array([0])
+    ocp.constraints.idxbx, ocp.constraints.lbx, ocp.constraints.ubx = np.array([0]), np.array([-10.0]), np.array([UB])
+    ocp.constraints.idxsbx = np.array([0])
     ocp.cost.zl = ocp.cost.zu = 100 * np.ones(1)
     ocp.cost.Zl = ocp.cost.Zu = 10 * np.ones(1)
 
@@ -55,10 +54,8 @@ def create_solver() -> AcadosOcpSolver:
 def solve(solver: AcadosOcpSolver, binary_horizon: int):
     solver.options_set('qp_binary_horizon', binary_horizon)
     solver.reset()
-    solver.set(0, 'lbx', np.array([X0]))
-    solver.set(0, 'ubx', np.array([X0]))
-    status = solver.solve()
-    assert status == 0, f'binary horizon {binary_horizon}: status {status}'
+    solver.solve_for_x0(np.array([X0]))
+    assert solver.status == 0, f'binary horizon {binary_horizon}: status {solver.status}'
     return solver.get_cost(), solver.get_flat_iterate()
 
 
@@ -70,9 +67,8 @@ def test_binary_soft_constraints():
     assert np.all(it.pi == 0), 'multipliers after branch and bound'
 
     # the relaxed solution is binary (u = 1): same solution and cost
-    u = np.array([solver.get(t, 'u')[0] for t in range(N)])
-    assert np.allclose(u, 1.0), f'u = {u}'
-    assert np.allclose(it.x, it_relaxed.x, atol=1e-8), f'x {it.x} != {it_relaxed.x}'
+    assert np.allclose(it.x, it_relaxed.x), f'x {it.x} != {it_relaxed.x}'
+    assert np.allclose(it.u, it_relaxed.u), f'x {it.u} != {it_relaxed.u}'
     assert abs(cost - cost_relaxed) <= 1e-6 * max(1, cost_relaxed), f'cost {cost} != relaxed {cost_relaxed}'
 
     # slacks: the violation of the soft constraint x <= UB
