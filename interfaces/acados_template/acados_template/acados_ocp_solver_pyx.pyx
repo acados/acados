@@ -928,7 +928,7 @@ cdef class AcadosOcpSolverCython:
             if not isinstance(value_, bool):
                 raise TypeError('solver option {} must be of type bool. You have {}.'.format(field_, type(value_)))
 
-            if field_ == 'force_full_step' and value_ and self.nlp_solver_type == 'DDP':
+            if field_ == 'force_full_step' and value_ and (self.nlp_solver_type == 'DDP' or self.nlp_solver_type == 'SQP_RTI'):
                 raise NotImplementedError('AcadosOcpSolverCython.options_set(): force_full_step is not supported for DDP solver.')
 
             bool_value = value_

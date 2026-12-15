@@ -1838,7 +1838,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         int globalization_status;
         if (nlp_opts->force_full_step)
         {
-            ocp_nlp_globalization_take_full_step(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts);
+            config->step_update(config, dims, nlp_in, nlp_out, nlp_mem->qp_out, nlp_opts, nlp_mem, nlp_work, nlp_out, mem, 1.0, true);
             mem->alpha = 1.0;
             globalization_status = ACADOS_SUCCESS;
         }
