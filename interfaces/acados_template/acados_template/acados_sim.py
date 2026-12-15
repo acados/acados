@@ -220,7 +220,7 @@ class AcadosSimOptions:
     def sim_method_jac_reuse_refresh_ratio(self):
         """
         Fraction of the previous Newton step above which a reused jacobian
-        is evaluated and factorized again (IRK only, with sim_method_jac_reuse = 1).
+        is evaluated and factorized again (IRK and GNSF, with sim_method_jac_reuse = 1).
         Where the jacobian at the Newton seed differs strongly from the one at the
         solution, the simplified iteration stalls or diverges; a refresh after a step
         that contracted by less than this ratio restores convergence.
