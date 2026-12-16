@@ -1384,6 +1384,18 @@ class AcadosOcp:
         if opts.nlp_solver_warm_start_first_qp_from_nlp and (opts.qp_solver != "PARTIAL_CONDENSING_HPIPM" or opts.qp_solver_cond_N != opts.N_horizon):
             raise NotImplementedError('nlp_solver_warm_start_first_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N.')
 
+        # nlp_solver_warm_start_qp_from_nlp
+        if opts.nlp_solver_warm_start_qp_from_nlp:
+            if opts.qp_solver != "PARTIAL_CONDENSING_HPIPM" or opts.qp_solver_cond_N != opts.N_horizon:
+                raise NotImplementedError('nlp_solver_warm_start_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N.')
+            if opts.nlp_solver_type != "SQP":
+                raise NotImplementedError('nlp_solver_warm_start_qp_from_nlp only supported for nlp_solver_type SQP.')
+            if opts.qpscaling_scale_objective != "NO_OBJECTIVE_SCALING" or opts.qpscaling_scale_constraints != "NO_CONSTRAINT_SCALING":
+                raise NotImplementedError('nlp_solver_warm_start_qp_from_nlp not supported with QP scaling.')
+            if opts.regularize_method == "CONVEXIFY":
+                # CONVEXIFY restores the Hessian in the QP after a solve, so the fallback cold solve would use a different QP.
+                raise NotImplementedError('nlp_solver_warm_start_qp_from_nlp not supported with regularize_method CONVEXIFY.')
+
         # oscillation detection
         if opts.with_oscillation_detection and opts.nlp_solver_type == "SQP_RTI":
             raise NotImplementedError('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.')

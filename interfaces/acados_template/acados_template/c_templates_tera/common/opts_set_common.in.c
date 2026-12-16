@@ -86,6 +86,15 @@
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_first_qp_from_nlp", &nlp_solver_warm_start_first_qp_from_nlp);
     {%- endif %}
 
+    {%- if solver_options.nlp_solver_warm_start_qp_from_nlp %}
+    int nlp_solver_warm_start_qp_from_nlp = 1;
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_qp_from_nlp", &nlp_solver_warm_start_qp_from_nlp);
+    double nlp_solver_warm_start_qp_lam_t_min = {{ solver_options.nlp_solver_warm_start_qp_lam_t_min }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_qp_lam_t_min", &nlp_solver_warm_start_qp_lam_t_min);
+    int nlp_solver_warm_start_qp_shift = {% if not solver_options.nlp_solver_warm_start_qp_shift %}0{% elif solver_options.nlp_solver_warm_start_qp_shift_type == "UNIFORM" %}1{% else %}2{% endif %};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_qp_shift", &nlp_solver_warm_start_qp_shift);
+    {%- endif %}
+
     double levenberg_marquardt = {{ solver_options.levenberg_marquardt }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "levenberg_marquardt", &levenberg_marquardt);
 
