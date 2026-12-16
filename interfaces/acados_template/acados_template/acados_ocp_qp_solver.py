@@ -137,6 +137,9 @@ class AcadosOcpQpSolver:
         self.__acados_lib.ocp_qp_solve.argtypes = [c_void_p, c_void_p, c_void_p]
         self.__acados_lib.ocp_qp_solve.restype = c_int
 
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals.argtypes = [c_void_p, c_void_p, c_void_p, POINTER(c_double)]
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals.restype = None
+
         # void ocp_qp_out_get(ocp_qp_out *out, int stage, const char *field, void *value)
         self.__acados_lib.ocp_qp_out_get.argtypes = [c_void_p, c_int, c_char_p, c_void_p]
         self.__acados_lib.ocp_qp_out_get.restype = None
@@ -458,8 +461,19 @@ class AcadosOcpQpSolver:
         return cost
 
 
-    def get_residuals(self, recompute=False):
-        raise NotImplementedError("get_residuals() not implemented yet.")
+    def get_residuals(self):
+        """
+        Evaluate the inf norms of the QP residuals externally current QP data and iterate.
+        In the order [stationarity, dynamics, inequality, complementarity].
+        The inequality and complementarity residuals use the QP
+        output's inequality slacks t.
+
+        :return: Array of four residual norms.
+        """
+        out = np.zeros(4, dtype=np.float64)
+        out_data = cast(out.ctypes.data, POINTER(c_double))
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals(self.c_dims, self.c_in, self.c_out, out_data)
+        return out
 
 
     def set(self, stage_: int, field_: str, value_: np.ndarray):
