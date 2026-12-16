@@ -24,6 +24,10 @@ classdef AcadosOcpOptions < handle
         nlp_solver_ext_qp_res
         nlp_solver_warm_start_first_qp
         nlp_solver_warm_start_first_qp_from_nlp
+        nlp_solver_warm_start_qp_from_nlp
+        nlp_solver_warm_start_qp_lam_t_min
+        nlp_solver_warm_start_qp_shift
+        nlp_solver_warm_start_qp_shift_type
         nlp_solver_tol_min_step_norm
         globalization
         levenberg_marquardt
@@ -165,6 +169,10 @@ classdef AcadosOcpOptions < handle
             obj.nlp_solver_ext_qp_res = 0;
             obj.nlp_solver_warm_start_first_qp = false;
             obj.nlp_solver_warm_start_first_qp_from_nlp = false;
+            obj.nlp_solver_warm_start_qp_from_nlp = false;
+            obj.nlp_solver_warm_start_qp_lam_t_min = 1e-1;
+            obj.nlp_solver_warm_start_qp_shift = true;
+            obj.nlp_solver_warm_start_qp_shift_type = 'ROW_SCALED';
             obj.globalization = 'FIXED_STEP';
             obj.levenberg_marquardt = 0.0;
             obj.collocation_type = 'GAUSS_LEGENDRE';
