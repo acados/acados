@@ -37,7 +37,6 @@
 #include "acados_c/ocp_qp_interface.h"
 
 
-
 /************************************************
  * options
  ************************************************/
@@ -430,18 +429,25 @@ static void print_iteration(int iter, ocp_nlp_config *config, ocp_nlp_res *nlp_r
                             ocp_nlp_opts *nlp_opts, double prev_levenberg_marquardt, int qp_status, int qp_iter)
 {
     ocp_nlp_memory *nlp_mem = mem->nlp_mem;
+
     // print iteration header
     if (iter % 10 == 0)
     {
         ocp_nlp_common_print_iteration_header();
         printf("%7s   %7s  %9s   %8s  ", "qp_stat", "qp_iter", "step_norm", "lm_reg.");
-        config->globalization->print_iteration_header();
+        if (nlp_opts->force_full_step)
+            printf("%8s   ", "alpha");
+        else
+            config->globalization->print_iteration_header();
         printf("\n");
     }
     // print iteration
     ocp_nlp_common_print_iteration(iter, nlp_res);
     printf("%7d   %7d   %8.2e   %8.2e  ", qp_status, qp_iter, mem->step_norm, prev_levenberg_marquardt);
-    config->globalization->print_iteration(nlp_mem->cost_value, nlp_opts->globalization, nlp_mem->globalization);
+    if (nlp_opts->force_full_step)
+        printf("%8.2e   ", mem->alpha);
+    else
+        config->globalization->print_iteration(nlp_mem->cost_value, nlp_opts->globalization, nlp_mem->globalization);
     printf("\n");
 }
 
@@ -506,6 +512,7 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     omp_set_num_threads(opts->nlp_opts->num_threads);
 #endif
 
+
     ocp_nlp_initialize_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
 
     /************************************************
@@ -514,7 +521,6 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
     nlp_mem->iter = 0;
     double prev_levenberg_marquardt = 0.0;
     int globalization_status;
-
     double timeout_previous_time_tot = 0.;
     double timeout_time_prev_iter = 0.;
 
@@ -541,12 +547,15 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             {
                 ocp_nlp_get_cost_value_from_submodules(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work);
             }
-            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out, nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
-            nlp_timings->time_lin += acados_toc(&timer1);
-
             // compute nlp residuals
             ocp_nlp_res_compute(dims, nlp_opts, nlp_in, nlp_out, nlp_res, nlp_mem, nlp_work);
             ocp_nlp_res_get_inf_norm(nlp_res, &nlp_out->inf_norm_res);
+
+            ocp_nlp_update_oscillation_damping(nlp_out, nlp_opts, nlp_mem, nlp_mem->iter);
+            ocp_nlp_add_levenberg_marquardt_term(config, dims, nlp_in, nlp_out,
+                nlp_opts, nlp_mem, nlp_work, mem->alpha, nlp_mem->iter, qp_in);
+
+            nlp_timings->time_lin += acados_toc(&timer1);
         }
 
         // Initialize globalization strategies (do not move outside the SQP loop)
@@ -569,7 +578,9 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         {
             print_iteration(nlp_mem->iter, config, nlp_res, mem, nlp_opts, prev_levenberg_marquardt, qp_status, qp_iter);
         }
-        prev_levenberg_marquardt = nlp_opts->levenberg_marquardt;
+
+        prev_levenberg_marquardt = nlp_mem->oscillation_lm_damping > nlp_opts->levenberg_marquardt ?
+                                   nlp_mem->oscillation_lm_damping : nlp_opts->levenberg_marquardt;
 
         // QP scaling
         acados_tic(&timer1);
@@ -739,7 +750,7 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         }
 
         // Calculate optimal QP objective (needed for globalization)
-        if (config->globalization->needs_qp_objective_value() == 1)
+        if (!nlp_opts->force_full_step && config->globalization->needs_qp_objective_value() == 1)
         {
             nlp_mem->qp_cost_value = ocp_nlp_compute_qp_objective_value(dims, qp_in, qp_out, nlp_work);
             nlp_mem->predicted_infeasibility_reduction = ocp_nlp_get_l1_infeasibility(config, dims, nlp_mem);
@@ -763,7 +774,16 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         // NOTE on timings: currently all within globalization is accounted for within time_glob.
         //   QP solver times could be also attributed there alternatively. Cleanest would be to save them seperately.
         acados_tic(&timer1);
-        globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &mem->alpha);
+        if (nlp_opts->force_full_step)
+        {
+            config->step_update(config, dims, nlp_in, nlp_out, nlp_mem->qp_out, nlp_opts, nlp_mem, nlp_work, nlp_out, mem, 1.0, true);
+            mem->alpha = 1.0;
+            globalization_status = ACADOS_SUCCESS;
+        }
+        else
+        {
+            globalization_status = config->globalization->find_acceptable_iterate(config, dims, nlp_in, nlp_out, nlp_mem, mem, nlp_work, nlp_opts, &mem->alpha);
+        }
         nlp_timings->time_glob += acados_toc(&timer1);
 
         if (globalization_status != ACADOS_SUCCESS)
@@ -845,6 +865,24 @@ void ocp_nlp_sqp_memory_reset_qp_solver(void *config_, void *dims_, void *nlp_in
     config->qp_solver->memory_reset(qp_solver, dims->qp_solver,
         nlp_mem->qp_in, nlp_mem->qp_out, opts->nlp_opts->qp_solver_opts,
         nlp_mem->qp_solver_mem, nlp_work->qp_work);
+}
+
+
+void ocp_nlp_sqp_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_)
+{
+    ocp_nlp_config *config = config_;
+    ocp_nlp_dims *dims = dims_;
+    ocp_nlp_sqp_opts *opts = opts_;
+    ocp_nlp_sqp_memory *mem = mem_;
+    ocp_nlp_sqp_workspace *work = work_;
+
+    mem->alpha = 0.0;
+    mem->step_norm = 0.0;
+    // timeout heuristic, relevant for MAX_OVERALL, which keeps memory between solver calls
+    mem->timeout_estimated_per_iteration_time = 0.0;
+
+    ocp_nlp_memory_reset_internal_state(config, dims, opts->nlp_opts, mem->nlp_mem, work->nlp_work);
 }
 
 
@@ -1052,6 +1090,7 @@ void ocp_nlp_sqp_config_initialize_default(void *config_)
     config->evaluate = &ocp_nlp_sqp;
     config->setup_qp_matrices_and_factorize = &ocp_nlp_sqp_setup_qp_matrices_and_factorize;
     config->memory_reset_qp_solver = &ocp_nlp_sqp_memory_reset_qp_solver;
+    config->memory_reset_internal_state = &ocp_nlp_sqp_memory_reset_internal_state;
     config->eval_param_sens = &ocp_nlp_sqp_eval_param_sens;
     config->eval_lagr_grad_p = &ocp_nlp_sqp_eval_lagr_grad_p;
     config->eval_solution_sens_adj_p = &ocp_nlp_sqp_eval_solution_sens_adj_p;

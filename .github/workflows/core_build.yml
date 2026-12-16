@@ -15,6 +15,7 @@ env:
   ACADOS_WITH_DAQP: ON
   ACADOS_WITH_QPDUNES: ON
   ACADOS_WITH_CLARABEL: ON
+  ACADOS_WITH_FATROP: ON
   ACADOS_ON_CI: ON
 
 
@@ -62,6 +63,7 @@ jobs:
             '.gitmodules',
             'CMakeLists.txt',
             'cmake/**/*.cmake',
+            'external/CMakeLists.txt',
             'acados/**',
             '.github/workflows/core_build.yml',
             'interfaces/acados_c/**'
@@ -82,6 +84,7 @@ jobs:
             -DACADOS_WITH_QPDUNES=$ACADOS_WITH_QPDUNES \
             -DACADOS_WITH_OSQP=$ACADOS_WITH_OSQP \
             -DACADOS_WITH_CLARABEL=$ACADOS_WITH_CLARABEL \
+            -DACADOS_WITH_FATROP=$ACADOS_WITH_FATROP \
             -DACADOS_OCTAVE=OFF \
             -DACADOS_WITH_OPENMP=ON \
             -DACADOS_NUM_THREADS=1

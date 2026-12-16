@@ -72,6 +72,20 @@ class RemovedAttribute:
         self._raise()
 
 
+def check_ext_cost_custom_hess_shape(custom_hess, name: str, dims) -> None:
+    """
+    The custom Hessian of an external cost is either wrt (u, x) or, with algebraic variables, wrt (u, x, z).
+    """
+    nunx = dims.nu + dims.nx
+    allowed_shapes = [(nunx, nunx)]
+    if dims.nz > 0:
+        allowed_shapes.append((nunx + dims.nz, nunx + dims.nz))
+    if custom_hess.shape not in allowed_shapes:
+        if dims.nz > 0:
+            raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]} or (nu+nx+nz, nu+nx+nz) = {allowed_shapes[1]}, got {custom_hess.shape}.')
+        raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]}, got {custom_hess.shape}.')
+
+
 def check_if_square(mat: np.ndarray, name: str):
     if mat.shape[0] != mat.shape[1]:
         raise ValueError(f"Matrix {name} must be square, got shape {mat.shape}.")
@@ -672,6 +686,20 @@ def str_to_status_ipopt(status_str):
         "Infeasible_Problem_Detected": 9,
     }
     return str_dict.get(status_str, -1)
+
+
+def fatrop_return_flag_to_status(flag: int) -> int:
+    """
+    Map fatrop's IpSolverReturnFlag to an acados status (acados/utils/types.h):
+
+    - Success (0), StopAtAcceptablePoint (2) -> 0 (ACADOS_SUCCESS)
+    - MaxIterExceeded (1) -> 2 (ACADOS_MAXITER)
+    - LocalInfeasibility (3) -> 9 (ACADOS_INFEASIBLE)
+    - LineSearchFailed (4) -> 3 (ACADOS_MINSTEP)
+    - ErrorInStepComputation (5) -> 4 (ACADOS_QP_FAILURE, the linear system could not be solved)
+    - Unknown (6) and errors (< 0) -> -1 (ACADOS_UNKNOWN)
+    """
+    return {0: 0, 1: 2, 2: 0, 3: 9, 4: 3, 5: 4}.get(flag, -1)
 
 OCP_COMPARE_IGNORED_FIELD_PATHS = [
     ('external_function_files_model',),

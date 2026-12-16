@@ -33,6 +33,7 @@ classdef AcadosOcpOptions < handle
         sim_method_newton_iter
         sim_method_newton_tol
         sim_method_jac_reuse
+        sim_method_jac_reuse_refresh_ratio
         sim_method_exploit_singly_implicit
         sim_method_detect_gnsf
         time_steps
@@ -115,6 +116,8 @@ classdef AcadosOcpOptions < handle
         log_dual_step_norm
         store_iterates
         eval_residual_at_max_iter
+        with_oscillation_detection
+        force_full_step
         with_anderson_acceleration
         anderson_activation_threshold
 
@@ -170,6 +173,7 @@ classdef AcadosOcpOptions < handle
             obj.sim_method_newton_iter = 3;
             obj.sim_method_newton_tol = 0.0;
             obj.sim_method_jac_reuse = 0;
+            obj.sim_method_jac_reuse_refresh_ratio = 0.0;
             obj.sim_method_exploit_singly_implicit = true;
             obj.time_steps = [];
             obj.Tsim = [];
@@ -255,6 +259,8 @@ classdef AcadosOcpOptions < handle
             obj.log_dual_step_norm = 0;
             obj.store_iterates = false;
             obj.eval_residual_at_max_iter = [];
+            obj.with_oscillation_detection = false;
+            obj.force_full_step = false;
             obj.with_anderson_acceleration = 0;
             obj.anderson_activation_threshold = 1e1;
             obj.timeout_max_time = 0.;

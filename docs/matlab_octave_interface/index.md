@@ -69,6 +69,10 @@ A more advanced Simulink example which showcases how to customize the inputs and
 The Simulink input and output ports for an acados OCP solver can be configured using the [AcadosOcpSimulinkOptions](../python_interface/index.html#acados_template.acados_simulink_opts.AcadosOcpSimulinkOptions) class.
 Please refer to the documentation there for a detailed description.
 
+### Solver options as block parameters
+A set of solver options, e.g. `nlp_solver_max_iter`, `tol_stat` or `qp_tol_stat`, can be changed in the dialog of the generated OCP solver block or via `set_param`, without recompiling the S-function.
+See the section "Solver options as tunable block parameters" in the [AcadosOcpSimulinkOptions](../python_interface/index.html#acados_template.acados_simulink_opts.AcadosOcpSimulinkOptions) documentation and the test [`simulink_solver_options_test.m`](https://github.com/acados/acados/blob/main/examples/acados_matlab_octave/test/simulink_solver_options_test.m).
+
 
 ### Developing extensions
 If you want a more advanced interaction with the `acados` solver via Simulink, feel free to edit the corresponding templates in [`<acados_root>/interfaces/acados_template/acados_template/c_templates_tera/matlab_templates`](https://github.com/acados/acados/tree/main/interfaces/acados_template/acados_template/c_templates_tera/matlab_templates) to add more inputs or outputs.

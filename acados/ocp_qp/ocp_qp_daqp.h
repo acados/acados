@@ -39,7 +39,7 @@ extern "C" {
  * constraint, in the order of DAQP's sense. binary_horizon: -1 (default) keeps
  * them at all stages, k > 0 only at the stages t < k, and 0 relaxes them to
  * their ranges (with multipliers; switching to and from 0 needs no new setup).
- * After branch and bound, lam and pi are zero.
+ * After branch and bound, lam and pi are those with the binaries fixed.
  * rel_subopt and abs_subopt (DAQP's settings, default 0) stop branch and bound
  * early: a node has to improve the objective J of the best binary solution by
  * more than abs_subopt + rel_subopt*|J|.
@@ -53,6 +53,7 @@ typedef struct ocp_qp_daqp_opts_
     int *binary;  // 0/1 per constraint
     int m_binary;  // length of binary
     int binary_horizon;  // -1: all stages, 0: relaxed, k > 0: stages t < k
+    double tol_comp;  // refine the active constraints when complementarity exceeds it
 } ocp_qp_daqp_opts;
 
 
