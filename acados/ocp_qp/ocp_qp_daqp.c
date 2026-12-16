@@ -647,7 +647,7 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
                 for (int r = 0; r < nx[t]; r++) v += BLASFEO_DMATEL(in->DCt+t, nut+r, k)*x[r];
                 lo = ocp->lg[t][k]; hi = ocp->ug[t][k];
             }
-            if (!mem->has_duals || (mem->setup_done && daqp_multistage_fixed_row(mem->work, c)))
+            if (mem->setup_done && daqp_multistage_fixed_row(mem->work, c))
             {
                 sl += MAX(0, lo - v);
                 su += MAX(0, v - hi);
@@ -789,10 +789,8 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     mem->time_qp_solver_call = acados_toc(&qp_timer);
 
     // fill qp_out (the slacks t are computed when needed)
-    mem->has_duals = 1;
     if (flag > 0 && !daqp_multistage_duals(work, mem->lam, mem->pi)) // complete multipliers and costates
     {
-        mem->has_duals = 0;
         // (none after branch and bound)
         int npi = 0;
         for (int t = 0; t < dims->N; t++)
