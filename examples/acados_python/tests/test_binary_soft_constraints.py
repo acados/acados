@@ -64,11 +64,11 @@ def test_binary_soft_constraints():
 
     cost_relaxed, it_relaxed = solve(solver, 0)
     cost, it = solve(solver, -1)
-    assert np.all(it.pi == 0), 'multipliers after branch and bound'
 
-    # the relaxed solution is binary (u = 1): same solution and cost
+    # the relaxed solution is binary (u = 1): same solution, multipliers and cost
     assert np.allclose(it.x, it_relaxed.x), f'x {it.x} != {it_relaxed.x}'
-    assert np.allclose(it.u, it_relaxed.u), f'x {it.u} != {it_relaxed.u}'
+    assert np.allclose(it.u, it_relaxed.u), f'u {it.u} != {it_relaxed.u}'
+    assert np.allclose(it.pi, it_relaxed.pi), f'pi {it.pi} != {it_relaxed.pi}'
     assert abs(cost - cost_relaxed) <= 1e-6 * max(1, cost_relaxed), f'cost {cost} != relaxed {cost_relaxed}'
 
     # slacks: the violation of the soft constraint x <= UB
