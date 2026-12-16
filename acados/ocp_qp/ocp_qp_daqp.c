@@ -216,9 +216,9 @@ static acados_size_t ocp_qp_daqp_copies_size(const ocp_qp_dims *dims)
 }
 
 
-// Size of the memory of DAQP's multistage solver (from the dimensions alone), with the number of variables n and soft
-// constraints ns of its core workspace
-static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, int *n, int *ns)
+// Size of the memory of DAQP's multistage solver, with the number of variables n and soft constraints ns of its core
+// workspace. Depends on the binaries in opts, which therefore have to be set before the solver is created
+static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, const ocp_qp_daqp_opts *opts, int *n, int *ns)
 {
     DAQPMultistage ocp;
     memset(&ocp, 0, sizeof(ocp));
@@ -227,7 +227,10 @@ static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, int *n, int
     for (int t = 0; t <= dims->N; t++)
         *ns += dims->ns[t];
     *n = daqp_multistage_nvmax(&ocp);
-    return daqp_multistage_memsize(&ocp, *ns);
+    int nbin = 0;
+    for (int i = 0; i < opts->m_binary; i++)
+        nbin += opts->binary[i] != 0;
+    return daqp_multistage_memsize(&ocp, *ns) + daqp_bnb_memsize(*n, nbin, *ns, opts->m_binary);
 }
 
 
@@ -241,7 +244,7 @@ acados_size_t ocp_qp_daqp_memory_calculate_size(void *config_, void *dims_, void
 
     acados_size_t size = 0;
     size += sizeof(ocp_qp_daqp_memory);
-    size += ocp_qp_daqp_block_size(dims, &n, &ns);
+    size += ocp_qp_daqp_block_size(dims, opts_, &n, &ns);
     size += daqp_workspace_calculate_size(n, m, 0, ns, 0);
     size += (OCP_QP_DAQP_NPTR*(N+1)) * sizeof(double *);
     size += (N+1) * sizeof(int *);  // idxb
@@ -271,7 +274,7 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     memset(mem, 0, sizeof(*mem));
 
     // DAQP (nothing is allocated by its multistage solver)
-    mem->daqp_mem_size = ocp_qp_daqp_block_size(dims, &n, &ns);
+    mem->daqp_mem_size = ocp_qp_daqp_block_size(dims, opts_, &n, &ns);
     mem->daqp_mem = c_ptr;
     c_ptr += mem->daqp_mem_size;
     align_char_to(8, &c_ptr);
@@ -393,7 +396,11 @@ void ocp_qp_daqp_memory_get(void *config_, void *mem_, const char *field, void* 
 
 
 
-// Drop the setup of DAQP's multistage solver (its memory is in mem)
+// Drop the setup of DAQP's multistage solver, which is then redone at the next
+// solve (its memory is in mem). Apart from reset and terminate, this happens if
+// - the set of soft or binary constraints changes,
+// - x_0 becomes fixed, or is no longer fixed,
+// - the initial working set cannot be activated.
 static void ocp_qp_daqp_free_work(ocp_qp_daqp_memory *mem)
 {
     if (mem->setup_done)
@@ -734,11 +741,10 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
                 if (!(work->sense[i] & DAQP_IMMUTABLE))
                     work->sense[i] &= ~(DAQP_ACTIVE | DAQP_LOWER | DAQP_SLACK_FIXED);
         flag = daqp_multistage_update(work, mask & ~(OCP_QP_DAQP_SOFT_WEIGHTS | OCP_QP_DAQP_SOFT_PATTERN));
-        if (flag == DAQP_EXIT_UNSUPPORTED)
-            ocp_qp_daqp_free_work(mem);  // x_0 is no longer fixed (or now is): a new setup
-        else if (flag < 0)
-            ocp_qp_daqp_free_work(mem);  // (the factorization failed: set up anew at the next call)
-        else if (!opts->warm_start && !(mask & DAQP_MULTISTAGE_UPDATE_MATRICES))
+        // (the setup is kept if the factorization failed)
+        if (flag < 0 && flag != DAQP_EXIT_NONCONVEX)
+            ocp_qp_daqp_free_work(mem);
+        else if (flag >= 0 && !opts->warm_start && !(mask & DAQP_MULTISTAGE_UPDATE_MATRICES))
         {
             reset_daqp_workspace(work);
             flag = daqp_activate_constraints(work);
@@ -749,7 +755,7 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
         work->u = mem->u;
         work->xold = mem->xold;
         flag = setup_daqp_multistage_mem(&mem->ocp, work, mem->daqp_mem, mem->daqp_mem_size);
-        mem->setup_done = flag >= 0;
+        mem->setup_done = flag >= 0 || flag == DAQP_EXIT_NONCONVEX;
         int has_soft = 0;  // (the weights are only set for soft constraints)
         for (int i = 0; i < work->m; i++)
             if (mem->sense[i] & DAQP_SOFT)

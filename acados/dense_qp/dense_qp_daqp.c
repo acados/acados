@@ -365,6 +365,7 @@ void *dense_qp_daqp_memory_assign(void *config_, dense_qp_dims *dims, void *opts
     mem->constraint_value = (struct blasfeo_dvec *) c_ptr;
     c_ptr += sizeof(struct blasfeo_dvec);
     mem->matrices_initialized = 0;
+    mem->status = ACADOS_SUCCESS;
 
     assert((size_t) c_ptr % 8 == 0 && "memory not 8-byte aligned!");
 
@@ -441,6 +442,11 @@ void dense_qp_daqp_memory_get(void *config_, void *mem_, const char *field, void
     {
         int *tmp_ptr = value;
         *tmp_ptr = mem->iter;
+    }
+    else if (!strcmp(field, "status"))
+    {
+        int *tmp_ptr = value;
+        *tmp_ptr = mem->status;
     }
     else
     {
@@ -975,7 +981,8 @@ int dense_qp_daqp(void* config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void 
         info->num_iter = 0;
         memory->time_qp_solver_call = info->solve_QP_time;
         memory->iter = 0;
-        return map_daqp_status_to_acados_status(daqp_status);
+        memory->status = map_daqp_status_to_acados_status(daqp_status);
+        return memory->status;
     }
 
     // === Solve starts ===
@@ -999,7 +1006,8 @@ int dense_qp_daqp(void* config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void 
     info->num_iter = memory->daqp_work->iterations;
     memory->time_qp_solver_call = info->solve_QP_time;
     memory->iter = memory->daqp_work->iterations;
-    return map_daqp_status_to_acados_status(daqp_status);
+    memory->status = map_daqp_status_to_acados_status(daqp_status);
+    return memory->status;
 }
 
 
