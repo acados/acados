@@ -1189,6 +1189,8 @@ class AcadosOcpOptions:
         Minimum value for the barrier parameter tau.
         Relevant if an interior point method is used as a (sub)solver, right now this is only HPIPM.
         If no interior point method is used, this is set to 0.
+        Exception: with PARTIAL_CONDENSING_DAQP, tau_min > 0 only smooths the solution sensitivities (the QP solutions
+        stay exact). Set it only on the solver used for the sensitivities: an SQP method with it might not converge.
 
         Default: 0
         """

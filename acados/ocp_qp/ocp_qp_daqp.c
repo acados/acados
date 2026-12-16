@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 // blasfeo
 #include "blasfeo_d_aux.h"
@@ -23,6 +24,9 @@
 #include "acados/utils/mem.h"
 #include "acados/utils/timing.h"
 #include "acados/utils/types.h"
+
+// hpipm (the seed of the sensitivities)
+#include "hpipm/include/hpipm_d_ocp_qp_seed.h"
 
 // daqp
 #include "daqp/include/api.h"
@@ -87,6 +91,8 @@ void ocp_qp_daqp_opts_initialize_default(void *config_, void *dims_, void *opts_
     memset(opts->binary, 0, opts->m_binary * sizeof(int));
     opts->binary_horizon = -1;
     opts->tol_comp = 1e-8;
+    opts->sensitivities = 0;
+    opts->sens_tau = 0;
 }
 
 
@@ -155,6 +161,18 @@ void ocp_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *v
         }
         opts->binary_horizon = binary_horizon;
     }
+    else if (!strcmp(field, "sensitivities"))
+    {
+        opts->sensitivities = *(int *) value;
+    }
+    else if (!strcmp(field, "tau_min"))
+    {
+        opts->sens_tau = *(double *) value;
+    }
+    else if (!strcmp(field, "update_fact_exit") || !strcmp(field, "t0_min") || !strcmp(field, "lam0_min"))
+    {
+        // (only used by HPIPM)
+    }
     else
     {
         printf("\nerror: ocp_qp_daqp_opts_set: wrong field: %s\n", field);
@@ -166,6 +184,11 @@ void ocp_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void *v
 
 void ocp_qp_daqp_opts_get(void *config_, void *opts_, const char *field, void *value)
 {
+    if (!strcmp(field, "t0_min") || !strcmp(field, "lam0_min"))
+    {
+        *(double *) value = 0.0;  // (only used by HPIPM)
+        return;
+    }
     printf("\nerror: ocp_qp_daqp_opts_get: not implemented for field %s\n", field);
     exit(1);
 }
@@ -217,12 +240,14 @@ static acados_size_t ocp_qp_daqp_copies_size(const ocp_qp_dims *dims)
 
 
 // Size of the memory of DAQP's multistage solver, with the number of variables n and soft constraints ns of its core
-// workspace. Depends on the binaries in opts, which therefore have to be set before the solver is created
+// workspace. Depends on the binaries and sensitivities in opts, which therefore have to be set before the solver is
+// created
 static acados_size_t ocp_qp_daqp_block_size(const ocp_qp_dims *dims, const ocp_qp_daqp_opts *opts, int *n, int *ns)
 {
     DAQPMultistage ocp;
     memset(&ocp, 0, sizeof(ocp));
     ocp.N = dims->N; ocp.nx = dims->nx; ocp.nu = dims->nu; ocp.nb = dims->nb; ocp.ng = dims->ng;
+    ocp.sensitivities = opts->sensitivities;
     *ns = 0;  // (each slack softens a single constraint)
     for (int t = 0; t <= dims->N; t++)
         *ns += dims->ns[t];
@@ -249,6 +274,8 @@ acados_size_t ocp_qp_daqp_memory_calculate_size(void *config_, void *dims_, void
     size += (OCP_QP_DAQP_NPTR*(N+1)) * sizeof(double *);
     size += (N+1) * sizeof(int *);  // idxb
     size += (nd + nz + m + npi) * sizeof(double);
+    if (((ocp_qp_daqp_opts *) opts_)->sensitivities)  // seed, dlam
+        size += (OCP_QP_DAQP_NPTR*(N+1)) * sizeof(double *) + (nd + m) * sizeof(double);
     size += ocp_qp_daqp_copies_size(dims);
     size += 6 * m * sizeof(double);  // rho_l, rho_u, w_l, w_u, s_l, s_u
     size += n * sizeof(double);  // xold
@@ -286,6 +313,7 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     DAQPMultistage *ocp = &mem->ocp;
     memset(ocp, 0, sizeof(*ocp));
     ocp->N = N;
+    ocp->sensitivities = ((ocp_qp_daqp_opts *) opts_)->sensitivities;
     // (the matrices are BLASFEO matrices of qp_in: A, B, Q, S, R, C, D stay NULL)
     double ***fam[OCP_QP_DAQP_NPTR] = {&ocp->b, &ocp->q, &ocp->r, &ocp->lb, &ocp->ub, &ocp->lg, &ocp->ug};
     for (int k = 0; k < OCP_QP_DAQP_NPTR; k++)
@@ -318,6 +346,20 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     mem->s_l = (double *) c_ptr; c_ptr += m * sizeof(double);
     mem->s_u = (double *) c_ptr; c_ptr += m * sizeof(double);
     mem->xold = (double *) c_ptr; c_ptr += n * sizeof(double);
+    if (ocp->sensitivities)
+    {
+        mem->dlam = (double *) c_ptr; c_ptr += m * sizeof(double);
+        // the seed (only its vectors are read): laid out as the nd doubles of the data
+        DAQPMultistage *sd = &mem->seed;
+        double *seed = (double *) c_ptr; c_ptr += nd * sizeof(double);
+        double ***fas[OCP_QP_DAQP_NPTR] = {&sd->b, &sd->q, &sd->r, &sd->lb, &sd->ub, &sd->lg, &sd->ug};
+        for (int k = 0; k < OCP_QP_DAQP_NPTR; k++)
+        {
+            *fas[k] = (double **) c_ptr; c_ptr += (N+1) * sizeof(double *);
+            for (int t = 0; t <= N; t++)
+                (*fas[k])[t] = seed + ((*fam[k])[t] - ocp->b[0]);
+        }
+    }
 
     // ints
     ocp->nx = (int *) c_ptr; c_ptr += (N+1) * sizeof(int);
@@ -499,7 +541,9 @@ static void ocp_qp_daqp_set(double *v, double e, int *changed)
 // Copy qp_in into the format of DAQP. Returns DAQP_MULTISTAGE_UPDATE_MATRICES if
 // the matrices have changed (DAQP detects changes of the vectors itself), and
 // OCP_QP_DAQP_SOFT_* for the soft constraints
-static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *opts, ocp_qp_daqp_memory *mem)
+// hot (before sensitivities): the binaries are fixed at their values in out
+static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_out *out, const ocp_qp_daqp_opts *opts,
+        ocp_qp_daqp_memory *mem, int hot)
 {
     ocp_qp_dims *dims = in->dim;
     DAQPMultistage *ocp = &mem->ocp;
@@ -548,6 +592,14 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *
             int j = in->idxs_rev[t][i];
             int soft = j >= 0 ? DAQP_SOFT : 0;
             int binary = opts->binary[c] ? DAQP_BINARY : 0;
+            double *lo = i < nb[t] ? lb+i : lg+i-nb[t], *hi = i < nb[t] ? ub+i : ug+i-nb[t];
+            if (hot && opts->binary[c] && (opts->binary_horizon < 0 || t < opts->binary_horizon))
+            {
+                double v = i < nb[t] ? BLASFEO_DVECEL(out->ux+t, in->idxb[t][i]) : 0;
+                for (int k = 0; i >= nb[t] && k < nux; k++)
+                    v += BLASFEO_DMATEL(in->DCt+t, k, i-nb[t]) * BLASFEO_DVECEL(out->ux+t, k);
+                *lo = *hi = v - *lo < *hi - v ? *lo : *hi;
+            }
             if (mem->sense[c] != (soft | binary))
             {
                 mem->sense[c] = soft | binary;
@@ -561,8 +613,6 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *
             double zu = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+ns[t]+j);
             double sl = MAX(d[2*nbg+j], -zl/Zl);
             double su = MAX(d[2*nbg+ns[t]+j], -zu/Zu);
-            double *lo = i < nb[t] ? ocp->lb[t]+i : ocp->lg[t]+i-nb[t];
-            double *hi = i < nb[t] ? ocp->ub[t]+i : ocp->ug[t]+i-nb[t];
             if (*lo > -DAQP_INF) *lo -= sl;
             if (*hi < DAQP_INF) *hi += su;
             mem->s_l[c] = sl;
@@ -674,6 +724,23 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
 
 
 
+// Unpack the solution in out to z and lam
+static void ocp_qp_daqp_point(const ocp_qp_in *in, const ocp_qp_out *out, ocp_qp_daqp_memory *mem)
+{
+    ocp_qp_dims *dims = in->dim;
+    for (int t = 0, o = 0, c = 0; t <= dims->N; t++)
+    {
+        int nut = t < dims->N ? dims->nu[t] : 0, nbg = dims->nb[t] + dims->ng[t];
+        ocp_qp_daqp_unpack_vec(dims->nx[t], out->ux+t, nut, mem->z+o);
+        ocp_qp_daqp_unpack_vec(nut, out->ux+t, 0, mem->z+o+dims->nx[t]);
+        o += dims->nx[t] + nut;
+        for (int i = 0; i < nbg; i++, c++)
+            mem->lam[c] = BLASFEO_DVECEL(out->lam+t, nbg+i) - BLASFEO_DVECEL(out->lam+t, i);
+    }
+}
+
+
+
 void ocp_qp_daqp_terminate(void *config_, void *mem_, void *work_)
 {
     ocp_qp_daqp_free_work(mem_);
@@ -715,7 +782,9 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
 
     // data
     acados_tic(&interface_timer);
-    int mask = ocp_qp_daqp_update_data(qp_in, opts, mem);
+    // before sensitivities: the solution in qp_out is taken instead of a solve
+    int hot = mem->ocp.sensitivities && opts->daqp_opts->iter_limit == 0 && opts->warm_start >= 3;
+    int mask = ocp_qp_daqp_update_data(qp_in, qp_out, opts, mem, hot);
     info->interface_time = acados_toc(&interface_timer);
 
     acados_tic(&qp_timer);
@@ -767,15 +836,21 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
         }
     }
 
-    // solve (relaxed binaries: without branch and bound, until the multipliers are filled in)
+    // relaxed or fixed binaries: without branch and bound, until the multipliers are filled in
     DAQPBnB *bnb = NULL;
-    if (flag >= 0)
+    if (hot || opts->binary_horizon == 0)
     {
-        if (opts->binary_horizon == 0)
-        {
-            bnb = work->bnb;
-            work->bnb = NULL;
-        }
+        bnb = work->bnb;
+        work->bnb = NULL;
+    }
+    if (hot && mem->setup_done)
+    {
+        ocp_qp_daqp_point(qp_in, qp_out, mem);
+        flag = daqp_multistage_sensitivity_point(work, mem->z, mem->lam) ? DAQP_EXIT_OPTIMAL : DAQP_EXIT_UNSUPPORTED;
+    }
+
+    if (flag >= 0 && !hot)
+    {
         res.x = mem->z;
         res.lam = mem->lam;
         daqp_multistage_solve(&res, work);
@@ -794,7 +869,8 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     // fill qp_out (the slacks t are computed when needed)
     if (bnb != NULL)
         work->bnb = bnb;
-    ocp_qp_daqp_fill_output(qp_in, qp_out, mem);
+    if (!hot)
+        ocp_qp_daqp_fill_output(qp_in, qp_out, mem);
     info->t_computed = 0;
 
     info->solve_QP_time = mem->time_qp_solver_call;
@@ -821,18 +897,110 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
 
 
 
+// Whether the slack of soft constraint c (slack j of stage t) is above its lower bound s_min
+static int ocp_qp_daqp_slack_free(const ocp_qp_in *in, const ocp_qp_daqp_memory *mem, int t, int j, int c, int upper)
+{
+    double smin = BLASFEO_DVECEL(in->d+t, 2*(in->dim->nb[t]+in->dim->ng[t]) + upper*in->dim->ns[t] + j);
+    int state = mem->work->sense[c] & (DAQP_ACTIVE | DAQP_LOWER | DAQP_SLACK_FIXED);
+    return state == (DAQP_ACTIVE | (upper ? 0 : DAQP_LOWER)) || (upper ? mem->s_u[c] : mem->s_l[c]) > smin;
+}
+
+// Directional derivative of the latest solution for seed (as HPIPM's, in sens); the KKT system is symmetric, so also
+// the adjoint
+static void ocp_qp_daqp_sens(const ocp_qp_in *in, ocp_qp_seed *seed, ocp_qp_out *sens, ocp_qp_daqp_memory *mem, double tau)
+{
+    ocp_qp_dims *dims = in->dim;
+    DAQPMultistage *sd = &mem->seed;
+    int N = dims->N;
+    int *nx = dims->nx, *nu = dims->nu, *nb = dims->nb, *ng = dims->ng, *ns = dims->ns;
+    if (!mem->ocp.sensitivities)
+    {
+        printf("\nerror: ocp_qp_daqp: for solution sensitivities, set the option sensitivities before the solver is created\n");
+        exit(1);
+    }
+
+    // the seed in the format of DAQP
+    int ok = mem->setup_done;  // (not after a reset or a failed setup)
+    for (int t = 0, c = 0; ok && t <= N; t++)
+    {
+        int nut = t < N ? nu[t] : 0, nbg = nb[t] + ng[t];
+        ocp_qp_daqp_unpack_vec(nut, seed->seed_g+t, 0, sd->r[t]);
+        ocp_qp_daqp_unpack_vec(nx[t], seed->seed_g+t, nut, sd->q[t]);
+        if (t < N)
+            ocp_qp_daqp_unpack_vec(nx[t+1], seed->seed_b+t, 0, sd->b[t]);
+        for (int i = 0; i < nbg; i++, c++)
+        {
+            int j = in->idxs_rev[t][i];
+            double b[2];
+            for (int u = 0; u < 2; u++)
+            {
+                b[u] = BLASFEO_DVECEL(seed->seed_d+t, u*nbg+i);
+                if (j >= 0)  // (a free slack is eliminated, otherwise it is s_min)
+                    b[u] += ocp_qp_daqp_slack_free(in, mem, t, j, c, u) ?
+                        (u ? mem->rho_u[c] : mem->rho_l[c])*BLASFEO_DVECEL(seed->seed_g+t, nut+nx[t]+u*ns[t]+j) :
+                        -BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j);
+            }
+            if (i < nb[t] && mem->ocp.lb[t][i] == mem->ocp.ub[t][i])
+                b[1] = -b[0];  // (a fixed x_0: acados has the same sign for both sides)
+            *(i < nb[t] ? sd->lb[t]+i : sd->lg[t]+i-nb[t]) = b[0];
+            *(i < nb[t] ? sd->ub[t]+i : sd->ug[t]+i-nb[t]) = -b[1];
+        }
+    }
+
+    // (z and pi are only used within a call). NaN if there is no derivative
+    double *z = mem->z, *pi = mem->pi;
+    ok = ok && daqp_multistage_sensitivity(mem->work, tau, sd, z, mem->dlam, pi);
+    double fill = ok ? 0.0 : NAN;
+    for (int t = 0, c = 0; t <= N; t++)
+    {
+        int nut = t < N ? nu[t] : 0, nux = nut + nx[t], nbg = nb[t] + ng[t];
+        blasfeo_dvecse(nux + 2*ns[t], fill, sens->ux+t, 0);
+        blasfeo_dvecse(2*nbg + 2*ns[t], fill, sens->lam+t, 0);
+        if (t < N)
+            blasfeo_dvecse(nx[t+1], fill, sens->pi+t, 0);
+        if (!ok)
+            continue;
+        // ux = [u; x] (z = [x; u] per stage)
+        blasfeo_pack_dvec(nut, z+nx[t], 1, sens->ux+t, 0);
+        blasfeo_pack_dvec(nx[t], z, 1, sens->ux+t, nut);
+        z += nux;
+        if (t < N)
+        {
+            blasfeo_pack_dvec(nx[t+1], pi, 1, sens->pi+t, 0);
+            pi += nx[t+1];
+        }
+        for (int i = 0; i < nbg; i++, c++)
+        {
+            // lam = [lam_lb; lam_lg; lam_ub; lam_ug]: of the active side (of the derivative if the multiplier is zero)
+            double l = mem->lam[c], dl = mem->dlam[c];
+            int up = !(l < 0 || (l == 0 && dl < 0)), j = in->idxs_rev[t][i];
+            BLASFEO_DVECEL(sens->lam+t, up*nbg+i) = up ? dl : -dl;
+            // slacks and their multipliers lam_s: Z*s + z - lam - lam_s = 0, where s = s_min or lam_s = 0
+            for (int u = 0; j >= 0 && u < 2; u++)
+            {
+                double rho = u ? mem->rho_u[c] : mem->rho_l[c];
+                double dr = BLASFEO_DVECEL(seed->seed_g+t, nux+u*ns[t]+j) - BLASFEO_DVECEL(sens->lam+t, u*nbg+i);
+                int free = ocp_qp_daqp_slack_free(in, mem, t, j, c, u);
+                double ds = free ? -rho*dr : BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j);
+                BLASFEO_DVECEL(sens->ux+t, nux+u*ns[t]+j) = ds;
+                BLASFEO_DVECEL(sens->lam+t, 2*nbg+u*ns[t]+j) = free ? 0.0 : ds/rho + dr;
+            }
+        }
+    }
+}
+
+
+
 void ocp_qp_daqp_eval_forw_sens(void *config_, void *qp_in, void *seed, void *qp_out, void *opts_, void *mem_, void *work_)
 {
-    printf("\nerror: ocp_qp_daqp_eval_forw_sens: not implemented yet\n");
-    exit(1);
+    ocp_qp_daqp_sens(qp_in, seed, qp_out, mem_, ((ocp_qp_daqp_opts *) opts_)->sens_tau);
 }
 
 
 
 void ocp_qp_daqp_eval_adj_sens(void *config_, void *qp_in, void *seed, void *qp_out, void *opts_, void *mem_, void *work_)
 {
-    printf("\nerror: ocp_qp_daqp_eval_adj_sens: not implemented yet\n");
-    exit(1);
+    ocp_qp_daqp_sens(qp_in, seed, qp_out, mem_, ((ocp_qp_daqp_opts *) opts_)->sens_tau);
 }
 
 

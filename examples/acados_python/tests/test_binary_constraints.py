@@ -161,6 +161,46 @@ def test_binary_constraints(variant):
         raise AssertionError(f'expected a ValueError for {field} with FULL_CONDENSING_DAQP')
 
 
+def test_binary_sensitivities(variant):
+    """du/dx0 with the binaries fixed at their optimal values, against finite differences"""
+    ocp = create_ocp(variant, 'PARTIAL_CONDENSING_DAQP')
+    ocp.model.name = ocp.name = f'{ocp.name}_sens'
+    ocp.solver_options.hessian_approx = 'EXACT'
+    ocp.solver_options.qp_solver_ric_alg = 0
+    # the flag (for the memory of the sensitivities) requires a p_global, here unused
+    ocp.model.p_global, ocp.p_global_values = ca.SX.sym('p_global'), np.zeros(1)
+    ocp.code_gen_options.with_solution_sens_wrt_params_forw = True
+    n = 1 if variant == 'u' else 2  # number of fixed initial states
+    if n == 1:
+        c = ocp.constraints
+        c.remove_x0_elimination()
+        c.idxbx_0, c.idxbxe_0, c.lbx_0, c.ubx_0 = np.array([0]), np.array([0]), np.zeros(1), np.zeros(1)
+    solver = AcadosOcpSolver(ocp, verbose=False)
+    lo, up = VALUES[variant]
+    eps = 1e-6
+    rng = np.random.default_rng(0)
+
+    def inputs(x0):
+        status, _, z = solve(solver, variant, x0, [lo] * N, [up] * N)
+        assert status == 0, f'{variant}, x0 = {x0}: status {status}'
+        return np.array([solver.get(t, 'u') for t in range(N)]), np.round(z, 6)
+
+    compared = 0
+    for _ in range(20):
+        x0 = rng.uniform([-0.3, -0.2], [0.3, 0.2])[:n]
+        d = np.array([1.0, 0.5])[:n]
+        (u_p, z_p), (u_m, z_m), (u, z) = inputs(x0 + eps * d), inputs(x0 - eps * d), inputs(x0)
+        if np.any(z_p != z) or np.any(z_m != z) or np.max(np.abs(u_p - 2 * u + u_m)) > 1e-3 * eps:
+            continue  # (the binaries or the active constraints change)
+        solver.setup_qp_matrices_and_factorize()
+        sens = np.array(solver.eval_solution_sensitivity(list(range(N)), 'initial_state')['sens_u'])
+        error = np.max(np.abs(sens[:, :, :n] @ d - (u_p - u_m) / (2 * eps)))
+        assert error < 1e-6, f'{variant}, x0 = {x0}: sensitivity error {error}'
+        compared += 1
+    print(f'{variant}: {compared} sensitivities agree with finite differences')
+    assert compared >= 10
+
+
 def test_binary_errors():
     def expect_error(modify):
         ocp = create_ocp('u', 'PARTIAL_CONDENSING_DAQP')
@@ -213,3 +253,5 @@ if __name__ == '__main__':
     # for variant in ['u', 'g', 'x']:
     for variant in ['x']:
         test_binary_constraints(variant)
+    for variant in ['u', 'g', 'x']:
+        test_binary_sensitivities(variant)
