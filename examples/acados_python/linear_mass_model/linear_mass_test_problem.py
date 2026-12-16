@@ -27,7 +27,7 @@ def main():
     # all setting
     params = {'globalization': ['FIXED_STEP', 'MERIT_BACKTRACKING', 'FUNNEL_L1PEN_LINESEARCH'], # MERIT_BACKTRACKING, FIXED_STEP
               'globalization_line_search_use_sufficient_descent' : [0, 1],
-              'qp_solver' : ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_QPOASES'],
+              'qp_solver' : ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM'],
               'globalization_use_SOC' : [0, 1] }
 
     keys, values = zip(*params.items())
