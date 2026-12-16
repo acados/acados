@@ -782,22 +782,16 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
         flag = res.exitflag;
         mem->iter = res.iter;
         if (flag > 0)
+        {
             daqp_multistage_refine(work, mem->z, opts->tol_comp);  // (declined after branch and bound)
+            daqp_multistage_duals(work, mem->lam, mem->pi);  // complete multipliers and costates
+        }
     }
     else
         mem->iter = 0;
     mem->time_qp_solver_call = acados_toc(&qp_timer);
 
     // fill qp_out (the slacks t are computed when needed)
-    if (flag > 0 && !daqp_multistage_duals(work, mem->lam, mem->pi)) // complete multipliers and costates
-    {
-        // (none after branch and bound)
-        int npi = 0;
-        for (int t = 0; t < dims->N; t++)
-            npi += dims->nx[t+1];
-        memset(mem->lam, 0, work->m * sizeof(double));
-        memset(mem->pi, 0, npi * sizeof(double));
-    }
     if (bnb != NULL)
         work->bnb = bnb;
     ocp_qp_daqp_fill_output(qp_in, qp_out, mem);
