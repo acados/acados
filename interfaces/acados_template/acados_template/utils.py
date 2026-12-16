@@ -545,8 +545,7 @@ def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
 def up_down_time_history_length(min_uptime: int = 0, min_downtime: int = 0,
                                 max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> int:
     """
-    Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given
-    uptime/downtime constraints, see AcadosOcp.formulate_up_down_time_constraints.
+    Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given uptime/downtime constraints, see AcadosOcp.formulate_up_down_time_constraints.
     Minimum up/downtimes <= 1 impose no constraint and need no history.
     """
     return max(min_uptime if min_uptime > 1 else 0,

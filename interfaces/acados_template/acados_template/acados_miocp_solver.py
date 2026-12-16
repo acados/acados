@@ -17,7 +17,7 @@ from .acados_ocp import AcadosOcp
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedIterate, AcadosOcpIterate, AcadosOcpIterates
 from .acados_ocp_solver import AcadosOcpSolver
-from .utils import ACADOS_INFTY, check_up_down_times, status_to_str, up_down_time_history_length
+from .utils import ACADOS_INFTY, check_up_down_times, status_to_str, up_down_time_history_length, casadi_length
 
 
 # Dwell-time specification
@@ -48,21 +48,19 @@ class DwellTime:
 
 
 # Switching-penalty specification
-@dataclass(frozen=True)
+@dataclass()
 class SwitchingPenalty:
     """
     Switching penalty of one binary input b. At every stage k = 0, ..., N-1 the cost
 
         w_lin * |b_{k-1} - b_k| + 0.5 * w_quad * (b_{k-1} - b_k)^2
 
-    is added, where b_{-1} is the previous input given by the control history (see ``u_history``).
-    There is no term at the terminal stage, since there is no input b_N.
+    is added, where b_{-1} is the previous input given by the control history.
 
-    The l1 term is implemented exactly via a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty
-    w_lin on both slacks, see ``AcadosMixedIntegerOcpSolver``.
+    The l1 term is implemented exactly via a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty w_lin on both slacks.
 
     :param w_lin: weight of the l1 penalty (>= 0).
-    :param w_quad: weight of the quadratic penalty (>= 0, keeps the QP convex).
+    :param w_quad: weight of the quadratic penalty (>= 0).
     """
     w_lin: float = 0.0
     w_quad: float = 0.0
@@ -70,20 +68,14 @@ class SwitchingPenalty:
     def __post_init__(self):
         for name in ("w_lin", "w_quad"):
             value = getattr(self, name)
-            if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+            if not isinstance(value, (int, float, np.integer, np.floating)):
                 raise TypeError(f"{name} must be a real number, got {value!r}.")
             value = float(value)
-            if not np.isfinite(value):
-                raise ValueError(f"{name} must be finite, got {value}.")
-            object.__setattr__(self, name, value)
-        if self.w_lin < 0.0:
-            raise ValueError(f"w_lin is the weight of an l1 penalty and must be >= 0, got {self.w_lin}.")
-        if self.w_quad < 0.0:
-            raise ValueError(f"w_quad must be >= 0 to keep the QP convex, got {self.w_quad}.")
-
-    @property
-    def is_active(self) -> bool:
-        return self.w_lin != 0.0 or self.w_quad != 0.0
+            if value < 0.0:
+                raise ValueError(f"{name} must be >= 0, got {value}.")
+            setattr(self, name, value)
+        if self.w_lin == 0.0 and self.w_quad == 0.0:
+            raise ValueError("SwitchingPenalty needs w_lin > 0 or w_quad > 0.")
 
 
 # Reformulation of the OCP (no solver needed, can be tested on its own)
@@ -96,11 +88,12 @@ class DwellTimeReformulation:
     history_inputs: np.ndarray  # binary inputs with history in the state, in the order of the history blocks
     N_u_history: int  # number of past samples stored for each of the history_inputs
     has_x0: bool
+
     dwell_idx: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # rows of g of the dwell constraints
     dwell_lg: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise lower bounds when the constraints are active
     dwell_ug: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise upper bounds when the constraints are active
-    switching_penalties: Dict[int, SwitchingPenalty] = field(default_factory=dict)  # penalty per binary input
-    switching_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # inputs with active penalty
+    switching_penalties: Dict[int, SwitchingPenalty] = field(default_factory=dict)  # penalty per penalized binary input
+    switching_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # inputs with a switching penalty
     # Reference entries appended to yref for the quadratic switching residuals of LINEAR_LS / NONLINEAR_LS stages
     switching_yref: np.ndarray = field(default_factory=lambda: np.array([], dtype=float))
     # rows of g (soft, idxsg) of the l1 switching penalty, one per input with w_lin > 0 (same in every phase)
@@ -109,11 +102,16 @@ class DwellTimeReformulation:
     N_horizon: int = 0
     # Binary and dwell-time constraints are formulated at the stages 0, ..., N_horizon_binary - 1 (N_horizon: all)
     N_horizon_binary: int = 0
-    # Multiphase formulation: phase 0 (stages 0, ..., N_horizon_binary - 1) has the full history and the dwell-time
-    # constraints, the transition stage N_horizon_binary has the full history and drops it in its dynamics, the
-    # remaining stages only keep the previous value of the inputs with switching penalty (tail_history_inputs).
+
+
+    # Multiphase formulation:
+    # phase 0 has the full history and the dwell-time constraints,
+    # the transition phase has the full history and drops it in its dynamics,
+    # the third phase only keep the previous value of the inputs with switching penalty (tail_history_inputs).
     is_multiphase: bool = False
+
     N_list: List[int] = field(default_factory=list)  # phases of the multiphase OCP
+
     tail_history_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
 
     @property
@@ -140,57 +138,32 @@ _LS_COST_TYPES = ("LINEAR_LS", "NONLINEAR_LS")
 _SWITCHING_COST_TYPES = _LS_COST_TYPES + ("CONVEX_OVER_NONLINEAR", "EXTERNAL")
 
 
-def _is_set(value) -> bool:
-    """True if a (numpy or casadi) value is given and non-empty."""
-    if value is None:
-        return False
-    numel = getattr(value, "numel", None)
-    return (numel() if callable(numel) else np.size(value)) > 0
-
-
-def _symbolic_size(sym) -> int:
-    return int(sym.shape[0]) if _is_set(sym) else 0
-
-
-def _switching_cost_stages(cost) -> List[str]:
-    """
-    Attribute suffixes of the cost definitions the penalty has to be added to: '' for the path cost and '_0' for
-    the initial cost. If cost_type_0 is None the initial stage shares the path cost, so '' covers it.
-    """
-    return [""] if cost.cost_type_0 is None else ["", "_0"]
-
-
-def _stage_cost_type(cost, suffix: str) -> str:
-    return cost.cost_type_0 if suffix == "_0" else cost.cost_type
-
-
 def _check_switching_cost_supported(ocp: AcadosOcp, penalties: Mapping[int, SwitchingPenalty]) -> None:
     """Fail early, before the OCP is modified."""
     cost, model = ocp.cost, ocp.model
-    for suffix in _switching_cost_stages(cost):
-        cost_type = _stage_cost_type(cost, suffix)
+    for suffix in [""] if cost.cost_type_0 is None else ["", "_0"]:
+        cost_type = cost.cost_type_0 if suffix == "_0" else cost.cost_type
         where = "initial cost (cost_type_0)" if suffix == "_0" else "path cost (cost_type)"
         if cost_type not in _SWITCHING_COST_TYPES:
             raise NotImplementedError(f"Switching penalties are not supported for the {where} of type {cost_type!r}.")
-        if cost_type == "EXTERNAL" and _is_set(getattr(model, f"cost_expr_ext_cost_custom_hess{suffix}", None)):
+        if cost_type == "EXTERNAL" and casadi_length(getattr(model, f"cost_expr_ext_cost_custom_hess{suffix}", None)) > 0:
             raise NotImplementedError(
                 f"Switching penalties are not supported together with cost_expr_ext_cost_custom_hess{suffix}: "
                 "the custom Hessian would miss the Hessian of the penalty."
             )
-        if cost_type == "CONVEX_OVER_NONLINEAR" and _is_set(getattr(model, f"cost_conl_custom_outer_hess{suffix}", None)):
+        if cost_type == "CONVEX_OVER_NONLINEAR" and casadi_length(getattr(model, f"cost_conl_custom_outer_hess{suffix}", None)) > 0:
             raise NotImplementedError(
                 f"Switching penalties are not supported together with cost_conl_custom_outer_hess{suffix}: "
                 "the outer Hessian would have the wrong dimension."
             )
     if any(p.w_lin > 0.0 for p in penalties.values()):
         for suffix in ("", "_0"):
-            if any(_is_set(getattr(model, f"cost_{name}_expr{suffix}", None)) for name in ("zl", "zu", "Zl", "Zu")):
+            if any(casadi_length(getattr(model, f"cost_{name}_expr{suffix}", None)) > 0 for name in ("zl", "zu", "Zl", "Zu")):
                 raise NotImplementedError(
                     f"The l1 switching penalty (w_lin > 0) adds soft constraints, which is not supported together "
                     f"with slack penalties given as expressions (model.cost_zl_expr{suffix}, ...). "
                     f"Use cost.zl{suffix}, ... instead."
                 )
-
 
 def _ls_ny(cost, suffix: str) -> int:
     W = np.asarray(getattr(cost, f"W{suffix}"))
@@ -297,11 +270,9 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                         initial: bool) -> None:
     """
     Add sum_i  w_lin_i |b_{k-1,i} - b_{k,i}| + 0.5 w_quad_i (b_{k-1,i} - b_{k,i})^2  to the cost of stages 0..N-1.
-    Must be called after the state was augmented with the history of ``history_inputs`` and the numerical data was
-    lifted (Vx, Vx_0 are padded).
+    Must be called after the state was augmented with the history of ``history_inputs`` and the numerical data was lifted (Vx, Vx_0 are padded).
 
-    The l1 term (inputs with w_lin > 0) is a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty
-    w_lin, see :py:func:`_add_l1_switching_rows`; it is independent of the cost type.
+    The l1 term (inputs with w_lin > 0) is a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty w_lin, see :py:func:`_add_l1_switching_rows`. it is independent of the cost type.
 
     The quadratic term (inputs with w_quad > 0) preserves the structure of each cost type:
       - LINEAR_LS:  rows are appended to Vx, Vu, Vz, W, yref (extra rows of ny).
@@ -315,7 +286,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
         return
 
     pos = {int(i): m for m, i in enumerate(history_inputs)}  # u_{k-1}[i] is x_aug[pos[i]]
-    nx, nu, nz = _symbolic_size(model.x), _symbolic_size(model.u), _symbolic_size(model.z)
+    nx, nu, nz = casadi_length(model.x), casadi_length(model.u), casadi_length(model.z)
 
     def difference(selected: List[int]):
         """d = b_{k-1} - b_k of the selected inputs, symbolic and as d = Cx x + Cu u."""
@@ -342,8 +313,8 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
     w_quad = np.array([info.switching_penalties[i].w_quad for i in quad_inputs], dtype=float)
     d_sym, Cx, Cu = difference(quad_inputs)
 
-    for suffix in _switching_cost_stages(cost):
-        cost_type = _stage_cost_type(cost, suffix)
+    for suffix in [""] if cost.cost_type_0 is None else ["", "_0"]:
+        cost_type = cost.cost_type_0 if suffix == "_0" else cost.cost_type
 
         if cost_type == "LINEAR_LS":
             ny_old = _ls_ny(cost, suffix)
@@ -352,7 +323,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
 
         elif cost_type == "NONLINEAR_LS":
             y_expr = getattr(model, f"cost_y_expr{suffix}")
-            if not _is_set(y_expr):
+            if casadi_length(y_expr) == 0:
                 raise ValueError(f"model.cost_y_expr{suffix} must be set for a NONLINEAR_LS cost.")
             ny_old = _ls_ny(cost, suffix)
             setattr(model, f"cost_y_expr{suffix}", ca.vertcat(y_expr, d_sym))
@@ -363,7 +334,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
             y_expr = getattr(model, f"cost_y_expr{suffix}")
             r_in_psi = getattr(model, f"cost_r_in_psi_expr{suffix}")
             psi = getattr(model, f"cost_psi_expr{suffix}")
-            if not (_is_set(y_expr) and _is_set(r_in_psi) and _is_set(psi)):
+            if not (casadi_length(y_expr) > 0 and casadi_length(r_in_psi) > 0 and casadi_length(psi) > 0):
                 raise ValueError(
                     f"model.cost_y_expr{suffix}, cost_r_in_psi_expr{suffix} and cost_psi_expr{suffix} "
                     "must be set for a CONVEX_OVER_NONLINEAR cost."
@@ -376,7 +347,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
 
         else:  # EXTERNAL
             ext = getattr(model, f"cost_expr_ext_cost{suffix}")
-            if not _is_set(ext):
+            if casadi_length(ext) == 0:
                 raise ValueError(f"model.cost_expr_ext_cost{suffix} must be set for an EXTERNAL cost.")
             wq = ca.DM(w_quad)
             setattr(model, f"cost_expr_ext_cost{suffix}", ext + 0.5 * ca.dot(d_sym, wq * d_sym))
@@ -387,8 +358,10 @@ def _collect_specification(ocp: AcadosOcp,
                            default: Optional[DwellTime],
                            switching_penalties: Optional[Mapping[int, Union[SwitchingPenalty, dict]]],
                            default_switching_penalty: Optional[SwitchingPenalty]) -> DwellTimeReformulation:
-    """Collect dwell times and switching penalties per binary input and decide which inputs need a history.
-    Does not modify ``ocp``."""
+    """
+    Collect dwell times and switching penalties per binary input and decide which inputs need a history.
+    Does not modify the OCP.
+    """
     constraints = ocp.constraints
     nx_original = ocp.model.x.shape[0]
     binary_inputs = np.unique(np.asarray(constraints.idxbinu, dtype=int))
@@ -417,17 +390,16 @@ def _collect_specification(ocp: AcadosOcp,
                 f"Binary inputs are declared via ocp.constraints.idxbinu (currently {binary_inputs.tolist()})."
             )
         penalties[i] = pen if isinstance(pen, SwitchingPenalty) else SwitchingPenalty(**pen)
-    default_penalty = default_switching_penalty if default_switching_penalty is not None else SwitchingPenalty()
-    if binary_inputs.size == 0 and default_penalty.is_active:
-        raise ValueError("Default switching penalty given, but ocp.constraints.idxbinu is empty.")
-    for i in binary_inputs:
-        penalties.setdefault(int(i), default_penalty)
-    active_penalties = {i: p for i, p in penalties.items() if p.is_active}
-    switching_inputs = np.array(sorted(active_penalties), dtype=int)
+    if default_switching_penalty is not None:
+        if binary_inputs.size == 0:
+            raise ValueError("Default switching penalty given, but ocp.constraints.idxbinu is empty.")
+        for i in binary_inputs:
+            penalties.setdefault(int(i), default_switching_penalty)
+    switching_inputs = np.array(sorted(penalties), dtype=int)
 
-    # an active switching penalty needs at least the previous input b_{k-1}
+    # a switching penalty needs at least the previous input b_{k-1}
     def required_history(i: int) -> int:
-        return max(specs[i].history_length, 1 if i in active_penalties else 0)
+        return max(specs[i].history_length, 1 if i in penalties else 0)
 
     history_inputs = np.array(sorted(int(i) for i in binary_inputs if required_history(int(i)) > 0), dtype=int)
     N_u_history = max((required_history(int(i)) for i in history_inputs), default=0)
@@ -459,9 +431,8 @@ def _check_history_formulation(ocp: AcadosOcp, info: DwellTimeReformulation) -> 
                 f"Dwell-time constraints assume binary inputs in {{0, 1}}, but input {i} has bounds "
                 f"[{constraints.lbu[pos[0]]}, {constraints.ubu[pos[0]]}]."
             )
-    active_penalties = {int(i): info.switching_penalties[int(i)] for i in info.switching_inputs}
-    if active_penalties:
-        _check_switching_cost_supported(ocp, active_penalties)
+    if info.switching_penalties:
+        _check_switching_cost_supported(ocp, info.switching_penalties)
     ocp._make_consistent_discretization()  # sets time_steps; honours shooting_nodes if those were given
 
 
@@ -477,7 +448,7 @@ def _strip_x0_history(ocp: AcadosOcp, nx_original: int) -> None:
 def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_inputs: np.ndarray,
                           N_u_history: int, with_dwell_times: bool, initial: bool) -> None:
     """
-    Augment ``ocp`` with the history of ``history_inputs`` (N_u_history samples each), add the switching cost and,
+    Augment the OCP with the history of ``history_inputs`` (N_u_history samples each), add the switching cost and,
     if ``with_dwell_times``, the dwell-time rows (whose indices and bounds are stored in ``info``).
 
     :param initial: the OCP contains the initial stage: the size of constraints.x0 is checked and a history in x0 is
@@ -560,16 +531,14 @@ def reformulate_ocp_with_dwell_times(ocp: AcadosOcp,
                                      default_switching_penalty: Optional[SwitchingPenalty] = None,
                                      ) -> DwellTimeReformulation:
     """
-    Add dwell-time constraints and switching penalties for binary inputs to ``ocp`` (modified in place; call only
-    once per OCP). The history and the dwell-time rows are part of every stage, see
-    :py:func:`formulate_mixed_integer_problem` for a formulation with the binary constraints at the first stages only.
+    Add dwell-time constraints and switching penalties for binary inputs to OCP.
+    The history and the dwell-time rows are part of every stage, see :py:func:`formulate_mixed_integer_problem` for a formulation with the binary constraints at the first stages only.
 
-    The binary inputs are ``ocp.constraints.idxbinu``. Each of them gets the dwell time given in ``dwell_times``
-    (dict: index in u -> DwellTime or dict of DwellTime arguments), or ``default`` if it is not listed. Likewise,
-    each gets the switching penalty given in ``switching_penalties`` (index in u -> SwitchingPenalty or dict), or
-    ``default_switching_penalty`` if it is not listed.
-    Only binary inputs that need past values (dwell times, or an active switching penalty) get history states;
-    continuous inputs never do. The history has the length of the longest requirement among the inputs.
+    The binary inputs are ``ocp.constraints.idxbinu``.
+    Each of them gets the dwell time given in ``dwell_times`` (dict: index in u -> DwellTime or dict of DwellTime arguments), or ``default`` if it is not listed.
+    Likewise, each gets the switching penalty given in ``switching_penalties`` (index in u -> SwitchingPenalty or dict), or ``default_switching_penalty`` if it is not listed.
+    Only binary inputs that need past values (dwell times, or a switching penalty) get history states, continuous inputs never do.
+    The history has the length of the longest requirement among the inputs.
     """
     info = _collect_specification(ocp, dwell_times, default, switching_penalties, default_switching_penalty)
     if info.history_inputs.size == 0:
@@ -589,34 +558,28 @@ def _insert_stage_value(value, N: int, stage: int, fill):
 
 def _create_transition_phase(info: DwellTimeReformulation, x_aug, p_global, name: str) -> AcadosOcp:
     """
-    Transition stage without inputs, cost or constraints: x+ = S x with a selection matrix S that keeps the
-    previous value of the tail history inputs, u_{k-1}[tail_history_inputs] (first history block), and the original
-    state (last nx_original entries), and drops all other history states.
+    Transition stage without inputs, cost or constraints: keep the previous value of the tail history inputs, u_{k-1}[tail_history_inputs], and the original state, dropping all other history states.
     """
     n_full = info.n_history + info.nx_original
     pos = {int(i): m for m, i in enumerate(info.history_inputs)}
     columns = [pos[int(i)] for i in info.tail_history_inputs] + list(range(info.n_history, n_full))
-    S = np.zeros((len(columns), n_full))
-    S[np.arange(len(columns)), columns] = 1.0
 
     sym = type(x_aug)
     transition = AcadosOcp()
-    model = transition.model
-    model.name = name
-    model.x = sym.sym("x_transition", n_full)
-    model.u = sym.sym("u_transition", 0, 0)
-    model.disc_dyn_expr = ca.mtimes(ca.DM(S), model.x)
-    if _is_set(p_global):
-        model.p_global = p_global
-    model.cost_expr_ext_cost = sym(0)
+    transition.model.name = name
+    transition.model.x = sym.sym("x_transition", n_full)
+    transition.model.u = sym.sym("u_transition", 0, 0)
+    transition.model.disc_dyn_expr = ca.vertcat(*[transition.model.x[i] for i in columns])
+    if casadi_length(p_global) > 0:
+        transition.model.p_global = p_global
+    transition.model.cost_expr_ext_cost = sym(0)
     transition.cost.cost_type = "EXTERNAL"
     transition.solver_options.integrator_type = "DISCRETE"
     return transition
 
 
 def _parse_binary_horizon(N_horizon_binary: Optional[int], N_default: int, N_max: int) -> int:
-    """Number of stages with binary constraints: ``N_default`` for None or -1, otherwise the given non-negative
-    value, capped at ``N_max``."""
+    """Number of stages with binary constraints: ``N_default`` for None or -1, otherwise the given non-negative value, capped at ``N_max``."""
     if N_horizon_binary is None or int(N_horizon_binary) == -1:
         return N_default
     value = int(N_horizon_binary)
@@ -627,8 +590,8 @@ def _parse_binary_horizon(N_horizon_binary: Optional[int], N_default: int, N_max
 
 def _assemble_multiphase_ocp(ocp: AcadosOcp, phases: List[Tuple[AcadosOcp, int]], N_bin: int) -> AcadosMultiphaseOcp:
     """
-    Multiphase OCP from ``phases`` [(phase OCP, number of stages)], with the solver options of ``ocp``; per-stage
-    options get an entry for the transition stage at ``N_bin``.
+    Multiphase OCP from ``phases`` [(phase OCP, number of stages)], with the solver options of the OCP.
+    Per-stage options get an entry for the transition stage at ``N_bin``.
     """
     N = int(ocp.solver_options.N_horizon)
     mocp = AcadosMultiphaseOcp(N_list=[n for _, n in phases])
@@ -734,18 +697,12 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
     return _assemble_multiphase_ocp(ocp, phases, N_bin), info
 
 
-# Solver
 class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     """OCP solver with binary inputs, individual dwell-time constraints and switching penalties per binary input.
 
-    The OCP is formulated on the *original* model. Binary inputs are declared as usual, via
-    ``constraints.idxbinu`` (bounds [0, 1] in ``idxbu``, ``lbu``, ``ubu``), and the solver needs
-    ``qp_solver = 'PARTIAL_CONDENSING_DAQP'``. The MIQP step must be taken in full, since a shortened step makes the
-    binaries fractional: with ``nlp_solver_type`` ``SQP`` or ``SQP_WITH_FEASIBLE_QP``, ``solve`` sets
-    ``force_full_step`` for the MIQP iteration, so any globalization can be used (it applies to ``solve_relaxed`` and
-    ``solve_fixed_binaries``). ``SQP_RTI`` does not support ``force_full_step`` and needs
-    ``globalization = 'FIXED_STEP'`` with step length 1. ``DDP`` is not supported. Dwell times and switching
-    penalties are given per binary input::
+    The OCP is formulated on the *original* model.
+    Binary inputs are declared as usual, via ``constraints.idxbinu``, and the solver needs ``qp_solver = 'PARTIAL_CONDENSING_DAQP'``.
+    Dwell times and switching penalties are given per binary input::
 
         solver = AcadosMixedIntegerOcpSolver(
             ocp,
@@ -755,71 +712,45 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                                  2: SwitchingPenalty(w_quad=0.5)},
         )
 
-    Durations are multiples of ``time_steps[0]``. Binary inputs that are not listed get the defaults given by the
-    keyword arguments ``min_uptime``, ``min_downtime``, ``max_uptime``, ``max_downtime`` (default: none) and
-    ``default_switching_penalty`` (default: none).
+    Durations are multiples of ``time_steps[0]``.
 
-    **Switching penalty.** For each binary input b with an active ``SwitchingPenalty``, the cost
-    ``w_lin |b_{k-1} - b_k| + 0.5 w_quad (b_{k-1} - b_k)^2`` (``w_lin, w_quad >= 0``) is added at the stages
-    k = 0, ..., N-1 (b_{-1} comes from the control history, there is no term at the terminal stage).
+    **Switching penalty.** For each binary input b with a ``SwitchingPenalty``, the cost ``w_lin |b_{k-1} - b_k| + 0.5 w_quad (b_{k-1} - b_k)^2`` is added at the stages k = 0, ..., N-1.
 
-    The l1 term (``w_lin > 0``) is an exact penalty via slacks: the row ``0 <= b_{k-1} - b_k <= 0`` is appended to the
-    general linear constraints (``C``, ``D``, ``lg``, ``ug``, see ``switching_l1_idx``) and softened (``idxsg``)
-    with slack penalties ``zl = zu = w_lin``, ``Zl = Zu = 0`` (also in ``zl_0``, ...). Hence **ng and ns grow by the
-    number of inputs with w_lin > 0**; the new slacks come after the existing soft rows of g. Remember this when
-    setting ``zl``, ``zu``, ``Zl``, ``Zu`` or ``lg``, ``ug`` at runtime. Slack penalties given as expressions
-    (``model.cost_zl_expr``, ...) are not supported together with the l1 term.
+    The l1 term is an exact penalty via slacks: the row ``0 <= b_{k-1} - b_k <= 0`` is appended to the general linear constraints and softened.
+    Hence **ng and ns grow by the number of inputs with w_lin > 0**, the new slacks come after the existing soft rows of g.
+    Slack penalties given as expressions are not supported together with the l1 term.
 
-    The quadratic term (``w_quad > 0``) is part of the cost and keeps the structure of each cost type:
+    The quadratic term is part of the cost and keeps the structure of each cost type:
 
     * ``EXTERNAL``: added to ``cost_expr_ext_cost`` (and ``_0``).
     * ``CONVEX_OVER_NONLINEAR``: appended to the inner expression, with a convex quadratic added to psi.
-    * ``LINEAR_LS`` / ``NONLINEAR_LS``: appended as extra residuals, so **ny grows by the number of inputs with
-      w_quad > 0** and ``W`` and ``yref`` get extra entries at the end (``yref`` entries 0, see
-      ``switching_yref``). Remember this when setting ``yref`` at runtime.
+    * ``LINEAR_LS`` / ``NONLINEAR_LS``: appended as extra residuals.
 
-    Custom Hessians (``cost_expr_ext_cost_custom_hess*``, ``cost_conl_custom_outer_hess*``) are not supported
-    together with switching penalties.
+    Custom Hessians are not supported together with switching penalties.
 
-    The constructor augments the state with the history of those binary inputs that have dwell-time or
-    switching-penalty requirements (and only those, never continuous inputs), see
-    ``AcadosOcp.reformulate_with_history``::
+    The constructor augments the state with the history of those binary inputs that have dwell-time or switching-penalty requirements (and only those, never continuous inputs), see ``AcadosOcp.reformulate_with_history``::
 
         x_aug = [u_{k-1}[history_inputs], ..., u_{k-N_u_history}[history_inputs], x_k]
 
-    and maps all state-dependent numerical data to the augmented state: ``constraints.x0`` (original size, or
-    augmented size including the history), ``idxbx_0``, ``idxbx``, ``idxbx_e``, ``idxbinx``, linear constraints
-    ``C`` and ``C_e``, and ``cost.Vx_0``, ``cost.Vx``, ``cost.Vx_e`` (LINEAR_LS costs). Symbolic cost and constraint
-    expressions that use the original state stay valid. Not remapped: custom Hessians
-    (``cost_expr_ext_cost_custom_hess*``) and the ``idxs_rev`` slack formulation (not supported).
+    and maps all state-dependent numerical data to the augmented state:
+    ``constraints.x0``, ``idxbx_0``, ``idxbx``, ``idxbx_e``, ``idxbinx``,
+    linear constraints ``C`` and ``C_e``, and ``cost.Vx_0``, ``cost.Vx``, ``cost.Vx_e`` (LINEAR_LS costs).
+    Symbolic cost and constraint expressions that use the original state stay valid.
+    Not remapped: custom Hessians and the ``idxs_rev`` slack formulation (not supported).
 
-    **Binary horizon.** With ``N_horizon_binary = N_bin`` (given at creation), binary and dwell-time constraints
-    are formulated at the stages 0, ..., N_bin - 1 only, and the solver is created from a multiphase OCP with
-    N + 1 stages (see ``formulate_mixed_integer_problem``):
+    **Binary horizon.** With ``N_horizon_binary = N_bin`` (given at creation), binary and dwell-time constraints are formulated at the stages 0, ..., N_bin - 1 only, and the solver is created from a multiphase OCP with N + 1 stages:
 
-    * phase 0, stages 0, ..., N_bin - 1: augmented state with the full history, binary and dwell-time constraints,
-    * transition, stage N_bin: no inputs, no cost, time step 0, DISCRETE dynamics x+ = S x, where the selection
-      matrix S drops the history states,
-    * phase 2, stages N_bin + 1, ..., N + 1: original model and integrator, augmented only by
-      ``u_{k-1}[switching_inputs]`` if there are switching penalties.
+    * phase 0: stages 0, ..., N_bin - 1: augmented state with the full history, binary and dwell-time constraints,
+    * phase 1: transition, stage N_bin: no inputs, no cost, time step 0, DISCRETE dynamics x+ = S x, where the selection matrix S drops the history states,
+    * phase 2: stages N_bin + 1, ..., N + 1: original model and integrator, augmented only by ``u_{k-1}[switching_inputs]`` if there are switching penalties.
 
-    The solver uses the stage indices of the multiphase OCP (``solver.N = N + 1``): stage k >= N_bin of the
-    original OCP is stage k + 1, see ``stage_index`` and ``transition_stage``. At ``solve`` time, the binary
-    horizon can be shortened further, but not extended beyond N_bin. Without ``N_horizon_binary``, or with
-    N_bin = 0 or N_bin >= N, the history is part of every stage (single-phase OCP with N stages).
+    The solver uses the stage indices of the multiphase OCP: stage k >= N_bin of the original OCP is stage k + 1, see ``stage_index`` and ``transition_stage``.
+    At ``solve`` time, the binary horizon can be shortened further, but not extended beyond N_bin.
+    Without ``N_horizon_binary``, or with N_bin = 0 or N_bin >= N, the history is part of every stage (single-phase OCP with N stages).
 
-    NOTE: In the single-phase case ``ocp`` is modified in place, create the solver only once for an OCP object.
-    In the multiphase case ``ocp`` is copied, and ``solver.ocp`` is the ``AcadosMultiphaseOcp``.
-    Use ``DISCRETE`` dynamics (or IRK/GNSF, which become the mixed variants).
-
-    State accessors expose only the original state by default. Pass ``full_iterate=True`` to access the augmented
-    history states as well; their number depends on the stage in the multiphase case (``n_history_at``). Other
-    fields (pi, lam, ...) always have the dimensions of the augmented problem.
-
-    The history is initialized with zeros ("all inputs were off") when ``x0`` has the original size. Pass the real
-    one to ``solve_for_x0`` as ``u_history`` with shape ``(N_u_history, len(history_inputs))``, row ``i`` being
-    ``u_{k-1-i}[history_inputs]``; see ``update_u_history`` for closed-loop use. The history also defines b_{-1} of
-    the switching penalty at stage 0.
+    State accessors expose only the original state by default.
+    Pass ``full_iterate=True`` to access the augmented history states as well, their number depends on the stage in the multiphase case (``n_history_at``).
+    Other fields (pi, lam, ...) always have the dimensions of the augmented problem.
     """
 
     SUPPORTED_NLP_SOLVERS = ("SQP", "SQP_WITH_FEASIBLE_QP", "SQP_RTI")
@@ -876,12 +807,12 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     @property
     def switching_penalties(self) -> Dict[int, SwitchingPenalty]:
-        """Switching penalty of every binary input (inactive ones have zero weights)."""
+        """Switching penalty per penalized binary input."""
         return dict(self._dwell.switching_penalties)
 
     @property
     def switching_inputs(self) -> np.ndarray:
-        """Binary inputs with an active switching penalty (w_lin > 0 or w_quad > 0), in increasing order."""
+        """Binary inputs with a switching penalty, in increasing order."""
         return self._dwell.switching_inputs
 
     @property
@@ -1048,20 +979,16 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     @staticmethod
     def _check_full_step(nlp_solver_type: str, globalization: str, fixed_step_length: float) -> None:
-        """The MIQP step must be taken in full: a shortened step moves the binary inputs back to fractional
-        values. SQP and SQP_WITH_FEASIBLE_QP force the full step in ``solve`` (force_full_step); SQP_RTI does not
-        support force_full_step and needs FIXED_STEP globalization with step length 1."""
+        """
+        The MIQP step must be taken in full: a shortened step moves the binary inputs back to fractional values.
+        SQP and SQP_WITH_FEASIBLE_QP force the full step in ``solve``, SQP_RTI does not support force_full_step and needs FIXED_STEP globalization with step length 1.
+        """
         if nlp_solver_type != "SQP_RTI":
             return
         if globalization != "FIXED_STEP":
-            raise ValueError("AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires "
-                             f"globalization = 'FIXED_STEP', got '{globalization}': a line search can shorten the "
-                             "step and make the binary inputs fractional, and SQP_RTI does not support "
-                             "force_full_step.")
+            raise ValueError(f"AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires globalization = 'FIXED_STEP', got '{globalization}'.")
         if fixed_step_length != 1.0:
-            raise ValueError("AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires "
-                             f"globalization_fixed_step_length = 1.0, got {fixed_step_length}: a shortened step "
-                             "makes the binary inputs fractional.")
+            raise ValueError(f"AcadosMixedIntegerOcpSolver with nlp_solver_type = 'SQP_RTI' requires globalization_fixed_step_length = 1.0, got {fixed_step_length}")
 
     def options_set(self, field_, value_):
         if field_ == "globalization_fixed_step_length":
@@ -1099,14 +1026,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self.options_set("qp_binary_horizon", binary_horizon)
         self._set_dwell_time_constraints(active_horizon)
 
-        # One SQP iteration = one MIQP. SQP checks convergence *before* solving the QP, so an iterate that already
-        # satisfies the NLP tolerances (e.g. a converged relaxed or fixed-binaries solution) would be returned
-        # unchanged, possibly with fractional binaries, and status success. tol_stat = 0 cannot be met, so the QP is
-        # always solved. Only tol_stat is changed: options_set also forwards it to the QP solver, which DAQP
-        # ignores, whereas tol_ineq sets DAQP's primal feasibility tolerance.
-        # SQP_RTI performs exactly one QP and has no such check.
-        # SQP and SQP_WITH_FEASIBLE_QP take the MIQP step in full via force_full_step, independent of the
-        # globalization; SQP_RTI has FIXED_STEP globalization with step length 1, see _check_full_step.
+        # SQP checks convergence *before* solving the QP, so an iterate that already satisfies the NLP tolerances would be returned unchanged, possibly with fractional binaries.
         if self.ocp.solver_options.nlp_solver_type == "SQP_RTI":
             status = super().solve()
         else:
