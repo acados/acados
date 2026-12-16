@@ -368,7 +368,7 @@ class AcadosOcpQpSolver:
 
     def print_statistics(self):
         """
-        Print iteration statistics in user freindly format, currently for HPIPM only.
+        Print iteration statistics in user friendly format, currently for HPIPM only.
         """
         full_stat = self.get_stats("statistics")
         print('\niter\tres_stat\tres_eq\t\tres_ineq\tres_comp\tdual_gap\talpha_prim\talpha_dual\tobj')

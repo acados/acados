@@ -1805,7 +1805,7 @@ class AcadosOcpOptions:
     @property
     def globalization_eps_sufficient_descent(self):
         """
-        Factor for sufficient descent (Armijo) conditon, see also globalization_line_search_use_sufficient_descent.
+        Factor for sufficient descent (Armijo) condition, see also globalization_line_search_use_sufficient_descent.
 
         Type: float,
         Default: None.

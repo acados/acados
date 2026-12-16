@@ -1699,7 +1699,7 @@ class AcadosOcpSolver:
             - time_solution_sens_solve: CPU time for solving in eval_solution_sensitivity, respectively for all computations in eval_adjoint_solution_sensitivity
             - time_reg: CPU time regularization
             - time_preparation: CPU time for last preparation phase, relevant for (AS-)RTI, zero otherwise
-            - time_feedback: CPU time for last feedback phase, relevant for (AS-)RTI, otherwise returns total compuation time.
+            - time_feedback: CPU time for last feedback phase, relevant for (AS-)RTI, otherwise returns total computation time.
             - sqp_iter: number of SQP iterations
             - nlp_iter: number of NLP solver iterations (DDP or SQP)
             - qp_stat: vector of QP solver status for last NLP solver call
@@ -2263,7 +2263,7 @@ class AcadosOcpSolver:
             elif api=='warn':
                 if not np.all(np.ravel(value_, order='F')==np.ravel(value_, order='K')):
                     raise RuntimeError("Ambiguity in API detected.\n"
-                                    "Are you making an acados model from scrach? Add api='new' to constraints_set and carry on.\n"
+                                    "Are you making an acados model from scratch? Add api='new' to constraints_set and carry on.\n"
                                     "Are you seeing this error suddenly in previously running code? Read on.\n"
                                     f"  You are relying on a now-fixed bug in constraints_set for field '{field}'.\n" +
                                     "  acados_template now correctly passes on any matrices to acados in column major format.\n" +

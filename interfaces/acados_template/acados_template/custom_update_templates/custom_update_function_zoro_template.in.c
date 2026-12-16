@@ -28,7 +28,7 @@
 
 typedef struct custom_memory
 {
-    // covariance matrics
+    // covariance matrices
     struct blasfeo_dmat *uncertainty_matrix_buffer;      // shape = (N+1) * (nx, nx)
     // covariance matrix of the additive disturbance
     struct blasfeo_dmat W_mat;                           // shape = (nw, nw)
@@ -558,7 +558,7 @@ static void custom_val_init_function(ocp_nlp_dims *nlp_dims, ocp_nlp_in *nlp_in,
     ocp_nlp_constraints_model_get(nlp_solver->config, nlp_dims, nlp_in, N, "lh", custom_mem->d_lh_e);
     ocp_nlp_constraints_model_get(nlp_solver->config, nlp_dims, nlp_in, N, "uh", custom_mem->d_uh_e);
 
-    /* Initilize tightened constraints*/
+    /* Initialize tightened constraints*/
     // NOTE: tightened constraints are only initialized once
     ocp_nlp_constraints_model_get(nlp_solver->config, nlp_dims, nlp_in, 1, "lbx", custom_mem->d_lbx_tightened);
     ocp_nlp_constraints_model_get(nlp_solver->config, nlp_dims, nlp_in, 1, "ubx", custom_mem->d_ubx_tightened);
