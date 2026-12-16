@@ -49,6 +49,7 @@ typedef struct dense_qp_daqp_memory_
 
     double time_qp_solver_call;
     int iter;
+    int status;
     int matrices_initialized;
     DAQPWorkspace * daqp_work;
     struct blasfeo_dmat *H_factor;
