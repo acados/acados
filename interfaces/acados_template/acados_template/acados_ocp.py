@@ -1323,11 +1323,12 @@ class AcadosOcp:
             raise ValueError("with_simplex_feas_detect is only supported for FULL_CONDENSING_HPIPM.")
 
         # QP solver defaults: the active-set solver DAQP needs more iterations than interior-point solvers and gains from warm starts
-        daqp = opts.qp_solver in ['FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP']
+        active_set = ('DAQP' in opts.qp_solver) or 'QPOASES' in opts.qp_solver
+        first_order = opts.qp_solver == 'PARTIAL_CONDENSING_OSQP'
         if opts.qp_solver_iter_max is None:
-            opts.qp_solver_iter_max = 1000 if daqp else 50
+            opts.qp_solver_iter_max = 2000 if active_set or first_order else 50
         if opts.qp_solver_warm_start is None:
-            opts.qp_solver_warm_start = 1 if daqp else 0
+            opts.qp_solver_warm_start = 1 if active_set else 0
 
         # Set default parameters for globalization
         ddp_with_merit_or_funnel = opts.globalization == 'FUNNEL_L1PEN_LINESEARCH' or (opts.nlp_solver_type == "DDP" and opts.globalization == 'MERIT_BACKTRACKING')

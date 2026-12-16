@@ -804,7 +804,7 @@ class AcadosOcpOptions:
         Only relevant if `nlp_solver_warm_start_first_qp` is True.
         If True first QP will be initialized using values from NLP iterate, otherwise from previous QP solution.
 
-        Note: for now only works with HPIPM and partial condensing with N = qp_solver_partial_cond_N
+        Note: for now only works with HPIPM and partial condensing with N = qp_solver_cond_N
         Type: bool.
         Default: False.
         """
@@ -1045,7 +1045,7 @@ class AcadosOcpOptions:
         - 0: cold
         - 1: warm
 
-        Default: None, which is 1 for DAQP and 0 otherwise.
+        Default: None, which is 1 for active-set (DAQP, qpOASES) and 0 otherwise.
         """
         return self.__qp_solver_warm_start
 
@@ -1252,7 +1252,7 @@ class AcadosOcpOptions:
         """
         QP solver: maximum number of iterations.
         Type: int > 0
-        Default: None, which is 1000 for DAQP (active-set iterations) and 50 otherwise.
+        Default: None, which is set to 2000 for active-set and first-order methods (DAQP, qpOASES, OSQP) and 50 otherwise.
         """
         return self.__qp_solver_iter_max
 
