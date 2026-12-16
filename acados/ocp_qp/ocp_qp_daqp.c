@@ -624,8 +624,7 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
         // beyond the linear weight w = z + Z*s_hat, where lam = w + Z*t, which
         // is exact in stationarity and complementarity (a violation within
         // the tolerance of DAQP is left in the constraint). A constraint that
-        // DAQP cannot change (as one on a fixed x_0) has t = its violation.
-        // Without multipliers (after branch and bound), t is the violation
+        // DAQP cannot change (as one on a fixed x_0) has t = its violation
         if (ns[t] > 0)
             blasfeo_dvecse(2*ns[t], 0.0, out->lam+t, 2*nbg);
         for (int i = 0; i < nbg; i++)
