@@ -360,6 +360,7 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     // (the data is compared with the previous data at each call)
     memset(ocp->b[0], 0, nd * sizeof(double));
     mem->setup_done = 0;
+    mem->changed_stage = -1;
 
     assert((char *) raw_memory + ocp_qp_daqp_memory_calculate_size(config_, dims, opts_) >= c_ptr);
 
@@ -472,6 +473,32 @@ static int ocp_qp_daqp_sync_mat(int m, int n, struct blasfeo_dmat *sA, struct bl
     return changed;
 }
 
+// Sync the copies of the matrices of stage t. Returns 1 if they have changed
+static int ocp_qp_daqp_sync_stage(const ocp_qp_in *in, ocp_qp_daqp_memory *mem, int t)
+{
+    ocp_qp_dims *dims = in->dim;
+    int N = dims->N, nux = (t < N ? dims->nu[t] : 0) + dims->nx[t];
+    int changed = t < N ? ocp_qp_daqp_sync_mat(nux, dims->nx[t+1], in->BAbt+t, mem->cBAbt+t) : 0;
+    changed |= ocp_qp_daqp_sync_mat(nux, nux, in->RSQrq+t, mem->cRSQrq+t);
+    changed |= ocp_qp_daqp_sync_mat(nux, dims->ng[t], in->DCt+t, mem->cDCt+t);
+    return changed;
+}
+
+// Whether the matrices may have changed since the previous call. While a stage
+// changes at every call (as in SQP), the other stages are not compared. Once it
+// does not, their copies are outdated: sync all, and report a change
+static int ocp_qp_daqp_sync(const ocp_qp_in *in, ocp_qp_daqp_memory *mem)
+{
+    int outdated = mem->changed_stage >= 0;
+    if (outdated && ocp_qp_daqp_sync_stage(in, mem, mem->changed_stage))
+        return 1;
+    mem->changed_stage = -1;
+    for (int t = 0; t <= in->dim->N; t++)
+        if (ocp_qp_daqp_sync_stage(in, mem, t) && !outdated)
+            mem->changed_stage = t;
+    return outdated || mem->changed_stage >= 0;
+}
+
 // v = n elements of sv from ai
 static void ocp_qp_daqp_unpack_vec(int n, struct blasfeo_dvec *sv, int ai, double *v)
 {
@@ -505,7 +532,7 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *
     DAQPMultistage *ocp = &mem->ocp;
     int N = dims->N;
     int *nx = dims->nx, *nu = dims->nu, *nb = dims->nb, *ng = dims->ng, *ns = dims->ns;
-    int mat = 0, weights = 0, pattern = 0, c = 0;
+    int mat = ocp_qp_daqp_sync(in, mem), weights = 0, pattern = 0, c = 0;
 
     // the matrices of qp_in, used by DAQP directly (only their first nu+nx
     // rows: b and [r; q] are taken from the vectors b and rqz)
@@ -514,19 +541,15 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *
     ocp->DCt = in->DCt;
     for (int t = 0; t <= N; t++)
     {
-        int nut = t < N ? nu[t] : 0, nux = nut + nx[t];
+        int nut = t < N ? nu[t] : 0;
         // dynamics: BAbt = [B'; A'; b']
         if (t < N)
         {
-            mat |= ocp_qp_daqp_sync_mat(nux, nx[t+1], in->BAbt+t, mem->cBAbt+t);
             ocp_qp_daqp_unpack_vec(nx[t+1], in->b+t, 0, ocp->b[t]);
         }
         // cost: RSQrq = [R S'; S Q; r' q'] (lower triangle), rqz = [r; q; z]
-        mat |= ocp_qp_daqp_sync_mat(nux, nux, in->RSQrq+t, mem->cRSQrq+t);
         ocp_qp_daqp_unpack_vec(nut, in->rqz+t, 0, ocp->r[t]);
         ocp_qp_daqp_unpack_vec(nx[t], in->rqz+t, nut, ocp->q[t]);
-        // general constraints: DCt = [D'; C']
-        mat |= ocp_qp_daqp_sync_mat(nux, ng[t], in->DCt+t, mem->cDCt+t);
         // bounds: d = [lb; lg; -ub; -ug], with sides that are masked out unbounded
         const double *d = in->d[t].pa, *dm = in->d_mask[t].pa;
         int nbg = nb[t] + ng[t];
