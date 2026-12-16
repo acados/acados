@@ -416,7 +416,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
     {%- if (constraints.has_x0 == false and dims.nbx_0 > 0) or dims.nh_0 > 0 or dims.nphi_0 > 0 or dims.nsh_0 > 0 or dims.nsphi_0 > 0 or dims.ns_0 > 0 %}
     // Initial Constraints
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is ending_with('_0')) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is ending_with(pat='_0')) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
     {%- set suffix = "" %}
     {%- if "bx" in field and "s" not in field %}
         {%- set suffix = "_NBX0" %}
@@ -445,7 +445,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
 
     // Stage Constraints
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is not ending_with('_0')) and (field is not ending_with('_e')) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is not ending_with(pat='_0')) and (field is not ending_with(pat='_e')) %}
     {%- set suffix = "" %}
     {%- set start_stage = 1 %}
     {%- if "bx" in field and "s" not in field %}
@@ -490,7 +490,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
 
     // Terminal Constraints
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is ending_with('_e')) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is ending_with(pat='_e')) %}
     {%- set suffix = "" %}
     {%- if "bx" in field and "s" not in field %}
         {%- set suffix = "_NBXN" %}
@@ -548,7 +548,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
     // Initial Slacks
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is ending_with('_0')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is ending_with(pat='_0')) %}
     parameter_handlers_["cost.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             this->update_cost<{{ name | upper }}_NS0>(p, res, "{{ field | replace(from='_0', to='') }}", std::vector<int>{0});
@@ -561,7 +561,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
     // Stage Slacks
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is not ending_with('_0')) and (field is not ending_with('_e')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is not ending_with(pat='_0')) and (field is not ending_with(pat='_e')) %}
     parameter_handlers_["cost.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             auto stages = range(1, {{ name | upper }}_N);
@@ -575,7 +575,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
     // Terminal Slacks
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is ending_with('_e')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is ending_with(pat='_e')) %}
     parameter_handlers_["cost.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             this->update_cost<{{ name | upper }}_NSN>(p, res, "{{ field | replace(from='_e', to='') }}", std::vector<int>{ {{- name | upper -}}_N});
@@ -632,7 +632,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
 void {{ ClassName }}::declare_parameters() {
     // Constraints
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
     this->declare_parameter("constraints.{{ field }}", std::vector<double>{ {{- param | join(sep=', ') -}} });
     {%- endif %}
     {%- endfor %}
@@ -656,7 +656,7 @@ void {{ ClassName }}::declare_parameters() {
     // Slacks
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) %}
+    {%- if param and (field_l is starting_with(pat='z')) %}
     this->declare_parameter("cost.{{ field }}", std::vector<double>{ {{- param | join(sep=', ') -}} });
     {%- endif %}
     {%- endfor %}

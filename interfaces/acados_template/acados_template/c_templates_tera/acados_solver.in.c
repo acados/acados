@@ -403,7 +403,7 @@ static ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver
 {%- endif %}
 
 {%- if solver_options.N_horizon > 0 %}
-{%- if solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 -%}
+{%- if solver_options.integrator_type is starting_with(pat="GNSF") and dims.nx_cont > 0 -%}
     // GNSF specific dimensions
     int gnsf_nx1 = {{ model.gnsf_model.dims.nx1 }};
     int gnsf_nz1 = {{ model.gnsf_model.dims.nz1 }};
@@ -632,7 +632,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     {%- endif %}
 
 
-    {% if solver_options.integrator_type is starting_with("ERK") %}
+    {% if solver_options.integrator_type is starting_with(pat="ERK") %}
         // explicit ode
         capsule->expl_vde_forw = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*N);
         for (int i = 0; i < N; i++) {
@@ -663,7 +663,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         }
         {%- endif %}
 
-    {% elif solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
+    {% elif solver_options.integrator_type is starting_with(pat="IRK") and dims.nx_cont > 0 %}
         // implicit dae
         capsule->impl_dae_fun = (external_function_external_param_{{ model.dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model.dyn_ext_fun_type }})*N);
         for (int i = 0; i < N; i++) {
@@ -725,7 +725,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(impl_dae_fun_jac_x_xdot_u[i], {{ model.name }}_impl_dae_fun_jac_x_xdot_u);
         }
 
-    {% elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
+    {% elif solver_options.integrator_type is starting_with(pat="GNSF") and dims.nx_cont > 0 %}
         {% if model.gnsf_model.purely_linear != 1 %}
         capsule->gnsf_phi_fun = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*N);
         for (int i = 0; i < N; i++) {
@@ -754,7 +754,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(gnsf_get_matrices_fun[i], {{ model.name }}_gnsf_get_matrices_fun);
         }
         {%- endif %}
-        {% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
+        {% if solver_options.integrator_type is ending_with(pat="DISCRETE") and dims.nx_discr > 0 %}
         // discrete dynamics
         capsule->discr_dyn_phi_fun = (external_function_external_param_{{ model.dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model.dyn_ext_fun_type }})*N);
         for (int i = 0; i < N; i++)
@@ -2257,7 +2257,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     /**** Dynamics ****/
     for (int i = 0; i < N; i++)
     {
-    {%- if solver_options.integrator_type is starting_with("ERK") %}
+    {%- if solver_options.integrator_type is starting_with(pat="ERK") %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "expl_vde_forw", &capsule->expl_vde_forw[i]);
         {% if code_gen_options.sens_forw_p %}
             ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "expl_vde_forw_p", &capsule->expl_vde_forw_p[i]);
@@ -2267,7 +2267,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         {%- if solver_options.hessian_approx == "EXACT" or solver_options.integrator_type == "ERK_WITH_COST"%}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "expl_ode_hess", &capsule->expl_ode_hess[i]);
         {%- endif %}
-    {%- elif solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
+    {%- elif solver_options.integrator_type is starting_with(pat="IRK") and dims.nx_cont > 0 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_z", &capsule->impl_dae_fun_jac_x_xdot_z[i]);
@@ -2283,7 +2283,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "impl_dae_fun", &capsule->impl_dae_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i,
                                    "impl_dae_fun_jac_x_xdot_u", &capsule->impl_dae_fun_jac_x_xdot_u[i]);
-    {%- elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
+    {%- elif solver_options.integrator_type is starting_with(pat="GNSF") and dims.nx_cont > 0 %}
         {% if model.gnsf_model.purely_linear != 1 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun", &capsule->gnsf_phi_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "phi_fun_jac_y", &capsule->gnsf_phi_fun_jac_y[i]);
@@ -2296,7 +2296,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "gnsf_get_matrices_fun",
                                    &capsule->gnsf_get_matrices_fun[i]);
     {%- endif %}
-    {% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
+    {% if solver_options.integrator_type is ending_with(pat="DISCRETE") and dims.nx_discr > 0 %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun[i]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt[i]);
@@ -2894,7 +2894,7 @@ int {{ name }}_acados_update_qp_solver_cond_N({{ name }}_solver_capsule* capsule
 {%- if solver_options.N_horizon == 0 %}
     printf("\nacados_update_qp_solver_cond_N() not implemented, since N_horizon = 0!\n\n");
     exit(1);
-{%- elif solver_options.qp_solver is starting_with("PARTIAL_CONDENSING") %}
+{%- elif solver_options.qp_solver is starting_with(pat="PARTIAL_CONDENSING") %}
     // 1) destroy solver
     ocp_nlp_solver_destroy(capsule->nlp_solver);
 
@@ -3486,7 +3486,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     /* free external function */
     // dynamics
 {%- if solver_options.N_horizon > 0 %}
-{%- if solver_options.integrator_type is starting_with("IRK") and dims.nx_cont > 0 %}
+{%- if solver_options.integrator_type is starting_with(pat="IRK") and dims.nx_cont > 0 %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_{{ model.dyn_ext_fun_type }}_free(&capsule->impl_dae_fun[i]);
@@ -3518,7 +3518,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     free(capsule->impl_dae_fun);
     free(capsule->impl_dae_fun_jac_x_xdot_u);
 
-{%- elif solver_options.integrator_type is starting_with("ERK") %}
+{%- elif solver_options.integrator_type is starting_with(pat="ERK") %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_casadi_free(&capsule->expl_vde_forw[i]);
@@ -3541,7 +3541,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     free(capsule->expl_ode_hess);
     {%- endif %}
 
-{%- elif solver_options.integrator_type is starting_with("GNSF") and dims.nx_cont > 0 %}
+{%- elif solver_options.integrator_type is starting_with(pat="GNSF") and dims.nx_cont > 0 %}
     for (int i = 0; i < N; i++)
     {
         {% if model.gnsf_model.purely_linear != 1 %}
@@ -3564,7 +3564,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
   {%- endif %}
     free(capsule->gnsf_get_matrices_fun);
  {%- endif %}
-{% if solver_options.integrator_type is ending_with("DISCRETE") and dims.nx_discr > 0 %}
+{% if solver_options.integrator_type is ending_with(pat="DISCRETE") and dims.nx_discr > 0 %}
     for (int i = 0; i < N; i++)
     {
         external_function_external_param_{{ model.dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun[i]);
@@ -3853,7 +3853,7 @@ void {{ name }}_acados_print_stats({{ name }}_solver_capsule* capsule)
     {%- if solver_options.nlp_solver_ext_qp_res %}
     printf("\t\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp");
     {%- endif %}
-    {%- if solver_options.qp_solver is containing('HPIPM') %}
+    {%- if solver_options.qp_solver is containing(pat='HPIPM') %}
     printf("\tlq\titref_c");
     {%- endif %}
     printf("\n");

@@ -9,7 +9,7 @@ from launch_ros.actions import Node
 from rclpy.parameter import Parameter, parameter_value_to_python
 from rcl_interfaces.srv import GetParameters, SetParameters
 
-{%- for m in out_msgs | concat(with=in_msgs) %}
+{%- for m in [...out_msgs, ...in_msgs] %}
 {%- set parts = m.msg_type | split(pat="::") %}
 from {{ parts[0] }}.{{ parts[1] }} import {{ parts[2] }}
 {%- endfor %}

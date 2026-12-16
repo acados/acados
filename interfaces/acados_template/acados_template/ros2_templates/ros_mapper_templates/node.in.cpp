@@ -32,7 +32,7 @@ namespace {{ package_name }}
 // --- ROS Callbacks ---
 {%- for in_msg in in_msgs %}
 void {{ ClassName }}::{{ in_msg.topic_name }}_callback(const {{ in_msg.msg_type }}::SharedPtr msg) {
-    {%- set fields_to_store = in_msg.flat_field_tree | filter(attribute="needs_storage", value=true) %}
+    {%- set fields_to_store = [field for field in in_msg.flat_field_tree if field.needs_storage == true] %}
     {%- if fields_to_store | length > 0 %}
     {
         std::scoped_lock lock(data_mutex_);
