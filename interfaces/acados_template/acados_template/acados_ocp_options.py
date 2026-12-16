@@ -64,10 +64,10 @@ class AcadosOcpOptions:
         self.__qp_solver_tol_eq = None
         self.__qp_solver_tol_ineq = None
         self.__qp_solver_tol_comp = None
-        self.__qp_solver_iter_max = 50
+        self.__qp_solver_iter_max = None
         self.__qp_solver_cond_N = None
         self.__qp_solver_cond_block_size = None
-        self.__qp_solver_warm_start = 0
+        self.__qp_solver_warm_start = None
         self.__qp_solver_cond_ric_alg = 1
         self.__qp_solver_ric_alg = 1
         self.__qp_solver_mu0 = 0.0
@@ -1075,7 +1075,7 @@ class AcadosOcpOptions:
         - 0: cold
         - 1: warm
 
-        Default: 0
+        Default: None, which is 1 for active-set (DAQP, qpOASES) and 0 otherwise.
         """
         return self.__qp_solver_warm_start
 
@@ -1284,7 +1284,7 @@ class AcadosOcpOptions:
         """
         QP solver: maximum number of iterations.
         Type: int > 0
-        Default: 50
+        Default: None, which is set to 2000 for active-set and first-order methods (DAQP, qpOASES, OSQP) and 50 otherwise.
         """
         return self.__qp_solver_iter_max
 

@@ -1481,6 +1481,20 @@ classdef AcadosOcp < handle
                 end
             end
 
+            % QP solver defaults
+            active_set = ~isempty(strfind(opts.qp_solver, 'DAQP')) || ~isempty(strfind(opts.qp_solver, 'QPOASES'));
+            first_order = strcmp(opts.qp_solver, 'PARTIAL_CONDENSING_OSQP');
+            if isempty(opts.qp_solver_iter_max)
+                if active_set || first_order
+                    opts.qp_solver_iter_max = 2000;
+                else
+                    opts.qp_solver_iter_max = 50;
+                end
+            end
+            if isempty(opts.qp_solver_warm_start)
+                opts.qp_solver_warm_start = double(active_set);
+            end
+
             % Set default parameters for globalization
             ddp_with_merit_or_funnel = strcmp(opts.globalization, 'FUNNEL_L1PEN_LINESEARCH') || (strcmp(opts.globalization, 'MERIT_BACKTRACKING') && strcmp(opts.nlp_solver_type, 'DDP'));
 
