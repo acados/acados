@@ -4413,7 +4413,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
 
     /* evaluate constraints & dynamics at new step */
     // NOTE: setting up the new iterate and evaluating is not needed here,
-    //   since this evaluation was perfomed just before this call in the early terminated line search.
+    //   since this evaluation was performed just before this call in the early terminated line search.
 
     // NOTE: similar to ocp_nlp_evaluate_merit_fun
     // update QP rhs
@@ -4438,7 +4438,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
         // d -- constraints
         tmp_fun_vec = config->constraints[ii]->memory_get_fun_ptr(nlp_mem->constraints[ii]);
         /* SOC for bounds can be skipped (because linear) */
-        // NOTE: SOC can also be skipped for truely linear constraint, i.e. ng of nlp,
+        // NOTE: SOC can also be skipped for truly linear constraint, i.e. ng of nlp,
         //      now using ng of QP = (nh+ng)
 
         // upper & lower
@@ -4506,7 +4506,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
     // if (nlp_mem->iter+1 < nlp_mem->stat_m)
     // {
     //     // mem->stat[mem->stat_n*(nlp_mem->iter+1)+4] = qp_status;
-    //     // add qp_iter; should maybe be in a seperate statistic
+    //     // add qp_iter; should maybe be in a separate statistic
     //     nlp_mem->stat[nlp_mem->stat_n*(nlp_mem->iter+1)+5] += qp_iter;
     // }
 

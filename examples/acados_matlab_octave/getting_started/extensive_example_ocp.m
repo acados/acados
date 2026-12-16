@@ -315,7 +315,7 @@ if is_octave()
     waitforbuttonpress;
 end
 
-%% plot average compuation times
+%% plot average computation times
 % if ~is_octave()
 %     time_total = sum(time_tot);
 %     time_linearize = sum(time_lin);

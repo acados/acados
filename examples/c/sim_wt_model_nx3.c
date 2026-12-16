@@ -339,7 +339,7 @@ int main()
 			}
 			case 3: // GNSF
 			{
-				// set model funtions
+				// set model functions
 				config->model_set(in->model, "phi_fun", &phi_fun);
 				config->model_set(in->model, "phi_fun_jac_y", &phi_fun_jac_y);
 				config->model_set(in->model, "phi_jac_y_uhat", &phi_jac_y_uhat);

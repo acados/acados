@@ -12,7 +12,7 @@ close all;
 clc
 %restoredefaultpath
 
-%% perpare the MATLAB path to include CASADI
+%% prepare the MATLAB path to include CASADI
 %tmp = path();
 %if(isempty(strfind(strrep(tmp,'\','/'),'D:\temp_Axel\casadi-mat2014')))
 %    addpath(path,'D:\temp_Axel\casadi-mat2014')
@@ -258,7 +258,7 @@ for ii=1:len-1
     u0 = [Usim(ii,:)];
     u0(2) = max(u0(2) - uctrl,0);
     
-    % display simulation progess
+    % display simulation progress
     if(mod(ii,10)==0)
         display(['Simulation time t = ' num2str(tFAST(ii)) ' ...']);
     end;

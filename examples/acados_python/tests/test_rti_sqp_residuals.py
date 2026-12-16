@@ -155,7 +155,7 @@ if __name__ == "__main__":
     if n_iter_rti != n_iter_sqp:
         raise Exception(f"number of iterations differ: rti {n_iter_rti}, sqp {n_iter_sqp}")
 
-    # check that residuals conincide
+    # check that residuals coincide
     for name, r_rti, r_sqp in [("stat", res_stat_all_rti, res_stat_all_sqp),
                          ("eq", res_eq_all_rti, res_eq_all_sqp),
                          ("ineq", res_ineq_all_rti, res_ineq_all_sqp),

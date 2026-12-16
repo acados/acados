@@ -135,9 +135,9 @@ def plot_pendulum(shooting_nodes, U, X_true, X_est=None, Y_measured=None, latexi
     Params:
         shooting_nodes: time values of the discretization
         u_max: maximum absolute value of u
-        U: arrray with shape (N_sim-1, nu) or (N_sim, nu)
-        X_true: arrray with shape (N_sim, nx)
-        X_est: arrray with shape (N_sim-N_mhe, nx)
+        U: array with shape (N_sim-1, nu) or (N_sim, nu)
+        X_true: array with shape (N_sim, nx)
+        X_est: array with shape (N_sim-N_mhe, nx)
         Y_measured: array with shape (N_sim, ny)
         latexify: latex style plots
     """

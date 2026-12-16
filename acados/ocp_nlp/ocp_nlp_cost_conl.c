@@ -747,7 +747,7 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
         conl_fun_jac_hess_type_out[5] = COLMAJ;
         conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
 
-        // NOTE: could be done more efficiently by generating a function that does not evalutate hessian
+        // NOTE: could be done more efficiently by generating a function that does not evaluate hessian
         // evaluate external function
         model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
                                                 conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);

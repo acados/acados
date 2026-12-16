@@ -174,7 +174,7 @@ def compare_iterates(cost_type):
         elif not reference_iterate.allclose(iterate, atol=1e-10, rtol=0.0):
             raise Exception(f"comparing {cost_type=} failed with mismatching iterates")
 
-    print(f"successfuly compared {len(COST_DISCRETIZATIONS)} cost discretizations for {cost_type}")
+    print(f"successfully compared {len(COST_DISCRETIZATIONS)} cost discretizations for {cost_type}")
 
 if __name__ == "__main__":
 

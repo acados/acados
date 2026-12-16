@@ -237,7 +237,7 @@ if 1
     legend('F');
 end
 
-% plot residuals over iteraions
+% plot residuals over iterations
 stat = ocp_solver.get('stat');
 if 0 && (strcmp(nlp_solver, 'sqp'))
     figure;
@@ -265,7 +265,7 @@ else
 end
 
 
-%% paramteric sensitivity of solution
+%% parametric sensitivity of solution
 if 1
     field = 'ex'; % equality constraint on states
     stage = 0;

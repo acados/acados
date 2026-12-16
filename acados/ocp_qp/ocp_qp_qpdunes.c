@@ -206,7 +206,7 @@ void ocp_qp_qpdunes_opts_set(void *config_, void *opts_, const char *field, void
         double *tol = value;
         // opts->options.stationarityTolerance = *tol;
         // NOTE: there seems to be a mismatch between stationarity tolarance in qpDUNES and acados.
-        // SQP didnt converge without the factor 1e-1 here.
+        // SQP didn't converge without the factor 1e-1 here.
         opts->options.stationarityTolerance = 1e-1 * *tol;
     }
     else if (!strcmp(field, "tol_eq"))
@@ -880,7 +880,7 @@ int ocp_qp_qpdunes(void *config_, ocp_qp_in *in, ocp_qp_out *out, void *opts_, v
     }
     else if (qpdunes_status == QPDUNES_SUCC_SUBOPTIMAL_TERMINATION)
     {
-        printf("\nqpDUNES: Success, terminated with suboptimal soluation.\n");
+        printf("\nqpDUNES: Success, terminated with suboptimal solution.\n");
     }
     else if (qpdunes_status == QPDUNES_ERR_ITERATION_LIMIT_REACHED)
     {

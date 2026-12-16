@@ -68,7 +68,7 @@ def solve_armijo_problem_with_setting(setting):
     ocp.model.cost_expr_ext_cost_e = x @ x
     ocp.model.cost_expr_ext_cost_custom_hess_e = ca.DM(1.0) # 2.0 is the actual hessian
 
-    # constarints
+    # constraints
     ocp.constraints.idxbx_e = np.array([0])
     ocp.constraints.lbx_e = np.array([-10.0])
     ocp.constraints.ubx_e = np.array([10.0])
@@ -144,7 +144,7 @@ def solve_armijo_problem_with_setting(setting):
             if status != 2:
                 raise Exception(f"acados solver returned status {status} != 2. Expected maximum iterations for full-step SQP on Armijo test problem.")
             else:
-                print(f"Sucess: Expected maximum iterations for full-step SQP on Armijo test problem.")
+                print(f"Success: Expected maximum iterations for full-step SQP on Armijo test problem.")
 
     print(f"\n\n----------------------\n")
 
