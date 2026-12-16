@@ -178,13 +178,14 @@ class AcadosOcpOptions:
         ::
 
             HPIPM status   | acados status
-            -----------------------------------------
-            SUCCESS        | ACADOS_SUCCESS       0
-            MAXIT          | ACADOS_MAXITER       2
-            MINSTEP        | ACADOS_MINSTEP       3
-            NAN            | ACADOS_NAN           1
-            INCONS_EQ      | ACADOS_INFEASIBLE    9
-            ELSE           | ACADOS_UNKNOWN      -1
+            -------------------------------------------------
+            SUCCESS        | ACADOS_SUCCESS             0
+            MAX_ITER       | ACADOS_MAXITER             2
+            MIN_STEP       | ACADOS_MINSTEP             3
+            NAN_SOL        | ACADOS_NAN_DETECTED        1
+            INCONS_EQ      | ACADOS_INFEASIBLE          9
+            ELSE           | ACADOS_UNKNOWN            -1
+                             (e.g. FAILED_REG, the regularization of a singular Hessian failed)
 
 
         qpOASES status mapping:
@@ -2513,13 +2514,14 @@ class AcadosOcpQpOptions:
         ::
 
             HPIPM status   | acados status
-            -----------------------------------------
-            SUCCESS        | ACADOS_SUCCESS       0
-            MAXIT          | ACADOS_MAXITER       2
-            MINSTEP        | ACADOS_MINSTEP       3
-            NAN            | ACADOS_NAN           1
-            INCONS_EQ      | ACADOS_INFEASIBLE    9
-            ELSE           | ACADOS_UNKNOWN      -1
+            -------------------------------------------------
+            SUCCESS        | ACADOS_SUCCESS             0
+            MAX_ITER       | ACADOS_MAXITER             2
+            MIN_STEP       | ACADOS_MINSTEP             3
+            NAN_SOL        | ACADOS_NAN_DETECTED        1
+            INCONS_EQ      | ACADOS_INFEASIBLE          9
+            ELSE           | ACADOS_UNKNOWN            -1
+                             (e.g. FAILED_REG, the regularization of a singular Hessian failed)
 
 
         qpOASES status mapping:
