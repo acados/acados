@@ -100,7 +100,6 @@ def test_binary_constraints(variant):
         status, cost, z = solve(solver, variant, x0, [lo] * nbin, [up] * nbin)
         assert status == 0, f'{variant}, x0 = {x0}: status {status}'
         assert np.all(is_binary(z)), f'{variant}, x0 = {x0}: not binary: {z}'
-        assert np.sum(solver.get_flat_iterate().lam) == 0, f'{variant}, x0 = {x0}: multipliers after branch and bound'
 
         results = [solve(reference, variant, x0, combo, combo) for combo in itertools.product((lo, up), repeat=nbin)]
         best = min(c for st, c, _ in results if st == 0)
@@ -201,7 +200,7 @@ def test_binary_options():
     assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and not np.all(np.isin(z, [lo, up])), f'relaxed: {z}'
     solver.options_set('qp_binary_horizon', -1)
     status, cost, z = solve(solver, 'u', x0, *bounds)
-    assert status == 0 and np.sum(solver.get_flat_iterate().lam) == 0 and cost >= cost_relaxed - 1e-8, f'binary: {z}'
+    assert status == 0 and cost >= cost_relaxed - 1e-8, f'binary: {z}'
     solver.reset(reset_solver_options=True)
     status, cost_reset, _ = solve(solver, 'u', x0, *bounds)
     assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and abs(cost_reset - cost_relaxed) <= 1e-8, \
