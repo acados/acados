@@ -874,7 +874,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         """Node of the original OCP held by the solver node ``stage``."""
         return stage - 1 if self.is_multiphase and stage > self._dwell.N_horizon_binary else stage
 
-    # ---------------------------------------------------------------- history helpers
     def _history_vector(self, u_history) -> np.ndarray:
         history = np.asarray(u_history, dtype=float)
         if history.size != self._n_history:
@@ -1047,10 +1046,8 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
         """
-        Fix every binary input to its value in the current u trajectory by setting lbu = ubu at the stages
-        0, ..., active_horizon - 1.
-        Raise a ValueError, without changing any bounds, if the trajectory violates the binary constraints, i.e.
-        a binary input is not at its lower or upper bound.
+        Fix every binary input to its value in the current u trajectory by setting lbu = ubu at the stages 0, ..., active_horizon - 1.
+        Raise a ValueError, without changing any bounds, if the trajectory violates the binary constraints, i.e. a binary input is not at its lower or upper bound.
 
         :return: the original bounds per stage, {stage: (lbu, ubu)}, to be restored with _restore_input_bounds.
         """
@@ -1169,7 +1166,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
         return self.get(0, "u")
 
-    # ---------------------------------------------------------------- accessors
     def get(self, stage_: int, field_: str, full_iterate: bool = False):
         value = super().get(stage_, field_)
         if field_ == "x" and not full_iterate:
@@ -1228,26 +1224,27 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
     def get_iterate(self, iteration: int = -1, full_iterate: bool = False) -> AcadosOcpIterate:
         nlp_iter = self.get_stats("nlp_iter")
-        get_final_iterate = iteration == -1 or iteration == nlp_iter
-        if not get_final_iterate and (iteration > nlp_iter or iteration < 0):
-            raise ValueError("get_iterate: iteration needs to be nonnegative and <= nlp_iter or -1.")
-        if not get_final_iterate and not self.ocp.solver_options.store_iterates:
-            raise ValueError("get_iterate: the solver option store_iterates needs to be true in order to get intermediate iterates.")
-        if not get_final_iterate and self.ocp.solver_options.nlp_solver_type == "SQP_RTI":
-            raise NotImplementedError("get_iterate: SQP_RTI not supported.")
+        is_final_iterate = iteration == -1 or iteration == nlp_iter
+        if not is_final_iterate:
+            if iteration > nlp_iter or iteration < 0:
+                raise ValueError("get_iterate: iteration needs to be nonnegative and <= nlp_iter or -1.")
+            if not self.ocp.solver_options.store_iterates:
+                raise ValueError("get_iterate: the solver option store_iterates needs to be true in order to get intermediate iterates.")
+            if self.ocp.solver_options.nlp_solver_type == "SQP_RTI":
+                raise NotImplementedError("get_iterate: SQP_RTI not supported.")
 
         result = {}
         for field_name in ["x", "u", "z", "sl", "su", "pi", "lam"]:
+            n_stages = self.N if field_name in ("u", "pi", "z") else self.N + 1
             trajectory = []
-            for stage in range(self.N + 1):
-                if stage < self.N or field_name not in ["u", "pi", "z"]:
-                    if get_final_iterate:
-                        value = self.get(stage, field_name, full_iterate=full_iterate)
-                    else:
-                        value = self._AcadosOcpSolver__ocp_nlp_get_from_iterate(iteration, stage, field_name)
-                        if field_name == "x" and not full_iterate:
-                            value = value[self.n_history_at(stage):]
-                    trajectory.append(value)
+            for stage in range(n_stages):
+                if is_final_iterate:
+                    value = self.get(stage, field_name, full_iterate=full_iterate)
+                else:
+                    value = self._AcadosOcpSolver__ocp_nlp_get_from_iterate(iteration, stage, field_name)
+                    if field_name == "x" and not full_iterate:
+                        value = value[self.n_history_at(stage):]
+                trajectory.append(value)
             result[field_name] = trajectory
         return AcadosOcpIterate(**result)
 
