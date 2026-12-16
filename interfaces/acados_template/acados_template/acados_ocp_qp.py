@@ -296,83 +296,56 @@ class AcadosOcpQp:
         return False
 
     def make_consistent(self, assert_dims: bool = True):
-        # detect dims
-        nx_next = None
-
-        for i in range(self.N+1):
-
-            # replace None entries with empty numpy arrays
-            for field in self.all_fields:
-                if field in self.dynamics_fields and i == self.N:
-                    continue  # skip dynamics fields at terminal stage
+        # Cost matrices determine the state and input dimensions at every stage,
+        # including the next stage needed to reconstruct empty dynamics matrices.
+        for i in range(self.N + 1):
+            for field in ('Q', 'R'):
                 if getattr(self, field)[i] is None:
-                    if field in self.vector_fields:
-                        self.set(field, i, np.zeros((0,)))
-                    elif field in self.matrix_fields:
-                        self.set(field, i, np.zeros((0,0)))
+                    self.set(field, i, np.zeros((0, 0)))
+            self.__dims.nx[i] = self.Q[i].shape[0]
+            self.__dims.nu[i] = self.R[i].shape[0]
 
-            # cost
-            nx = self.Q[i].shape[0]
-            nu = self.R[i].shape[0]
-            self.__dims.nx[i] = nx
-            self.__dims.nu[i] = nu
+        for i in range(self.N + 1):
+            nx, nu = self.__dims.nx[i], self.__dims.nu[i]
+            nbx = len(self.lbx[i]) if self.lbx[i] is not None else 0
+            nbu = len(self.lbu[i]) if self.lbu[i] is not None else 0
+            ng = len(self.lg[i]) if self.lg[i] is not None else 0
+            ns = len(self.lls[i]) if self.lls[i] is not None else 0
+            self.__dims.nbx[i], self.__dims.nbu[i] = nbx, nbu
+            self.__dims.nb[i], self.__dims.ng[i], self.__dims.ns[i] = nbx + nbu, ng, ns
 
-            if assert_dims:
-                assert self.q[i].shape == (nx,), f"Inconsistent dimensions in q vector at stage {i}."
-                assert self.r[i].shape == (nu,), f"Inconsistent dimensions in r vector at stage {i}."
-                if nu > 0:
-                    assert self.S[i].shape == (nu, nx), f"Inconsistent dimensions in S matrix at stage {i}."
+            shapes = {
+                'Q': (nx, nx), 'R': (nu, nu), 'S': (nu, nx),
+                'q': (nx,), 'r': (nu,),
+                'C': (ng, nx), 'D': (ng, nu),
+                'idxb': (nbu + nbx,), 'idxs_rev': (nbu + nbx + ng,),
+                'lbu': (nbu,), 'ubu': (nbu,), 'lbx': (nbx,), 'ubx': (nbx,),
+                'lg': (ng,), 'ug': (ng,),
+                'zl': (ns,), 'zu': (ns,), 'Zl': (ns,), 'Zu': (ns,),
+                'lls': (ns,), 'lus': (ns,),
+                'lbu_mask': (nbu,), 'ubu_mask': (nbu,),
+                'lbx_mask': (nbx,), 'ubx_mask': (nbx,),
+                'lg_mask': (ng,), 'ug_mask': (ng,),
+                'lls_mask': (ns,), 'lus_mask': (ns,),
+            }
+            if i < self.N:
+                nx_next = self.__dims.nx[i + 1]
+                shapes.update({'A': (nx_next, nx), 'B': (nx_next, nu), 'b': (nx_next,)})
 
-            # dynamics
-            if assert_dims and i < self.N:
-                if nx_next is not None:
-                    assert nx == nx_next, f"Inconsistent dimensions between consecutive A matrices at stage {i}."
-
-                nx_next = self.A[i].shape[0]
-
-                assert self.B[i].shape[0] == nx_next, "Inconsistent dimensions between A and B matrices."
-                assert self.b[i].shape[0] == nx_next, "Inconsistent dimensions between A and b matrices."
-
-            # constraints
-            self.__dims.nbx[i] = len(self.lbx[i])
-            self.__dims.nbu[i] = len(self.lbu[i])
-            self.__dims.nb[i] = self.__dims.nbx[i] + self.__dims.nbu[i]
-            self.__dims.ng[i] = len(self.lg[i])
-            self.__dims.ns[i] = len(self.lls[i])
-
-            if assert_dims:
-                assert len(self.idxb[i]) == self.__dims.nb[i], f"Inconsistent number of bound constraint indices at stage {i}."
-                assert self.C[i].shape[0] == self.__dims.ng[i], f"Inconsistent number of general constraints at stage {i}."
-                if i < self.N:
-                    assert self.D[i].shape[0] == self.__dims.ng[i], f"Inconsistent number of general constraints at stage {i}."
-                if self.__dims.ng[i] > 0:
-                    assert self.C[i].shape[1] == self.__dims.nx[i], f"Inconsistent number of states in general constraints at stage {i}."
-                    if i < self.N:
-                        assert self.D[i].shape[1] == self.__dims.nu[i], f"Inconsistent number of inputs in general constraints at stage {i}."
-
-                assert len(self.idxs_rev[i]) == self.__dims.nb[i] + self.__dims.ng[i], f"Inconsistent number of slack variable indices at stage {i}."
-
-                # slack cost
-                assert self.zl[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in zl vector at stage {i}."
-                assert self.zu[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in zu vector at stage {i}."
-                assert self.Zl[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in Zl vector at stage {i}."
-                assert self.Zu[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in Zu vector at stage {i}."
-
-                # masks
-                assert self.lbu_mask[i].shape == (self.__dims.nbu[i],), f"Inconsistent dimensions in lbu_mask at stage {i}."
-                assert self.ubu_mask[i].shape == (self.__dims.nbu[i],), f"Inconsistent dimensions in ubu_mask at stage {i}."
-                assert self.lbx_mask[i].shape == (self.__dims.nbx[i],), f"Inconsistent dimensions in lbx_mask at stage {i}."
-                assert self.ubx_mask[i].shape == (self.__dims.nbx[i],), f"Inconsistent dimensions in ubx_mask at stage {i}."
-                assert self.lg_mask[i].shape == (self.__dims.ng[i],), f"Inconsistent dimensions in lg_mask at stage {i}."
-                assert self.ug_mask[i].shape == (self.__dims.ng[i],), f"Inconsistent dimensions in ug_mask at stage {i}."
-                assert self.lls_mask[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in lls_mask at stage {i}."
-                assert self.lus_mask[i].shape == (self.__dims.ns[i],), f"Inconsistent dimensions in lus_mask at stage {i}."
+            for field, shape in shapes.items():
+                value = getattr(self, field)[i]
+                if value is None:
+                    # Missing nonempty data must fail validation rather than become zeros.
+                    empty_shape = shape if 0 in shape else ((0, 0) if field in self.matrix_fields else (0,))
+                    self.set(field, i, np.zeros(empty_shape))
+                    value = getattr(self, field)[i]
+                if assert_dims and value.shape != shape:
+                    raise ValueError(f"{field} at stage {i}: expected shape {shape}, got {value.shape}.")
 
             # equalities
-            if self.__idxe_list[i] is not None:
-                self.__dims.nbxe[i] = len(self.__idxe_list[i])
-            else:
-                self.__dims.nbxe[i] = 0
+            if self.__idxe_list[i] is None:
+                self.set('idxe', i, np.zeros((0,), dtype=int))
+            self.__dims.nbxe[i] = len(self.__idxe_list[i])
 
             if assert_dims:
                 if self.__dims.nbxe[i] > 0:
@@ -384,36 +357,25 @@ class AcadosOcpQp:
 
     @classmethod
     def from_dict(cls, qp_dict) -> 'AcadosOcpQp':
-        # Determine N from the keys
-        Q_keys = [k for k in qp_dict.keys() if k.startswith('Q_')]
-        N = len(Q_keys) - 1
-        lN = len(str(N+1))
+        staged_keys = [(key, key.rsplit('_', 1)) for key in qp_dict if '_' in key]
+        stages = [int(parts[1]) for _, parts in staged_keys if parts[1].isdigit()]
+        if not stages:
+            raise ValueError("QP data must contain stage-indexed fields.")
+        qp = cls(max(stages))
 
-        # Sanity check
-        anomalies = [k for k in qp_dict if (s := k.split('_')[-1]).isdigit() and len(s) != lN]
-        if anomalies:
-            raise ValueError(f"Keys {anomalies} do not follow the expected format with zero-padded stage indices.")
-
-        # Create instance
-        qp = cls(N)
-
-        # Parse dynamics matrices (stages 0 to N-1)
-        for field in qp.dynamics_fields:
-            for i in range(N):
-                key = f'{field}_{i:0{lN}d}'
-                if key in qp_dict:
-                    qp.set(field, i, qp_dict[key])
-                else:
-                    qp.set(field, i, np.zeros((0,0)))
-
-        # Parse cost & constraint data (stages 0 to N)
-        for field in qp.cost_fields | qp.constraint_fields:
-            for i in range(N + 1):
-                key = f'{field}_{i:0{lN}d}'
-                if key in qp_dict:
-                    qp.set(field, i, qp_dict[key])
-                else:
-                    qp.set(field, i, np.zeros((0,0)))
+        seen = set()
+        for key, (field, suffix) in staged_keys:
+            if field not in qp.all_fields or not suffix.isdigit():
+                continue
+            stage = int(suffix)
+            if (field, stage) in seen:
+                raise ValueError(f"Duplicate {field} at stage {stage}.")
+            seen.add((field, stage))
+            value = np.asarray(qp_dict[key], dtype=int if field in ('idxb', 'idxs_rev', 'idxe') else None)
+            # JSON [] does not encode the column count of a zero-row matrix.
+            if field in qp.matrix_fields and value.shape == (0,):
+                continue
+            qp.set(field, stage, value)
 
         qp.make_consistent()
         return qp
@@ -427,14 +389,6 @@ class AcadosOcpQp:
                 qp_dict = json.load(f)
         else:
             raise ValueError("Either json_file_path or json_data must be provided to from_json.")
-
-        # Convert lists to numpy arrays
-        for key, value in qp_dict.items():
-            if isinstance(value, list):
-                if any(field in key for field in ['idxb', 'idxs_rev', 'idxe']):
-                    qp_dict[key] = np.array(value, dtype=int)
-                else:
-                    qp_dict[key] = np.array(value)
 
         return cls.from_dict(qp_dict)
 
