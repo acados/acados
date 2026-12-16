@@ -72,6 +72,7 @@ typedef struct ocp_qp_daqp_memory_
     // copies of the matrices of the previous call (the first nu+nx rows of
     // BAbt and RSQrq, and DCt), to detect changes
     struct blasfeo_dmat *cBAbt, *cRSQrq, *cDCt;
+    int changed_stage;  // if >= 0: only the copies of this stage are up to date
 
     // soft constraints (per constraint)
     int *sense;
