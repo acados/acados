@@ -5,8 +5,8 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-# Binary constraints with soft constraints and PARTIAL_CONDENSING_DAQP: after branch and bound
-# (no multipliers), the slacks have to cover the violation of the soft constraints.
+# Binary constraints with soft constraints and PARTIAL_CONDENSING_DAQP: after branch and bound,
+# the slacks have to cover the violation of the soft constraints.
 
 import numpy as np
 import casadi as ca
