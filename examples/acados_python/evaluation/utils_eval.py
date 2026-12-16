@@ -16,8 +16,8 @@ def plot_pendulum_eval(t, U, X_true, eval: Dict, latexify=False, time_label='$t$
     Plots pendulum with evaluation of cost function.
     Params:
         t: time values of the discretization
-        U: arrray with shape (N_sim-1, nu) or (N_sim, nu)
-        X_true: arrray with shape (N_sim, nx)
+        U: array with shape (N_sim-1, nu) or (N_sim, nu)
+        X_true: array with shape (N_sim, nx)
         eval: evaluation dictionary
         latexify: latex style plots
     """

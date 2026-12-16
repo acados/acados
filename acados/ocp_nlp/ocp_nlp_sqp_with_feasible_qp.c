@@ -777,7 +777,7 @@ static double calculate_qp_l1_infeasibility_from_slacks(ocp_nlp_dims *dims, ocp_
 
 
 /*
-Calculates the QP l1 infeasibility by explicitely evaluating the QP constraints.
+Calculates the QP l1 infeasibility by explicitly evaluating the QP constraints.
 */
 static double calculate_qp_l1_infeasibility_manually(ocp_nlp_dims *dims, ocp_nlp_sqp_wfqp_memory *mem, ocp_nlp_sqp_wfqp_workspace *work, ocp_nlp_sqp_wfqp_opts* opts, ocp_qp_in *qp_in, ocp_qp_out *qp_out)
 {
@@ -1331,7 +1331,7 @@ void set_relaxed_qp_in_matrix_pointers(ocp_nlp_sqp_wfqp_memory *mem)
     mem->relaxed_qp_in->BAbt = qp_in->BAbt; // dynamics matrix & vector work space
     mem->relaxed_qp_in->b = qp_in->b; // dynamics vector
 
-    // constraint defintitions
+    // constraint definitions
     mem->relaxed_qp_in->DCt = qp_in->DCt; // inequality constraints matrix
     mem->relaxed_qp_in->idxb = qp_in->idxb;
     mem->relaxed_qp_in->idxe = qp_in->idxe;
@@ -1344,7 +1344,7 @@ static void set_relaxed_scaled_qp_in_matrix_pointers(ocp_nlp_sqp_wfqp_memory *me
     // dynamics
     mem->relaxed_scaled_qp_in->BAbt = scaled_qp_in->BAbt;
     mem->relaxed_scaled_qp_in->b = scaled_qp_in->b;
-    // constraint defintitions
+    // constraint definitions
     mem->relaxed_scaled_qp_in->DCt = scaled_qp_in->DCt;
     mem->relaxed_scaled_qp_in->idxb = scaled_qp_in->idxb;
     mem->relaxed_scaled_qp_in->idxe = scaled_qp_in->idxe;
@@ -1832,7 +1832,7 @@ int ocp_nlp_sqp_wfqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
             nlp_mem->predicted_optimality_reduction = -ocp_nlp_compute_gradient_directional_derivative(dims, nominal_qp_in, nominal_qp_out);
         }
         // NOTE on timings: currently all within globalization is accounted for within time_glob.
-        //   QP solver times could be also attributed there alternatively. Cleanest would be to save them seperately.
+        //   QP solver times could be also attributed there alternatively. Cleanest would be to save them separately.
         acados_tic(&timer1);
 
         int globalization_status;

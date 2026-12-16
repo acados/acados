@@ -194,7 +194,7 @@ def compare_iterates(test_variant, reference_iterate: AcadosOcpIterate, iterate,
     if not reference_iterate.allclose(iterate, atol=atol, rtol=0.0):
         raise Exception(f"comparing {test_variant=} failed with mismatching iterates")
 
-    print(f"successfuly compared iterates cost discretizations for {test_variant}")
+    print(f"successfully compared iterates cost discretizations for {test_variant}")
 
 
 if __name__ == "__main__":

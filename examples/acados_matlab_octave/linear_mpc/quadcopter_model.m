@@ -6,7 +6,7 @@
 % Licensed under the 2-Clause BSD License.
 
 % this function implements the quadcopter model from https://osqp.org/docs/examples/mpc.html
-% more infomation can be found here: https://github.com/orgs/osqp/discussions/558
+% more information can be found here: https://github.com/orgs/osqp/discussions/558
 
 function [model,Ad,Bd] = quadcopter_model()
 import casadi.*

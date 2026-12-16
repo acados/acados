@@ -27,7 +27,7 @@ function [model] = lorentz_model()
                    -(8/3)*x_expr(3)+x_expr(1)*x_expr(2); ...
                    w_expr];
 
-    % store eveything in model struct
+    % store everything in model struct
     model = AcadosModel();
 
     model.x = x_expr;

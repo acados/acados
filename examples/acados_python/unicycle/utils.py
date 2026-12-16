@@ -18,8 +18,8 @@ def plot_robot(
     Params:
         shooting_nodes: time values of the discretization
         u_max: maximum absolute value of u
-        U: arrray with shape (N_sim-1, nu) or (N_sim, nu)
-        X_traj: arrray with shape (N_sim, nx)
+        U: array with shape (N_sim-1, nu) or (N_sim, nu)
+        X_traj: array with shape (N_sim, nx)
         latexify: latex style plots
     """
 

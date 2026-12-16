@@ -222,8 +222,8 @@ hessFun.generate(['vde_hess_chain_nm' num2str(Nm)], opts);
 %err_rest = norm(full(out))
 %
 
-% NOTE: the values of the x0_nm* and xN_nm* files have been transfered to a
-% .c file with the same name to make them conveniently useable with the
+% NOTE: the values of the x0_nm* and xN_nm* files have been transferred to a
+% .c file with the same name to make them conveniently usable with the
 % make build system.
 
 

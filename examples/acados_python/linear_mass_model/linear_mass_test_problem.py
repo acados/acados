@@ -114,7 +114,7 @@ def solve_maratos_ocp(setting, use_deprecated_options=False):
     if OBSTACLE:
         obs_rad = 1.0; obs_x = 0.0; obs_y = 0.0
         circle = (obs_x, obs_y, obs_rad)
-        ocp.constraints.uh = np.array([100.0]) # doenst matter
+        ocp.constraints.uh = np.array([100.0]) # doesn't matter
         ocp.constraints.lh = np.array([obs_rad**2])
         x_square = model.x[0] ** OBSTACLE_POWER + model.x[1] ** OBSTACLE_POWER
         ocp.model.con_h_expr = x_square
@@ -131,7 +131,7 @@ def solve_maratos_ocp(setting, use_deprecated_options=False):
         ocp.constraints.idxsh_e = np.array([0])
         Zh = 1e6 * np.ones(1)
         zh = 1e4 * np.ones(1)
-        # initial: no obstacle constraint, no addtional slack
+        # initial: no obstacle constraint, no additional slack
         ocp.cost.zl_0 = ocp.cost.zl
         ocp.cost.zu_0 = ocp.cost.zu
         ocp.cost.Zl_0 = ocp.cost.Zl

@@ -28,7 +28,7 @@ def plan_ocp(ocp_wrapper: AcadosCustomOcp):
     mpc_iter = 0
     cost = 0
 
-    # Define states, controls, and slacks as coloumn vectors
+    # Define states, controls, and slacks as column vectors
     zeta_0 = np.copy(ocp_wrapper.zeta_0)
     u_0 = np.copy(U_REF)
 

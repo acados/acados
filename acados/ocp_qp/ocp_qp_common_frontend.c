@@ -282,7 +282,7 @@ char *assign_colmaj_ocp_qp_out(ocp_qp_dims *dims, colmaj_ocp_qp_out **qp_out, vo
     // align data
     align_char_to(8, &c_ptr);
 
-    // NOTE(dimitris): splitted the loops below to be able to print primal/dual solution at once
+    // NOTE(dimitris): split the loops below to be able to print primal/dual solution at once
 
     // assign pointers to QP solution
     for (int k = 0; k < N + 1; k++)

@@ -57,7 +57,7 @@ out_sim = sim('parameter_test_simulink', 'SaveOutput', 'on');
 status_signal = out_sim.logsout.getElement('status');
 disp('checking status, should be 2 (max iter).')
 if any(status_signal.Values.Data ~= 2)
-    errror(['failed. got status values:' mat2str(status_signal.Values.Data)]);
+    error(['failed. got status values:' mat2str(status_signal.Values.Data)]);
 end
 
 element_names = out_sim.logsout.getElementNames();
