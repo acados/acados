@@ -1705,6 +1705,7 @@ class AcadosOcpSolver:
             - qp_stat: vector of QP solver status for last NLP solver call
             - qp_iter: vector of QP iterations for last NLP solver call
             - qpscaling_status: status of last call to qpscaling module
+            - qp_res_stat, qp_res_eq, qp_res_ineq, qp_res_comp: vectors of QP residuals, only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - qp_residuals: residuals of last QP solve [res_stat, res_eq, res_ineq, res_comp], only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - lq: number of HPIPM IPM iterations using LQ factorization, only available for SQP with HPIPM
             - itref_c: number of HPIPM iterative refinement corrector steps, only available for SQP with HPIPM
@@ -1744,6 +1745,10 @@ class AcadosOcpSolver:
         fields = double_fields + int_fields + [
                   'qp_stat',
                   'qp_iter',
+                  'qp_res_stat',
+                  'qp_res_eq',
+                  'qp_res_ineq',
+                  'qp_res_comp',
                   'statistics',
                   'residuals',
                   'alpha',
@@ -1803,14 +1808,19 @@ class AcadosOcpSolver:
             else:
                 raise ValueError(f"qp_iter is not available for nlp_solver_type {self.ocp.solver_options.nlp_solver_type}.")
 
-        elif field_ == "qp_res_ineq":
+        elif field_ in ['qp_res_stat', 'qp_res_eq', 'qp_res_ineq', 'qp_res_comp']:
             if not self.ocp.solver_options.nlp_solver_ext_qp_res:
-                raise ValueError("qp_res_ineq only supported if nlp_solver_ext_qp_res is enabled.")
+                raise ValueError(f"{field_} only supported if nlp_solver_ext_qp_res is enabled.")
+            if self.ocp.solver_options.nlp_solver_type != 'SQP':
+                raise ValueError(f"{field_} only supported for SQP solver.")
             full_stats = self.get_stats('statistics')
-            if self.ocp.solver_options.nlp_solver_type == 'SQP':
-                return full_stats[10, :]
-            else:
-                raise ValueError("qp_res_ineq only supported for SQP solver.")
+            stat_idx = {
+                'qp_res_stat': 8,
+                'qp_res_eq': 9,
+                'qp_res_ineq': 10,
+                'qp_res_comp': 11,
+            }[field_]
+            return full_stats[stat_idx, :]
 
 
         elif field_ == 'alpha':
