@@ -96,7 +96,7 @@ def test_external_qp_residuals():
         assert residuals.shape == (4,)
         assert np.all(residuals < 1e-6), residuals
         np.testing.assert_allclose(residuals, solver.get_stats("statistics")[-1, 7:11], atol=1e-8)
-        np.testing.assert_allclose(solver.get_residuals(recompute=True), residuals, atol=1e-12)
+        np.testing.assert_allclose(solver.get_residuals(), residuals, atol=1e-12)
 
         solver.set(0, "ubx", np.array([0.0, 1.0]))
         changed_residuals = solver.get_residuals()
