@@ -1,24 +1,16 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 import json
 import numpy as np
 
-from acados_template.acados_ocp_iterate import AcadosOcpIterate
+from .acados_ocp_iterate import AcadosOcpIterate
+from .acados_dims import AcadosOcpQpDims
 from .utils import cast_to_2d_nparray, check_if_nparray_and_flatten, is_empty
-
-class AcadosOcpQpDims:
-    """
-    Class containing the dimensions of an OCP-structured QP problem
-    """
-    def __init__(self, N: int):
-        self.N = N
-        self.nx = np.zeros((N + 1,), dtype=int)
-        self.nu = np.zeros((N + 1,), dtype=int)
-        self.nbx = np.zeros((N + 1,), dtype=int)
-        self.nbu = np.zeros((N + 1,), dtype=int)
-        self.nb = np.zeros((N + 1,), dtype=int)
-        self.ng = np.zeros((N + 1,), dtype=int)
-        self.ns = np.zeros((N + 1,), dtype=int)
-        self.nbxe = np.zeros((N + 1,), dtype=int)
-
 
 class AcadosOcpQp:
     r"""
@@ -341,6 +333,15 @@ class AcadosOcpQp:
                     value = getattr(self, field)[i]
                 if assert_dims and value.shape != shape:
                     raise ValueError(f"{field} at stage {i}: expected shape {shape}, got {value.shape}.")
+
+            if assert_dims:
+                idxs_rev = self.idxs_rev[i]
+                possible_vals = np.arange(-1, ns)
+                if np.any(~np.isin(idxs_rev, possible_vals)):
+                    raise ValueError(
+                        f"idxs_rev at stage {i} = {idxs_rev.tolist()} contains value "
+                        f"outside the range -1:{ns - 1}."
+                    )
 
             # equalities
             if self.__idxe_list[i] is None:
