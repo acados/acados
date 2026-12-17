@@ -523,6 +523,16 @@ static void ocp_qp_daqp_set(double *v, double e, int *changed)
     }
 }
 
+
+static double ocp_qp_daqp_clamp_Z(double Z)
+{
+    if (Z <= 0.0)
+        return 0.0;
+    if (Z < 1e-7)
+        return 1e-7;
+    return Z;
+}
+
 // Copy qp_in into the format of DAQP. Returns DAQP_MULTISTAGE_UPDATE_MATRICES if
 // the matrices have changed (DAQP detects changes of the vectors itself), and
 // OCP_QP_DAQP_SOFT_* for the soft constraints
@@ -578,20 +588,20 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_daqp_opts *
             }
             if (!soft)
                 continue;
-            double Zl = MAX(1e-8, BLASFEO_DVECEL(in->Z+t, j));
-            double Zu = MAX(1e-8, BLASFEO_DVECEL(in->Z+t, ns[t]+j));
+            double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
+            double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
             double zl = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+j);
             double zu = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+ns[t]+j);
-            double sl = MAX(d[2*nbg+j], -zl/Zl);
-            double su = MAX(d[2*nbg+ns[t]+j], -zu/Zu);
+            double sl = Zl > 0 ? MAX(d[2*nbg+j], -zl/Zl) : d[2*nbg+j];
+            double su = Zu > 0 ? MAX(d[2*nbg+ns[t]+j], -zu/Zu) : d[2*nbg+ns[t]+j];
             double *lo = i < nb[t] ? ocp->lb[t]+i : ocp->lg[t]+i-nb[t];
             double *hi = i < nb[t] ? ocp->ub[t]+i : ocp->ug[t]+i-nb[t];
             if (*lo > -DAQP_INF) *lo -= sl;
             if (*hi < DAQP_INF) *hi += su;
             mem->s_l[c] = sl;
             mem->s_u[c] = su;
-            ocp_qp_daqp_set(mem->rho_l+c, 1/Zl, &weights);
-            ocp_qp_daqp_set(mem->rho_u+c, 1/Zu, &weights);
+            ocp_qp_daqp_set(mem->rho_l+c, Zl > 0 ? 1/Zl : DAQP_INF, &weights);
+            ocp_qp_daqp_set(mem->rho_u+c, Zu > 0 ? 1/Zu : DAQP_INF, &weights);
             ocp_qp_daqp_set(mem->w_l+c, MAX(0, zl + Zl*sl), &weights);
             ocp_qp_daqp_set(mem->w_u+c, MAX(0, zu + Zu*su), &weights);
         }
@@ -670,16 +680,13 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
                 for (int r = 0; r < nx[t]; r++) v += BLASFEO_DMATEL(in->DCt+t, nut+r, k)*x[r];
                 lo = ocp->lg[t][k]; hi = ocp->ug[t][k];
             }
-            if (mem->setup_done && daqp_multistage_fixed_row(mem->work, c))
-            {
+            int fixed = mem->setup_done && daqp_multistage_fixed_row(mem->work, c);
+            if (fixed || mem->rho_l[c] >= DAQP_INF || (l < 0 && -l > mem->w_l[c]))
                 sl += MAX(0, lo - v);
+            if (fixed || mem->rho_u[c] >= DAQP_INF || (l > 0 && l > mem->w_u[c]))
                 su += MAX(0, v - hi);
-            }
-            else if (l < 0 && -l > mem->w_l[c])
-                sl += MAX(0, lo - v);
-            else if (l > 0 && l > mem->w_u[c])
-                su += MAX(0, v - hi);
-            double Zl = 1/mem->rho_l[c], Zu = 1/mem->rho_u[c];
+            double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
+            double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
             double zl = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+j), zu = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+ns[t]+j);
             BLASFEO_DVECEL(out->ux+t, nut+nx[t]+j) = sl;
             BLASFEO_DVECEL(out->ux+t, nut+nx[t]+ns[t]+j) = su;
