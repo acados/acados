@@ -7,6 +7,53 @@
 
 from deprecated.sphinx import deprecated
 import warnings, inspect
+import numpy as np
+
+
+def _dims_to_string(dims, fields=None):
+    if fields is None:
+        fields = tuple(
+            name for name, value in inspect.getmembers(type(dims))
+            if isinstance(value, property) and name != "N"
+        )
+
+    lines = [f"{type(dims).__name__}:"]
+    for field in fields:
+        value = getattr(dims, field)
+        if isinstance(value, np.ndarray):
+            value = np.array2string(value, separator=", ")
+        else:
+            value = repr(value)
+        lines.append(f"  {field}: {value}")
+    return "\n".join(lines)
+
+
+class AcadosOcpQpDims:
+    """
+    Class containing the dimensions of an OCP-structured QP problem.
+    """
+    def __init__(self, N: int):
+        self.N = N
+        self.nx = np.zeros((N + 1,), dtype=int)
+        self.nu = np.zeros((N + 1,), dtype=int)
+        self.nbx = np.zeros((N + 1,), dtype=int)
+        self.nbu = np.zeros((N + 1,), dtype=int)
+        self.nb = np.zeros((N + 1,), dtype=int)
+        self.ng = np.zeros((N + 1,), dtype=int)
+        self.ns = np.zeros((N + 1,), dtype=int)
+        self.nbxe = np.zeros((N + 1,), dtype=int)
+
+    def __str__(self) -> str:
+        fields = ('nx', 'nu', 'nbx', 'nbu', 'nb', 'ng', 'ns', 'nbxe')
+        lines = [f"{type(self).__name__}(N={self.N})"]
+        lines.extend(
+            f"  {field}: {np.array2string(getattr(self, field), separator=', ')}"
+            for field in fields
+        )
+        return '\n'.join(lines)
+
+    def __repr__(self) -> str:
+        return str(self)
 
 def check_int_value(name, value, *, positive=False, nonnegative=False):
     if not isinstance(value, int):
@@ -66,6 +113,12 @@ class AcadosSimDims:
     def np(self, np):
         check_int_value("np", np, nonnegative=True)
         self.__np = np
+
+    def __str__(self) -> str:
+        return _dims_to_string(self)
+
+    def __repr__(self) -> str:
+        return str(self)
 
 
 
@@ -645,3 +698,9 @@ class AcadosOcpDims:
                     Exception("Failed to load attribute {attr} from dictionary:\n" + repr(e))
 
         return dims
+
+    def __str__(self) -> str:
+        return _dims_to_string(self)
+
+    def __repr__(self) -> str:
+        return str(self)

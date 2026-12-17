@@ -1,36 +1,16 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 import json
 import numpy as np
 
-from acados_template.acados_ocp_iterate import AcadosOcpIterate
+from .acados_ocp_iterate import AcadosOcpIterate
+from .acados_dims import AcadosOcpQpDims
 from .utils import cast_to_2d_nparray, check_if_nparray_and_flatten, is_empty
-
-class AcadosOcpQpDims:
-    """
-    Class containing the dimensions of an OCP-structured QP problem
-    """
-    def __init__(self, N: int):
-        self.N = N
-        self.nx = np.zeros((N + 1,), dtype=int)
-        self.nu = np.zeros((N + 1,), dtype=int)
-        self.nbx = np.zeros((N + 1,), dtype=int)
-        self.nbu = np.zeros((N + 1,), dtype=int)
-        self.nb = np.zeros((N + 1,), dtype=int)
-        self.ng = np.zeros((N + 1,), dtype=int)
-        self.ns = np.zeros((N + 1,), dtype=int)
-        self.nbxe = np.zeros((N + 1,), dtype=int)
-
-    def __str__(self) -> str:
-        fields = ('nx', 'nu', 'nbx', 'nbu', 'nb', 'ng', 'ns', 'nbxe')
-        lines = [f"{type(self).__name__}(N={self.N})"]
-        lines.extend(
-            f"  {field}: {np.array2string(getattr(self, field), separator=', ')}"
-            for field in fields
-        )
-        return '\n'.join(lines)
-
-    def __repr__(self) -> str:
-        return str(self)
-
 
 class AcadosOcpQp:
     r"""
