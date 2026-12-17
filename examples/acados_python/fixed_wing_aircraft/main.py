@@ -39,7 +39,7 @@ from visualization import plot_3d_animated, plot_3d_static, plot_controls, plot_
 # %% ### Setup ###
 np.random.seed(42)
 
-RTI = True
+RTI = False
 dt = 0.1
 N_horizon = 40
 ekf_substeps = 5   # simulator and estimator steps per control interval
@@ -104,6 +104,7 @@ for i in range(Nsim):
     if RTI:
         ocp_solver.options_set('rti_phase', 1)
         status = ocp_solver.solve()
+        print(f"{status=}")
         t_preparation[i] = ocp_solver.get_stats('time_tot')
 
     # set initial state
@@ -113,7 +114,17 @@ for i in range(Nsim):
     ### feedback phase ###
     if RTI: ocp_solver.options_set('rti_phase', 2)
     status = ocp_solver.solve()
+    ocp_solver.print_statistics()
     t_feedback[i] = ocp_solver.get_stats('time_tot')
+    if status != 0:
+        qp_residuals = ocp_solver.get_stats("qp_residuals")
+        max_res = np.max(qp_residuals)
+        if max_res > 1e-6:
+            # ocp_solver.dump_last_qp_to_json(f'qp_aircraft_res_viol_{max_res:.1e}.json')
+            pass
+        if ocp_solver.status not in [0, 2]:
+            ocp_solver.dump_last_qp_to_json(f'qp_aircraft_status_{ocp_solver.status}.json')
+
 
     simU[i, :] = ocp_solver.get(0, "u")
 

@@ -62,7 +62,7 @@ def setup_ocp(x0, N_horizon, Tf, RTI=True, soft_constraints=True, aero_coeff_fil
     ny_e = x_track.rows()
 
     Q_mat = np.diag([.1]*3 + [.1]*3 + [1]*9 + [1]*3 + [0.1]*2 + [1]*2)
-    R_mat = np.diag([.1, .1, 50, 50])
+    R_mat = np.diag([.1, 1e-5, 50, 500])
 
     ocp.cost.W   = la.block_diag(Q_mat, R_mat)
     ocp.cost.W_e = (Tf/N_horizon) * Q_mat
@@ -84,8 +84,8 @@ def setup_ocp(x0, N_horizon, Tf, RTI=True, soft_constraints=True, aero_coeff_fil
 
     # nonlinear constraints (body velocity, angle of attack, sideslip angle)
     ocp.dims.nh = model.con_h_expr.rows()
-    ocp.constraints.lh = np.array([12, -5, -5, np.deg2rad(-6), np.deg2rad(-10)])
-    ocp.constraints.uh = np.array([20,  5,  5, np.deg2rad(12), np.deg2rad( 10)])
+    ocp.constraints.lh = 0.66 * np.array([12, -5, -5, np.deg2rad(-6), np.deg2rad(-10)])
+    ocp.constraints.uh = 0.66 * np.array([20,  5,  5, np.deg2rad(12), np.deg2rad( 10)])
 
     # prediction horizon
     ocp.solver_options.N_horizon = N_horizon
@@ -93,22 +93,28 @@ def setup_ocp(x0, N_horizon, Tf, RTI=True, soft_constraints=True, aero_coeff_fil
 
     # soft constraints
     if soft_constraints:
-        ocp.constraints.idxsh = np.arange(5)
+        breakpoint()
+        nbx = len(ocp.constraints.idxbx)
+        nh = model.con_h_expr.rows()
+        ocp.constraints.idxs_rev = np.array(nu * [-1] + nbx * [0] + nh * [1])
 
         # linear and quadratic slack cost
-        ocp.cost.zl = 1e2*np.ones(5)
-        ocp.cost.zu = 1e2*np.ones(5)
-        ocp.cost.Zl = 1e1*np.ones(5)
-        ocp.cost.Zu = 1e1*np.ones(5)
+        ocp.cost.zl = np.array([1e0, 1e1])
+        ocp.cost.zu = np.array([1e0, 1e1])
+        ocp.cost.Zl = np.array([5e0, 1e1])
+        ocp.cost.Zu = np.array([5e0, 1e1])
 
-        ocp.constraints.idxsh_e = ocp.constraints.idxsh
+        ocp.cost.Zu[0] = 1e5
+        ocp.cost.Zl[0] = 1e5
+
+        ocp.constraints.idxsh_e = np.arange(5)
         ocp.model.con_h_expr_e = ocp.model.con_h_expr
         ocp.constraints.lh_e = ocp.constraints.lh
         ocp.constraints.uh_e = ocp.constraints.uh
-        ocp.cost.zl_e = ocp.cost.zl
-        ocp.cost.zu_e = ocp.cost.zu
-        ocp.cost.Zl_e = ocp.cost.Zl
-        ocp.cost.Zu_e = ocp.cost.Zu
+        ocp.cost.zl_e = 1e2*np.ones(5)
+        ocp.cost.zu_e = 1e2*np.ones(5)
+        ocp.cost.Zl_e = 0.0*np.ones(5)
+        ocp.cost.Zu_e = 0.0*np.ones(5)
 
     if RTI:
         ocp.solver_options.nlp_solver_type = 'SQP_RTI'
@@ -117,7 +123,11 @@ def setup_ocp(x0, N_horizon, Tf, RTI=True, soft_constraints=True, aero_coeff_fil
 
     ### ocp solver options ###
     ocp.solver_options.integrator_type = 'IRK'
+    ocp.solver_options.sim_method_jac_reuse = 1
+    ocp.solver_options.sim_method_jac_reuse_refresh_ratio = 0.5
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_HPIPM'
+    ocp.solver_options.nlp_solver_ext_qp_res = 1
+    ocp.solver_options.nlp_solver_max_iter = 2
     ocp.solver_options.collocation_type = 'GAUSS_RADAU_IIA'
     ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.levenberg_marquardt = 1e-4
