@@ -658,13 +658,8 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
         // is exact in stationarity and complementarity (a violation within
         // the tolerance of DAQP is left in the constraint). A constraint that
         // DAQP cannot change (as one on a fixed x_0) has t = its violation.
-        // For a linear penalty (rho = DAQP_INF), DAQP gives no t: the slack is
-        // the violation of the constraint, if it is active (|lam| = w for a
-        // slack in use, else the violation is rounding) or not penalized
-        // (w = 0, lam = 0 also for a slack in use). An inactive constraint
-        // with w > 0 has s = s_min: lam_s = w > 0, and a violation within the
-        // tolerance of DAQP in its slack would give w*violation in
-        // complementarity
+        // For a linear penalty (rho = DAQP_INF), t = the violation if the
+        // constraint is active or w = 0 (else lam_s = w > 0 forces t = 0)
         if (ns[t] > 0)
             blasfeo_dvecse(2*ns[t], 0.0, out->lam+t, 2*nbg);
         for (int i = 0; i < nbg; i++)
