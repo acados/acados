@@ -2821,6 +2821,9 @@ class AcadosOcpQpOptions:
             self.cond_N = N_horizon
         if self.cond_N > N_horizon:
             raise ValueError("cond_N > N_horizon is not supported.")
+        if (self.qp_solver.startswith('PARTIAL_CONDENSING_') and N_horizon > 0
+                and self.cond_N == 0 and self.cond_block_size is None):
+            raise ValueError("cond_N = 0 requires an explicit cond_block_size for a nonzero horizon.")
 
         if self.cond_block_size is not None:
             if sum(self.cond_block_size) != N_horizon:
