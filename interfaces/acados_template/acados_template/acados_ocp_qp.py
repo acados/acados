@@ -334,6 +334,15 @@ class AcadosOcpQp:
                 if assert_dims and value.shape != shape:
                     raise ValueError(f"{field} at stage {i}: expected shape {shape}, got {value.shape}.")
 
+            if assert_dims:
+                idxs_rev = self.idxs_rev[i]
+                possible_vals = np.arange(-1, ns)
+                if np.any(~np.isin(idxs_rev, possible_vals)):
+                    raise ValueError(
+                        f"idxs_rev at stage {i} = {idxs_rev.tolist()} contains value "
+                        f"outside the range -1:{ns - 1}."
+                    )
+
             # equalities
             if self.__idxe_list[i] is None:
                 self.set('idxe', i, np.zeros((0,), dtype=int))
