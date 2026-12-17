@@ -19,6 +19,18 @@ class AcadosOcpQpDims:
         self.ns = np.zeros((N + 1,), dtype=int)
         self.nbxe = np.zeros((N + 1,), dtype=int)
 
+    def __str__(self) -> str:
+        fields = ('nx', 'nu', 'nbx', 'nbu', 'nb', 'ng', 'ns', 'nbxe')
+        lines = [f"{type(self).__name__}(N={self.N})"]
+        lines.extend(
+            f"  {field}: {np.array2string(getattr(self, field), separator=', ')}"
+            for field in fields
+        )
+        return '\n'.join(lines)
+
+    def __repr__(self) -> str:
+        return str(self)
+
 
 class AcadosOcpQp:
     r"""
