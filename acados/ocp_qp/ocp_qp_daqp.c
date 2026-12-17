@@ -657,7 +657,14 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
         // beyond the linear weight w = z + Z*s_hat, where lam = w + Z*t, which
         // is exact in stationarity and complementarity (a violation within
         // the tolerance of DAQP is left in the constraint). A constraint that
-        // DAQP cannot change (as one on a fixed x_0) has t = its violation
+        // DAQP cannot change (as one on a fixed x_0) has t = its violation.
+        // For a linear penalty (rho = DAQP_INF), DAQP gives no t: the slack is
+        // the violation of the constraint, if it is active (|lam| = w for a
+        // slack in use, else the violation is rounding) or not penalized
+        // (w = 0, lam = 0 also for a slack in use). An inactive constraint
+        // with w > 0 has s = s_min: lam_s = w > 0, and a violation within the
+        // tolerance of DAQP in its slack would give w*violation in
+        // complementarity
         if (ns[t] > 0)
             blasfeo_dvecse(2*ns[t], 0.0, out->lam+t, 2*nbg);
         for (int i = 0; i < nbg; i++)
@@ -681,9 +688,9 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
                 lo = ocp->lg[t][k]; hi = ocp->ug[t][k];
             }
             int fixed = mem->setup_done && daqp_multistage_fixed_row(mem->work, c);
-            if (fixed || mem->rho_l[c] >= DAQP_INF || (l < 0 && -l > mem->w_l[c]))
+            if (fixed || (mem->rho_l[c] >= DAQP_INF && (l < 0 || mem->w_l[c] <= 0)) || (l < 0 && -l > mem->w_l[c]))
                 sl += MAX(0, lo - v);
-            if (fixed || mem->rho_u[c] >= DAQP_INF || (l > 0 && l > mem->w_u[c]))
+            if (fixed || (mem->rho_u[c] >= DAQP_INF && (l > 0 || mem->w_u[c] <= 0)) || (l > 0 && l > mem->w_u[c]))
                 su += MAX(0, v - hi);
             double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
             double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
