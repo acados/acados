@@ -22,7 +22,7 @@ on:
 
 jobs:
   check_open_pr:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     permissions: {}
     outputs:
       has_open_pr: ${{ steps.check.outputs.has_open_pr }}
