@@ -171,7 +171,7 @@ typedef struct {{ name }}_solver_capsule
 {%- endif %}
 {%- endif %}
 
-{% if model_e.has_slack_cost_expr.terminal %}
+{% if model_e?.has_slack_cost_expr?.terminal %}
     external_function_external_param_casadi slack_penalty_fun_zZ_e;
 {% endif %}
 {% if cost_e.cost_type_e == "NONLINEAR_LS" %}
