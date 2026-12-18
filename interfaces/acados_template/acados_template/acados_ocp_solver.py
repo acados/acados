@@ -1741,7 +1741,7 @@ class AcadosOcpSolver:
                   'hpipm_lq_sum',
                   'hpipm_itref_c_sum',
         ]
-        int_fields = ['ddp_iter', 'sqp_iter', 'nlp_iter', 'stat_m', 'stat_n', 'qpscaling_status']
+        int_fields = ['ddp_iter', 'sqp_iter', 'nlp_iter', 'stat_m', 'stat_n', 'qpscaling_status', 'qp_warm_start_fallbacks']
         fields = double_fields + int_fields + [
                   'qp_stat',
                   'qp_iter',
@@ -2499,6 +2499,7 @@ class AcadosOcpSolver:
                 'tol_eq', 'tol_stat', 'tol_ineq', 'tol_comp',
                 'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min',
                 'qp_warm_start', 'qp_mu0', 'qp_t0_init', 'qp_print_level', 'warm_start_first_qp', 'warm_start_first_qp_from_nlp',
+                'warm_start_qp_from_nlp', 'warm_start_qp_shift', 'warm_start_qp_lam_t_min',
                 'globalization_fixed_step_length', 'globalization_alpha_min', 'globalization_alpha_reduction',
                 'globalization_eps_sufficient_descent',
                 'globalization_line_search_use_sufficient_descent', 'globalization_full_step_dual', 'globalization_use_SOC',
@@ -2531,6 +2532,8 @@ class AcadosOcpSolver:
             - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'
         """
         int_fields = ['print_level',
+                      'warm_start_qp_from_nlp',
+                      'warm_start_qp_shift',
                       'rti_phase',
                       'globalization_line_search_use_sufficient_descent',
                       'globalization_full_step_dual',
@@ -2544,6 +2547,7 @@ class AcadosOcpSolver:
                       'qp_t0_init',
                       'qp_binary_horizon']
         double_fields = ['globalization_fixed_step_length',
+                         'warm_start_qp_lam_t_min',
                          'globalization_alpha_min',
                          'globalization_alpha_reduction',
                          'globalization_eps_sufficient_descent',

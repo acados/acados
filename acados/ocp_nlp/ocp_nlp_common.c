@@ -1254,6 +1254,9 @@ void ocp_nlp_opts_initialize_default(void *config_, void *dims_, void *opts_)
 
     opts->warm_start_first_qp = false;
     opts->warm_start_first_qp_from_nlp = false;
+    opts->warm_start_qp_from_nlp = 0;
+    opts->warm_start_qp_lam_t_min = 1e-1;
+    opts->warm_start_qp_shift = 2;
     opts->eval_residual_at_max_iter = false;
 
     opts->force_full_step = false;
@@ -1662,6 +1665,21 @@ void ocp_nlp_opts_set(void *config_, void *opts_, const char *field, void* value
         {
             bool* warm_start_first_qp_from_nlp = (bool *) value;
             opts->warm_start_first_qp_from_nlp = *warm_start_first_qp_from_nlp;
+        }
+        else if (!strcmp(field, "warm_start_qp_from_nlp"))
+        {
+            int* warm_start_qp_from_nlp = (int *) value;
+            opts->warm_start_qp_from_nlp = *warm_start_qp_from_nlp;
+        }
+        else if (!strcmp(field, "warm_start_qp_lam_t_min"))
+        {
+            double* warm_start_qp_lam_t_min = (double *) value;
+            opts->warm_start_qp_lam_t_min = *warm_start_qp_lam_t_min;
+        }
+        else if (!strcmp(field, "warm_start_qp_shift"))
+        {
+            int* warm_start_qp_shift = (int *) value;
+            opts->warm_start_qp_shift = *warm_start_qp_shift;
         }
         else if (!strcmp(field, "eval_residual_at_max_iter"))
         {
@@ -3508,6 +3526,232 @@ void ocp_nlp_update_variables_sqp(void *config_, void *dims_,
 #endif
 
 }
+
+/* Map lam and t of the general constraints of qp_out to the space where each row of [C D] has
+ * inf-norm 1 (t / n, lam * n with n the row norm; 1 for an all-zero row), or back (unscale).
+ * Bounds and slack bounds are not touched. Each row norm is computed once per call. */
+static void ocp_nlp_scale_qp_lam_t_rows(ocp_qp_in *qp_in, ocp_qp_out *qp_out, int unscale)
+{
+    int N = qp_in->dim->N;
+    for (int ii = 0; ii <= N; ii++)
+    {
+        int nb = qp_in->dim->nb[ii];
+        int ng = qp_in->dim->ng[ii];
+        int nv = qp_in->dim->nu[ii] + qp_in->dim->nx[ii];
+        double *t = qp_out->t[ii].pa;
+        double *lam = qp_out->lam[ii].pa;
+        for (int jj = 0; jj < ng; jj++)
+        {
+            double nrm = 0.0;
+            for (int rr = 0; rr < nv; rr++)
+            {
+                double a = fabs(BLASFEO_DMATEL(qp_in->DCt+ii, rr, jj));
+                nrm = a > nrm ? a : nrm;
+            }
+            if (nrm == 0.0)
+                nrm = 1.0;
+            int lo = nb+jj, up = 2*nb+ng+jj;
+            if (unscale)
+            {
+                t[lo] = t[lo] * nrm;
+                t[up] = t[up] * nrm;
+                lam[lo] = lam[lo] / nrm;
+                lam[up] = lam[up] / nrm;
+            }
+            else
+            {
+                t[lo] = t[lo] / nrm;
+                t[up] = t[up] / nrm;
+                lam[lo] = lam[lo] * nrm;
+                lam[up] = lam[up] * nrm;
+            }
+        }
+    }
+}
+
+
+
+/* Net the multipliers of the hard two-sided constraints of qp_in whose lower and upper bound are
+ * equal (lb == ub, not flagged as equality constraints): lam_lo and lam_up are both reduced by
+ * min(lam_lo, lam_up), so that only the net multiplier lam_up - lam_lo, the only part that enters
+ * stationarity, is kept, on one side. Stationarity is unchanged. Without netting, both sides of
+ * such a pair can carry large, nearly cancelling multipliers in the NLP iterate, which a warm
+ * start would take over. A pair is detected by d_lb + d_ub == 0 in the QP data (HPIPM stores -ub),
+ * which holds exactly when lb == ub in the NLP, as both are linearized at the same point. Pairs with
+ * a masked side and softened constraints (whose slack stationarity involves each side separately)
+ * are left unchanged. Returns the number of netted pairs. */
+int ocp_nlp_net_qp_equal_bound_pairs(ocp_qp_in *qp_in, ocp_qp_out *qp_out)
+{
+    int N = qp_in->dim->N;
+    int *nb = qp_in->dim->nb;
+    int *ng = qp_in->dim->ng;
+
+    int n_netted = 0;
+    for (int ii = 0; ii <= N; ii++)
+    {
+        int nc = nb[ii] + ng[ii];
+        double *d = qp_in->d[ii].pa;
+        double *mask = qp_in->d_mask[ii].pa;
+        double *lam = qp_out->lam[ii].pa;
+        int *idxs_rev = qp_in->idxs_rev[ii];
+        for (int jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] != 0.0 && mask[nc+jj] != 0.0 && idxs_rev[jj] == -1 && d[jj] + d[nc+jj] == 0.0)
+            {
+                double lam_min = lam[jj] < lam[nc+jj] ? lam[jj] : lam[nc+jj];
+                lam[jj] -= lam_min;
+                lam[nc+jj] -= lam_min;
+                n_netted++;
+            }
+        }
+    }
+    return n_netted;
+}
+
+
+
+/* Shift lam and t of qp_out to a strictly positive, centred point, as in Mehrotra's starting
+ * point heuristic, applied to the given point instead of a least-squares estimate:
+ *   dt = max(-1.5 min(t), 0), dlam = max(-1.5 min(lam), 0),
+ *   dt += 0.5 (t+dt)'(lam+dlam) / sum(lam+dlam), dlam += 0.5 (t+dt)'(lam+dlam) / sum(t+dt),
+ *   t += dt, lam += dlam,
+ * over the constraints that are not masked out (d_mask != 0). The shift is computed from the
+ * point itself and has no tuning parameter.
+ * If row_scaled, the shift is applied in the space where each general constraint row of [C D] has
+ * inf-norm 1 (t_i / n_i, lam_i * n_i with n_i the row norm), and mapped back: the result is then
+ * invariant to the scaling of each general constraint (row and bounds). Bounds keep the units of
+ * their variables.
+ * Masked constraints get t = lam = sqrt(mu), with mu the mean complementarity of the shifted point.
+ * Returns 1 on success, 0 if no shift can be computed (no unmasked constraint, zero or non-finite
+ * complementarity); qp_out is not changed in that case (up to rounding of the row scaling).
+ * The row scaling is applied in place before and undone after the shift, so each row norm is
+ * computed twice per call; the arithmetic is the same as scaling each entry on the fly. */
+int ocp_nlp_shift_qp_lam_t(ocp_qp_in *qp_in, ocp_qp_out *qp_out, int row_scaled)
+{
+    int N = qp_in->dim->N;
+    int *nb = qp_in->dim->nb;
+    int *ng = qp_in->dim->ng;
+    int *ns = qp_in->dim->ns;
+
+    int ii, jj, nc;
+    double *mask, *t, *lam, ts, ls;
+
+    if (row_scaled)
+        ocp_nlp_scale_qp_lam_t_rows(qp_in, qp_out, 0);
+
+    // minima over unmasked constraints
+    int n_unmasked = 0;
+    double t_min = INFINITY;
+    double lam_min = INFINITY;
+    for (ii = 0; ii <= N; ii++)
+    {
+        nc = 2*(nb[ii]+ng[ii]+ns[ii]);
+        mask = qp_in->d_mask[ii].pa;
+        t = qp_out->t[ii].pa;
+        lam = qp_out->lam[ii].pa;
+        for (jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] != 0.0)
+            {
+                ts = t[jj];
+                ls = lam[jj];
+                n_unmasked++;
+                t_min = ts < t_min ? ts : t_min;
+                lam_min = ls < lam_min ? ls : lam_min;
+            }
+        }
+    }
+    if (n_unmasked == 0)
+    {
+        if (row_scaled)
+            ocp_nlp_scale_qp_lam_t_rows(qp_in, qp_out, 1);
+        return 0;
+    }
+    double dt = -1.5*t_min > 0.0 ? -1.5*t_min : 0.0;
+    double dlam = -1.5*lam_min > 0.0 ? -1.5*lam_min : 0.0;
+
+    // complementarity and sums of the nonnegative point
+    double comp = 0.0, sum_t = 0.0, sum_lam = 0.0;
+    for (ii = 0; ii <= N; ii++)
+    {
+        nc = 2*(nb[ii]+ng[ii]+ns[ii]);
+        mask = qp_in->d_mask[ii].pa;
+        t = qp_out->t[ii].pa;
+        lam = qp_out->lam[ii].pa;
+        for (jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] != 0.0)
+            {
+                ts = t[jj];
+                ls = lam[jj];
+                comp += (ts+dt) * (ls+dlam);
+                sum_t += ts+dt;
+                sum_lam += ls+dlam;
+            }
+        }
+    }
+    // false for NaN as well
+    if (!(comp > 0.0 && isfinite(comp) && isfinite(sum_t) && isfinite(sum_lam)))
+    {
+        if (row_scaled)
+            ocp_nlp_scale_qp_lam_t_rows(qp_in, qp_out, 1);
+        return 0;
+    }
+    dt += 0.5*comp/sum_lam;
+    dlam += 0.5*comp/sum_t;
+
+    // apply shift (in the scaled space)
+    for (ii = 0; ii <= N; ii++)
+    {
+        nc = 2*(nb[ii]+ng[ii]+ns[ii]);
+        mask = qp_in->d_mask[ii].pa;
+        t = qp_out->t[ii].pa;
+        lam = qp_out->lam[ii].pa;
+        for (jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] != 0.0)
+            {
+                t[jj] = t[jj] + dt;
+                lam[jj] = lam[jj] + dlam;
+            }
+        }
+    }
+    if (row_scaled)
+        ocp_nlp_scale_qp_lam_t_rows(qp_in, qp_out, 1);
+    // mean complementarity of the shifted point (in the original space)
+    double mu = 0.0;
+    for (ii = 0; ii <= N; ii++)
+    {
+        nc = 2*(nb[ii]+ng[ii]+ns[ii]);
+        mask = qp_in->d_mask[ii].pa;
+        t = qp_out->t[ii].pa;
+        lam = qp_out->lam[ii].pa;
+        for (jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] != 0.0)
+                mu += t[jj]*lam[jj];
+        }
+    }
+    double sqrt_mu = sqrt(mu/n_unmasked);
+    for (ii = 0; ii <= N; ii++)
+    {
+        nc = 2*(nb[ii]+ng[ii]+ns[ii]);
+        mask = qp_in->d_mask[ii].pa;
+        t = qp_out->t[ii].pa;
+        lam = qp_out->lam[ii].pa;
+        for (jj = 0; jj < nc; jj++)
+        {
+            if (mask[jj] == 0.0)
+            {
+                t[jj] = sqrt_mu;
+                lam[jj] = sqrt_mu;
+            }
+        }
+    }
+    return 1;
+}
+
+
 
 void ocp_nlp_initialize_qp_from_nlp(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_qp_in *qp_in,
             ocp_nlp_out *out, ocp_qp_out *qp_out)
