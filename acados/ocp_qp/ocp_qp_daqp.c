@@ -659,7 +659,8 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
         // the tolerance of DAQP is left in the constraint). A constraint that
         // DAQP cannot change (as one on a fixed x_0) has t = its violation.
         // For a linear penalty (rho = DAQP_INF), t = the violation if the
-        // constraint is active or w = 0 (else lam_s = w > 0 forces t = 0)
+        // constraint is active (not clamped: at lam = w, DAQP holds t >= 0
+        // only within its tolerance) or w = 0 (else lam_s = w > 0 forces t = 0)
         if (ns[t] > 0)
             blasfeo_dvecse(2*ns[t], 0.0, out->lam+t, 2*nbg);
         for (int i = 0; i < nbg; i++)
@@ -683,9 +684,14 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
                 lo = ocp->lg[t][k]; hi = ocp->ug[t][k];
             }
             int fixed = mem->setup_done && daqp_multistage_fixed_row(mem->work, c);
-            if (fixed || (mem->rho_l[c] >= DAQP_INF && (l < 0 || mem->w_l[c] <= 0)) || (l < 0 && -l > mem->w_l[c]))
+            int lin_l = mem->rho_l[c] >= DAQP_INF, lin_u = mem->rho_u[c] >= DAQP_INF;
+            if (!fixed && lin_l && l < 0 && mem->w_l[c] > 0)
+                sl += lo - v;
+            else if (fixed || (lin_l && mem->w_l[c] <= 0) || (l < 0 && -l > mem->w_l[c]))
                 sl += MAX(0, lo - v);
-            if (fixed || (mem->rho_u[c] >= DAQP_INF && (l > 0 || mem->w_u[c] <= 0)) || (l > 0 && l > mem->w_u[c]))
+            if (!fixed && lin_u && l > 0 && mem->w_u[c] > 0)
+                su += v - hi;
+            else if (fixed || (lin_u && mem->w_u[c] <= 0) || (l > 0 && l > mem->w_u[c]))
                 su += MAX(0, v - hi);
             double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
             double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
