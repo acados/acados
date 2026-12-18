@@ -36,7 +36,7 @@ private:
     // --- Data and States ---
     std::mutex data_mutex_;
     {%- for in_msg in in_msgs %}
-        {%- set fields_to_store = in_msg.flat_field_tree | filter(attribute="needs_storage", value=true) %}
+        {%- set fields_to_store = [field for field in in_msg.flat_field_tree if field.needs_storage == true] %}
         {%- if fields_to_store | length > 0 %}
     // {{ in_msg.topic_name }}
             {%- for field in fields_to_store %}

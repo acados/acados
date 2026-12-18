@@ -277,7 +277,7 @@ TEST_F(OcpNodeSolverInspectionTest, CostWeightsAndSlacksStoredAccuratelyAcrossSt
     {%- if dims.ns_0 > 0 %}
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is ending_with('_0')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is ending_with(pat='_0')) %}
     {
         const std::vector<int> stages{0};
         const std::vector<double> init_z{ {{- param | join(sep=', ') -}} };
@@ -301,7 +301,7 @@ TEST_F(OcpNodeSolverInspectionTest, CostWeightsAndSlacksStoredAccuratelyAcrossSt
     {%- if dims.ns > 0 %}
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is not ending_with('_0')) and (field is not ending_with('_e')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is not ending_with(pat='_0')) and (field is not ending_with(pat='_e')) %}
     {
         const std::vector<int> stages = make_stage_range(1, {{ name | upper }}_N);
         const std::vector<double> init_z{ {{- param | join(sep=', ') -}} };
@@ -325,7 +325,7 @@ TEST_F(OcpNodeSolverInspectionTest, CostWeightsAndSlacksStoredAccuratelyAcrossSt
     {%- if dims.ns_e > 0 %}
     {%- for field, param in cost %}
     {%- set field_l = field | lower %}
-    {%- if param and (field_l is starting_with('z')) and (field is ending_with('_e')) %}
+    {%- if param and (field_l is starting_with(pat='z')) and (field is ending_with(pat='_e')) %}
     {
         const std::vector<int> stages{ {{ name | upper }}_N };
         const std::vector<double> init_z{ {{- param | join(sep=', ') -}} };
@@ -352,14 +352,14 @@ TEST_F(OcpNodeSolverInspectionTest, ConstraintsUpdatedAndRejectedAtomicallyAcros
     // Initial non-slack constraints (stage 0)
     {%- if (constraints.has_x0 == false and dims.nbx_0 > 0) or dims.nh_0 > 0 or dims.nphi_0 > 0 %}
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is ending_with('_0')) and (('bx_0' not in field) or (constraints.has_x0 == false)) and ('s' not in field) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is ending_with(pat='_0')) and (('bx_0' not in field) or (constraints.has_x0 == false)) and ('s' not in field) %}
     {
         const std::vector<int> stages{0};
         const std::vector<double> init_val{ {{- param | join(sep=', ') -}} };
         const char* acados_field = "{{ field | replace(from='_0', to='') }}";
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, acados_field, init_val);
 
-        const auto mod_val = perturb_bound(init_val, {% if field is starting_with('l') %}true{% else %}false{% endif %});
+        const auto mod_val = perturb_bound(init_val, {% if field is starting_with(pat='l') %}true{% else %}false{% endif %});
         EXPECT_TRUE(node_->set_parameter(rclcpp::Parameter("constraints.{{ field }}", mod_val)).successful);
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, acados_field, mod_val);
 
@@ -374,7 +374,7 @@ TEST_F(OcpNodeSolverInspectionTest, ConstraintsUpdatedAndRejectedAtomicallyAcros
     // Stage non-slack constraints (bu & g cover stages 0..N-1; bx, h, phi cover stages 1..N-1)
     {%- if dims.nbu > 0 or dims.nbx > 0 or dims.ng > 0 or dims.nh > 0 or dims.nphi > 0 %}
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is not ending_with('_0')) and (field is not ending_with('_e')) and ('s' not in field) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is not ending_with(pat='_0')) and (field is not ending_with(pat='_e')) and ('s' not in field) %}
     {%- set start_stage = 1 %}
     {%- if ("bu" in field) or ("g" in field) %}
         {%- set start_stage = 0 %}
@@ -384,7 +384,7 @@ TEST_F(OcpNodeSolverInspectionTest, ConstraintsUpdatedAndRejectedAtomicallyAcros
         const std::vector<double> init_val{ {{- param | join(sep=', ') -}} };
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, "{{ field }}", init_val);
 
-        const auto mod_val = perturb_bound(init_val, {% if field is starting_with('l') %}true{% else %}false{% endif %});
+        const auto mod_val = perturb_bound(init_val, {% if field is starting_with(pat='l') %}true{% else %}false{% endif %});
         EXPECT_TRUE(node_->set_parameter(rclcpp::Parameter("constraints.{{ field }}", mod_val)).successful);
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, "{{ field }}", mod_val);
 
@@ -399,14 +399,14 @@ TEST_F(OcpNodeSolverInspectionTest, ConstraintsUpdatedAndRejectedAtomicallyAcros
     // Terminal non-slack constraints (stage N)
     {%- if dims.nbx_e > 0 or dims.ng_e > 0 or dims.nh_e > 0 or dims.nphi_e > 0 %}
     {%- for field, param in constraints %}
-    {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (field is ending_with('_e')) and ('s' not in field) %}
+    {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (field is ending_with(pat='_e')) and ('s' not in field) %}
     {
         const std::vector<int> stages{ {{ name | upper }}_N };
         const std::vector<double> init_val{ {{- param | join(sep=', ') -}} };
         const char* acados_field = "{{ field | replace(from='_e', to='') }}";
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, acados_field, init_val);
 
-        const auto mod_val = perturb_bound(init_val, {% if field is starting_with('l') %}true{% else %}false{% endif %});
+        const auto mod_val = perturb_bound(init_val, {% if field is starting_with(pat='l') %}true{% else %}false{% endif %});
         EXPECT_TRUE(node_->set_parameter(rclcpp::Parameter("constraints.{{ field }}", mod_val)).successful);
         expect_constraint_matches(nlp_config(), nlp_dims(), nlp_in(), stages, acados_field, mod_val);
 

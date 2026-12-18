@@ -27,13 +27,13 @@
 
 {%- set nx_values = [] -%}
 {%- for jj in range(end=n_phases) %}
-    {%- set_global nx_values = nx_values | concat(with=(phases_dims[jj].nx)) %}
+    {%- set_global nx_values = [...nx_values, phases_dims[jj].nx] %}
 {%- endfor %}
 {%- set nx_max = nx_values | sort | last %}
 
 {%- set nu_values = [] -%}
 {%- for jj in range(end=n_phases) %}
-    {%- set_global nu_values = nu_values | concat(with=(phases_dims[jj].nu)) %}
+    {%- set_global nu_values = [...nu_values, phases_dims[jj].nu] %}
 {%- endfor %}
 {%- set nu_max = nu_values | sort | last %}
 

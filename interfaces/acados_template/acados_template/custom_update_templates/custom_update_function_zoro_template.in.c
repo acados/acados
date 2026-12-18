@@ -1229,7 +1229,7 @@ static void riccati_recursion(ocp_nlp_solver* solver, ocp_nlp_memory *nlp_mem, c
     int nx = nlp_dims->nx[0];
     int nu = nlp_dims->nu[0];
 
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     update_riccati_quad_matrices_terminal(solver, nlp_mem, custom_mem);
     blasfeo_dgecp(nx, nx, &custom_mem->riccati_Q_mat, 0, 0, &custom_mem->temp_riccati_P_plus_mat, 0, 0);
 {%- else %}
@@ -1244,7 +1244,7 @@ static void riccati_recursion(ocp_nlp_solver* solver, ocp_nlp_memory *nlp_mem, c
         ocp_nlp_get_at_stage(solver, ii, "B", custom_mem->d_B_mat);
         blasfeo_pack_dmat(nx, nu, custom_mem->d_B_mat, nx, &custom_mem->B_mat, 0, 0);
 
-    {%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+    {%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
         update_riccati_quad_matrices(solver, nlp_mem, custom_mem, ii);
     {%- endif %}
 
@@ -1324,7 +1324,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
     compute_KPK(K_mat, &custom_mem->temp_KP_mat,
                 &custom_mem->temp_KPK_mat, &custom_mem->uncertainty_matrix_buffer[0], nx, nu);
     blasfeo_ddiaex_sp(nbu, backoff_scaling_gamma*backoff_scaling_gamma, custom_mem->idxbu, &custom_mem->temp_KPK_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[0], 0);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     blasfeo_dvecad(nbu, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[0], 0);
 {%- endif %}
 
@@ -1445,7 +1445,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
         // state constraints
 {%- if zoro_description.nlbx_t + zoro_description.nubx_t > 0 %}
     blasfeo_ddiaex_sp(nbx, backoff_scaling_gamma*backoff_scaling_gamma, custom_mem->idxbx, &custom_mem->uncertainty_matrix_buffer[ii+1], 0, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     blasfeo_dvecad(nbx, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu);
 {%- endif %}
     {%- if zoro_description.nlbx_t > 0 %}
@@ -1471,7 +1471,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
         compute_KPK(K_mat, &custom_mem->temp_KP_mat,
             &custom_mem->temp_KPK_mat, &custom_mem->uncertainty_matrix_buffer[ii+1], nx, nu);
         blasfeo_ddiaex_sp(nbu, backoff_scaling_gamma*backoff_scaling_gamma, custom_mem->idxbu, &custom_mem->temp_KPK_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], 0);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
         blasfeo_dvecad(nbu, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], 0);
 {%- endif %}
     {%- if zoro_description.nlbu_t > 0 %}
@@ -1496,7 +1496,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
                      &custom_mem->temp_CaDKmP_mat, &custom_mem->temp_beta_mat,
                      &custom_mem->uncertainty_matrix_buffer[ii+1], ng, nx, nu);
         blasfeo_ddiaex(ng, backoff_scaling_gamma*backoff_scaling_gamma, &custom_mem->temp_beta_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu + nbx);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
         blasfeo_dvecad(ng, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu + nbx);
 {%- endif %}
     {%- if zoro_description.nlg_t > 0 %}
@@ -1530,7 +1530,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
                      &custom_mem->temp_CaDKmP_mat, &custom_mem->temp_beta_mat,
                      &custom_mem->uncertainty_matrix_buffer[ii+1], nh, nx, nu);
         blasfeo_ddiaex(nh, backoff_scaling_gamma*backoff_scaling_gamma, &custom_mem->temp_beta_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu + nbx + ng);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
         blasfeo_dvecad(nh, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[ii+1], nbu + nbx + ng);
 {%- endif %}
         // TODO: eval hessian(h) -> H_hess (nh*(nx+nu)**2)
@@ -1651,7 +1651,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
     // state constraints nlbx_e_t
 {%- if zoro_description.nlbx_e_t + zoro_description.nubx_e_t > 0 %}
     blasfeo_ddiaex_sp(nbx_e, backoff_scaling_gamma*backoff_scaling_gamma, custom_mem->idxbx_e, &custom_mem->uncertainty_matrix_buffer[N], 0, 0, &custom_mem->ineq_backoff_sq_buffer[N], 0);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     blasfeo_dvecad(nbx_e, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[N], 0);
 {%- endif %}
 {%- if zoro_description.nlbx_e_t > 0 %}
@@ -1679,7 +1679,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
                     &custom_mem->temp_CaDKmP_mat, &custom_mem->temp_beta_mat,
                     &custom_mem->uncertainty_matrix_buffer[N], ng_e, nx, nu);
     blasfeo_ddiaex(ng_e, backoff_scaling_gamma*backoff_scaling_gamma, &custom_mem->temp_beta_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[N], nbx_e);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     blasfeo_dvecad(ng_e, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[N], nbx_e);
 {%- endif %}
 {%- if zoro_description.nlg_e_t > 0 %}
@@ -1711,7 +1711,7 @@ static void uncertainty_propagate_and_update(ocp_nlp_solver *solver, ocp_nlp_in 
                     &custom_mem->temp_CaDKmP_mat, &custom_mem->temp_beta_mat,
                     &custom_mem->uncertainty_matrix_buffer[N], nh_e, nx, nu);
     blasfeo_ddiaex(nh_e, backoff_scaling_gamma*backoff_scaling_gamma, &custom_mem->temp_beta_mat, 0, 0, &custom_mem->ineq_backoff_sq_buffer[N], nbx_e + ng_e);
-{%- if zoro_description.feedback_optimization_mode is containing("BARRIER") %}
+{%- if zoro_description.feedback_optimization_mode is containing(pat="BARRIER") %}
     blasfeo_dvecad(nh_e, backoff_eps, &custom_mem->ricc_ones, 0, &custom_mem->ineq_backoff_sq_buffer[N], nbx_e + ng_e);
 {%- endif %}
     {%- if zoro_description.nlh_e_t > 0 %}
