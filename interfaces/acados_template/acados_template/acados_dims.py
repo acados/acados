@@ -7,6 +7,122 @@
 
 from deprecated.sphinx import deprecated
 import warnings, inspect
+import numpy as np
+
+
+def _dims_to_string(dims, fields=None, header=None):
+    if fields is None:
+        fields = tuple(
+            name for name, value in inspect.getmembers(type(dims))
+            if isinstance(value, property) and name != "N"
+        )
+
+    lines = [header if header is not None else f"{type(dims).__name__}:"]
+    for field in fields:
+        value = getattr(dims, field)
+        if isinstance(value, np.ndarray):
+            value = np.array2string(value, separator=", ")
+        else:
+            value = repr(value)
+        lines.append(f"  {field}: {value}")
+    return "\n".join(lines)
+
+
+class AcadosOcpQpDims:
+    """
+    Class containing the dimensions of an OCP-structured QP problem.
+    """
+    def __init__(self, N: int):
+        self.__N = N
+        self.__nx = np.zeros((N + 1,), dtype=int)
+        self.__nu = np.zeros((N + 1,), dtype=int)
+        self.__nbx = np.zeros((N + 1,), dtype=int)
+        self.__nbu = np.zeros((N + 1,), dtype=int)
+        self.__nb = np.zeros((N + 1,), dtype=int)
+        self.__ng = np.zeros((N + 1,), dtype=int)
+        self.__ns = np.zeros((N + 1,), dtype=int)
+        self.__nbxe = np.zeros((N + 1,), dtype=int)
+
+    @property
+    def N(self):
+        return self.__N
+
+    @N.setter
+    def N(self, N):
+        self.__N = N
+
+    @property
+    def nx(self):
+        return self.__nx
+
+    @nx.setter
+    def nx(self, value):
+        self.__nx = value
+
+    @property
+    def nu(self):
+        return self.__nu
+
+    @nu.setter
+    def nu(self, value):
+        self.__nu = value
+
+    @property
+    def nbx(self):
+        return self.__nbx
+
+    @nbx.setter
+    def nbx(self, value):
+        self.__nbx = value
+
+    @property
+    def nbu(self):
+        return self.__nbu
+
+    @nbu.setter
+    def nbu(self, value):
+        self.__nbu = value
+
+    @property
+    def nb(self):
+        return self.__nb
+
+    @nb.setter
+    def nb(self, value):
+        self.__nb = value
+
+    @property
+    def ng(self):
+        return self.__ng
+
+    @ng.setter
+    def ng(self, value):
+        self.__ng = value
+
+    @property
+    def ns(self):
+        return self.__ns
+
+    @ns.setter
+    def ns(self, value):
+        self.__ns = value
+
+    @property
+    def nbxe(self):
+        return self.__nbxe
+
+    @nbxe.setter
+    def nbxe(self, value):
+        self.__nbxe = value
+
+    def __str__(self) -> str:
+        return _dims_to_string(
+            self,
+            header=f"{type(self).__name__}(N={self.N})",
+        )
+
+    def __repr__(self) -> str:
+        return str(self)
 
 def check_int_value(name, value, *, positive=False, nonnegative=False):
     if not isinstance(value, int):
@@ -66,6 +182,12 @@ class AcadosSimDims:
     def np(self, np):
         check_int_value("np", np, nonnegative=True)
         self.__np = np
+
+    def __str__(self) -> str:
+        return _dims_to_string(self)
+
+    def __repr__(self) -> str:
+        return str(self)
 
 
 
@@ -645,3 +767,9 @@ class AcadosOcpDims:
                     Exception("Failed to load attribute {attr} from dictionary:\n" + repr(e))
 
         return dims
+
+    def __str__(self) -> str:
+        return _dims_to_string(self)
+
+    def __repr__(self) -> str:
+        return str(self)

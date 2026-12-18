@@ -402,6 +402,7 @@ void *ocp_qp_daqp_memory_assign(void *config_, void *dims_, void *opts_, void *r
     // (the data is compared with the previous data at each call)
     memset(ocp->b[0], 0, nd * sizeof(double));
     mem->setup_done = 0;
+    mem->changed_stage = -1;
 
     assert((char *) raw_memory + ocp_qp_daqp_memory_calculate_size(config_, dims, opts_) >= c_ptr);
 
@@ -514,6 +515,32 @@ static int ocp_qp_daqp_sync_mat(int m, int n, struct blasfeo_dmat *sA, struct bl
     return changed;
 }
 
+// Sync the copies of the matrices of stage t. Returns 1 if they have changed
+static int ocp_qp_daqp_sync_stage(const ocp_qp_in *in, ocp_qp_daqp_memory *mem, int t)
+{
+    ocp_qp_dims *dims = in->dim;
+    int N = dims->N, nux = (t < N ? dims->nu[t] : 0) + dims->nx[t];
+    int changed = t < N ? ocp_qp_daqp_sync_mat(nux, dims->nx[t+1], in->BAbt+t, mem->cBAbt+t) : 0;
+    changed |= ocp_qp_daqp_sync_mat(nux, nux, in->RSQrq+t, mem->cRSQrq+t);
+    changed |= ocp_qp_daqp_sync_mat(nux, dims->ng[t], in->DCt+t, mem->cDCt+t);
+    return changed;
+}
+
+// Whether the matrices may have changed since the previous call. While a stage
+// changes at every call (as in SQP), the other stages are not compared. Once it
+// does not, their copies are outdated: sync all, and report a change
+static int ocp_qp_daqp_sync(const ocp_qp_in *in, ocp_qp_daqp_memory *mem)
+{
+    int outdated = mem->changed_stage >= 0;
+    if (outdated && ocp_qp_daqp_sync_stage(in, mem, mem->changed_stage))
+        return 1;
+    mem->changed_stage = -1;
+    for (int t = 0; t <= in->dim->N; t++)
+        if (ocp_qp_daqp_sync_stage(in, mem, t) && !outdated)
+            mem->changed_stage = t;
+    return outdated || mem->changed_stage >= 0;
+}
+
 // v = n elements of sv from ai
 static void ocp_qp_daqp_unpack_vec(int n, struct blasfeo_dvec *sv, int ai, double *v)
 {
@@ -538,6 +565,16 @@ static void ocp_qp_daqp_set(double *v, double e, int *changed)
     }
 }
 
+
+static double ocp_qp_daqp_clamp_Z(double Z)
+{
+    if (Z <= 0.0)
+        return 0.0;
+    if (Z < 1e-7)
+        return 1e-7;
+    return Z;
+}
+
 // Copy qp_in into the format of DAQP. Returns DAQP_MULTISTAGE_UPDATE_MATRICES if
 // the matrices have changed (DAQP detects changes of the vectors itself), and
 // OCP_QP_DAQP_SOFT_* for the soft constraints
@@ -549,7 +586,7 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_out *out, c
     DAQPMultistage *ocp = &mem->ocp;
     int N = dims->N;
     int *nx = dims->nx, *nu = dims->nu, *nb = dims->nb, *ng = dims->ng, *ns = dims->ns;
-    int mat = 0, weights = 0, pattern = 0, c = 0;
+    int mat = ocp_qp_daqp_sync(in, mem), weights = 0, pattern = 0, c = 0;
 
     // the matrices of qp_in, used by DAQP directly (only their first nu+nx
     // rows: b and [r; q] are taken from the vectors b and rqz)
@@ -558,19 +595,15 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_out *out, c
     ocp->DCt = in->DCt;
     for (int t = 0; t <= N; t++)
     {
-        int nut = t < N ? nu[t] : 0, nux = nut + nx[t];
+        int nut = t < N ? nu[t] : 0;
         // dynamics: BAbt = [B'; A'; b']
         if (t < N)
         {
-            mat |= ocp_qp_daqp_sync_mat(nux, nx[t+1], in->BAbt+t, mem->cBAbt+t);
             ocp_qp_daqp_unpack_vec(nx[t+1], in->b+t, 0, ocp->b[t]);
         }
         // cost: RSQrq = [R S'; S Q; r' q'] (lower triangle), rqz = [r; q; z]
-        mat |= ocp_qp_daqp_sync_mat(nux, nux, in->RSQrq+t, mem->cRSQrq+t);
         ocp_qp_daqp_unpack_vec(nut, in->rqz+t, 0, ocp->r[t]);
         ocp_qp_daqp_unpack_vec(nx[t], in->rqz+t, nut, ocp->q[t]);
-        // general constraints: DCt = [D'; C']
-        mat |= ocp_qp_daqp_sync_mat(nux, ng[t], in->DCt+t, mem->cDCt+t);
         // bounds: d = [lb; lg; -ub; -ug], with sides that are masked out unbounded
         const double *d = in->d[t].pa, *dm = in->d_mask[t].pa;
         int nbg = nb[t] + ng[t];
@@ -596,7 +629,7 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_out *out, c
             if (hot && opts->binary[c] && (opts->binary_horizon < 0 || t < opts->binary_horizon))
             {
                 double v = i < nb[t] ? BLASFEO_DVECEL(out->ux+t, in->idxb[t][i]) : 0;
-                for (int k = 0; i >= nb[t] && k < nux; k++)
+                for (int k = 0; i >= nb[t] && k < nut + nx[t]; k++)
                     v += BLASFEO_DMATEL(in->DCt+t, k, i-nb[t]) * BLASFEO_DVECEL(out->ux+t, k);
                 *lo = *hi = v - *lo < *hi - v ? *lo : *hi;
             }
@@ -607,18 +640,18 @@ static int ocp_qp_daqp_update_data(const ocp_qp_in *in, const ocp_qp_out *out, c
             }
             if (!soft)
                 continue;
-            double Zl = MAX(1e-8, BLASFEO_DVECEL(in->Z+t, j));
-            double Zu = MAX(1e-8, BLASFEO_DVECEL(in->Z+t, ns[t]+j));
+            double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
+            double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
             double zl = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+j);
             double zu = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+ns[t]+j);
-            double sl = MAX(d[2*nbg+j], -zl/Zl);
-            double su = MAX(d[2*nbg+ns[t]+j], -zu/Zu);
+            double sl = Zl > 0 ? MAX(d[2*nbg+j], -zl/Zl) : d[2*nbg+j];
+            double su = Zu > 0 ? MAX(d[2*nbg+ns[t]+j], -zu/Zu) : d[2*nbg+ns[t]+j];
             if (*lo > -DAQP_INF) *lo -= sl;
             if (*hi < DAQP_INF) *hi += su;
             mem->s_l[c] = sl;
             mem->s_u[c] = su;
-            ocp_qp_daqp_set(mem->rho_l+c, 1/Zl, &weights);
-            ocp_qp_daqp_set(mem->rho_u+c, 1/Zu, &weights);
+            ocp_qp_daqp_set(mem->rho_l+c, Zl > 0 ? 1/Zl : DAQP_INF, &weights);
+            ocp_qp_daqp_set(mem->rho_u+c, Zu > 0 ? 1/Zu : DAQP_INF, &weights);
             ocp_qp_daqp_set(mem->w_l+c, MAX(0, zl + Zl*sl), &weights);
             ocp_qp_daqp_set(mem->w_u+c, MAX(0, zu + Zu*su), &weights);
         }
@@ -674,7 +707,11 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
         // beyond the linear weight w = z + Z*s_hat, where lam = w + Z*t, which
         // is exact in stationarity and complementarity (a violation within
         // the tolerance of DAQP is left in the constraint). A constraint that
-        // DAQP cannot change (as one on a fixed x_0) has t = its violation
+        // DAQP cannot change (as one on a fixed x_0) has t = its violation.
+        // For a linear penalty (rho = DAQP_INF), t = the violation if the
+        // constraint is active (not clamped: at lam = w, DAQP holds t >= 0
+        // only within its tolerance) or w = 0 (else lam_s = w > 0 forces t = 0)
+        double tol = mem->work->settings->primal_tol;
         if (ns[t] > 0)
             blasfeo_dvecse(2*ns[t], 0.0, out->lam+t, 2*nbg);
         for (int i = 0; i < nbg; i++)
@@ -697,16 +734,18 @@ static void ocp_qp_daqp_fill_output(const ocp_qp_in *in, ocp_qp_out *out, ocp_qp
                 for (int r = 0; r < nx[t]; r++) v += BLASFEO_DMATEL(in->DCt+t, nut+r, k)*x[r];
                 lo = ocp->lg[t][k]; hi = ocp->ug[t][k];
             }
-            if (mem->setup_done && daqp_multistage_fixed_row(mem->work, c))
-            {
+            int fixed = mem->setup_done && daqp_multistage_fixed_row(mem->work, c);
+            int lin_l = mem->rho_l[c] >= DAQP_INF, lin_u = mem->rho_u[c] >= DAQP_INF;
+            if (!fixed && lin_l && l < 0 && mem->w_l[c] > 0 && lo - v >= -tol)
+                sl += lo - v;
+            else if (fixed || (lin_l && mem->w_l[c] <= 0) || (l < 0 && -l > mem->w_l[c]))
                 sl += MAX(0, lo - v);
+            if (!fixed && lin_u && l > 0 && mem->w_u[c] > 0 && v - hi >= -tol)
+                su += v - hi;
+            else if (fixed || (lin_u && mem->w_u[c] <= 0) || (l > 0 && l > mem->w_u[c]))
                 su += MAX(0, v - hi);
-            }
-            else if (l < 0 && -l > mem->w_l[c])
-                sl += MAX(0, lo - v);
-            else if (l > 0 && l > mem->w_u[c])
-                su += MAX(0, v - hi);
-            double Zl = 1/mem->rho_l[c], Zu = 1/mem->rho_u[c];
+            double Zl = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, j));
+            double Zu = ocp_qp_daqp_clamp_Z(BLASFEO_DVECEL(in->Z+t, ns[t]+j));
             double zl = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+j), zu = BLASFEO_DVECEL(in->rqz+t, nut+nx[t]+ns[t]+j);
             BLASFEO_DVECEL(out->ux+t, nut+nx[t]+j) = sl;
             BLASFEO_DVECEL(out->ux+t, nut+nx[t]+ns[t]+j) = su;

@@ -1191,6 +1191,9 @@ class AcadosOcpOptions:
         If no interior point method is used, this is set to 0.
         Exception: with PARTIAL_CONDENSING_DAQP, tau_min > 0 only smooths the solution sensitivities (the QP solutions
         stay exact). Set it only on the solver used for the sensitivities: an SQP method with it might not converge.
+        HPIPM differentiates the solution of the barrier problem. DAQP instead differentiates at the exact solution, with
+        each active inequality constraint (multiplier lam) replaced by a quadratic penalty with weight lam^2/tau_min.
+        The sensitivities of, e.g., a saturated input are then nonzero. Inactive constraints are not smoothed.
 
         Default: 0
         """
@@ -1807,7 +1810,7 @@ class AcadosOcpOptions:
     @property
     def globalization_eps_sufficient_descent(self):
         """
-        Factor for sufficient descent (Armijo) conditon, see also globalization_line_search_use_sufficient_descent.
+        Factor for sufficient descent (Armijo) condition, see also globalization_line_search_use_sufficient_descent.
 
         Type: float,
         Default: None.
@@ -2823,6 +2826,9 @@ class AcadosOcpQpOptions:
             self.cond_N = N_horizon
         if self.cond_N > N_horizon:
             raise ValueError("cond_N > N_horizon is not supported.")
+        if (self.qp_solver.startswith('PARTIAL_CONDENSING_') and N_horizon > 0
+                and self.cond_N == 0 and self.cond_block_size is None):
+            raise ValueError("cond_N = 0 requires an explicit cond_block_size for a nonzero horizon.")
 
         if self.cond_block_size is not None:
             if sum(self.cond_block_size) != N_horizon:

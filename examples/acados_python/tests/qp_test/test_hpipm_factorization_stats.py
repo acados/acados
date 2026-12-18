@@ -1,4 +1,5 @@
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -82,6 +83,34 @@ def _make_hpipm_solver(qp, hpipm_mode):
     opts.hpipm_mode = hpipm_mode
     opts.print_level = 1
     return AcadosOcpQpSolver(qp, opts=opts)
+
+
+def test_external_qp_residuals():
+    for qp_solver in ("PARTIAL_CONDENSING_HPIPM", "FULL_CONDENSING_HPIPM"):
+        opts = AcadosOcpQpHpipmOptions()
+        opts.qp_solver = qp_solver
+        qp = _make_box_qp(np.eye(2), np.array([-2.0, 0.0]))
+        solver = AcadosOcpQpSolver(qp, opts)
+        assert solver.solve() == 0
+        residuals = solver.get_residuals()
+        assert residuals.shape == (4,)
+        assert np.all(residuals < 1e-6), residuals
+        np.testing.assert_allclose(residuals, solver.get_stats("statistics")[-1, 7:11], atol=1e-8)
+        np.testing.assert_allclose(solver.get_residuals(), residuals, atol=1e-12)
+
+        solver.set(0, "ubx", np.array([0.0, 1.0]))
+        changed_residuals = solver.get_residuals()
+        np.testing.assert_allclose(changed_residuals[2], 1.0, atol=1e-6)
+        assert solver.solve() == 0
+        assert np.all(solver.get_residuals() < 1e-6)
+
+        qp = AcadosOcpQp.from_json(str(Path(__file__).parent / "test_qp_data" / "last_qp_nonuniform_pendulum.json"))
+        opts = AcadosOcpQpHpipmOptions()
+        opts.qp_solver = qp_solver
+        solver = AcadosOcpQpSolver(qp, opts)
+        assert solver.solve() == 0
+        residuals = solver.get_residuals()
+        assert np.all(residuals < 1e-5), residuals
 
 
 def test_robust_mode_reports_lq_factorization():
@@ -209,6 +238,7 @@ def test_hpipm_sqp_lq_fallback(lq_fact):
 
 
 if __name__ == "__main__":
+    test_external_qp_residuals()
     test_robust_mode_reports_lq_factorization()
     test_balance_mode_reports_corrector_refinement_for_scaled_diagonal_qp()
     test_balance_mode_reports_lq_fallback_for_ill_conditioned_nondiagonal_qp()

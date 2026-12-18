@@ -32,8 +32,9 @@ extern "C" {
  *
  * Soft constraints are soft constraints of DAQP (each slack has to soften a
  * single constraint): a slack s >= s_min with the penalty 0.5*Z*s^2 + z*s is
- * the nonnegative slack t = s - s_hat of DAQP, with s_hat = max(s_min, -z/Z),
- * the bound shifted by s_hat, and the weights rho = 1/Z and w = z + Z*s_hat.
+ * the nonnegative slack t = s - s_hat of DAQP, with s_hat = max(s_min, -z/Z)
+ * for Z > 0, the bound shifted by s_hat, and weights rho = 1/Z and w = z + Z*s_hat.
+ * For Z = 0 and z >= 0, s_hat = s_min and rho = DAQP_INF (a linear penalty).
  *
  * Binary constraints (solved by DAQP's branch and bound): binary is 0/1 per
  * constraint, in the order of DAQP's sense. binary_horizon: -1 (default) keeps
@@ -74,6 +75,7 @@ typedef struct ocp_qp_daqp_memory_
     // copies of the matrices of the previous call (the first nu+nx rows of
     // BAbt and RSQrq, and DCt), to detect changes
     struct blasfeo_dmat *cBAbt, *cRSQrq, *cDCt;
+    int changed_stage;  // if >= 0: only the copies of this stage are up to date
 
     // soft constraints (per constraint)
     int *sense;

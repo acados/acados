@@ -92,7 +92,7 @@ class AcadosCasadiOcpQpSolver:
             lam_g0=self.lam_g0,
         )
 
-        # # setup sol with intial guess for testing set
+        # # setup sol with initial guess for testing set
         # sol = {'x': ca.DM(self.w0), 'lam_x': ca.DM(self.lam_x0), 'lam_g': ca.DM(self.lam_g0)}
 
         self.qp_sol = sol

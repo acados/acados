@@ -1703,12 +1703,13 @@ class AcadosOcpSolver:
             - time_solution_sens_solve: CPU time for solving in eval_solution_sensitivity, respectively for all computations in eval_adjoint_solution_sensitivity
             - time_reg: CPU time regularization
             - time_preparation: CPU time for last preparation phase, relevant for (AS-)RTI, zero otherwise
-            - time_feedback: CPU time for last feedback phase, relevant for (AS-)RTI, otherwise returns total compuation time.
+            - time_feedback: CPU time for last feedback phase, relevant for (AS-)RTI, otherwise returns total computation time.
             - sqp_iter: number of SQP iterations
             - nlp_iter: number of NLP solver iterations (DDP or SQP)
             - qp_stat: vector of QP solver status for last NLP solver call
             - qp_iter: vector of QP iterations for last NLP solver call
             - qpscaling_status: status of last call to qpscaling module
+            - qp_res_stat, qp_res_eq, qp_res_ineq, qp_res_comp: vectors of QP residuals, only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - qp_residuals: residuals of last QP solve [res_stat, res_eq, res_ineq, res_comp], only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - lq: number of HPIPM IPM iterations using LQ factorization, only available for SQP with HPIPM
             - itref_c: number of HPIPM iterative refinement corrector steps, only available for SQP with HPIPM
@@ -1748,6 +1749,10 @@ class AcadosOcpSolver:
         fields = double_fields + int_fields + [
                   'qp_stat',
                   'qp_iter',
+                  'qp_res_stat',
+                  'qp_res_eq',
+                  'qp_res_ineq',
+                  'qp_res_comp',
                   'statistics',
                   'residuals',
                   'alpha',
@@ -1807,14 +1812,19 @@ class AcadosOcpSolver:
             else:
                 raise ValueError(f"qp_iter is not available for nlp_solver_type {self.ocp.solver_options.nlp_solver_type}.")
 
-        elif field_ == "qp_res_ineq":
+        elif field_ in ['qp_res_stat', 'qp_res_eq', 'qp_res_ineq', 'qp_res_comp']:
             if not self.ocp.solver_options.nlp_solver_ext_qp_res:
-                raise ValueError("qp_res_ineq only supported if nlp_solver_ext_qp_res is enabled.")
+                raise ValueError(f"{field_} only supported if nlp_solver_ext_qp_res is enabled.")
+            if self.ocp.solver_options.nlp_solver_type != 'SQP':
+                raise ValueError(f"{field_} only supported for SQP solver.")
             full_stats = self.get_stats('statistics')
-            if self.ocp.solver_options.nlp_solver_type == 'SQP':
-                return full_stats[10, :]
-            else:
-                raise ValueError("qp_res_ineq only supported for SQP solver.")
+            stat_idx = {
+                'qp_res_stat': 8,
+                'qp_res_eq': 9,
+                'qp_res_ineq': 10,
+                'qp_res_comp': 11,
+            }[field_]
+            return full_stats[stat_idx, :]
 
 
         elif field_ == 'alpha':
@@ -2267,7 +2277,7 @@ class AcadosOcpSolver:
             elif api=='warn':
                 if not np.all(np.ravel(value_, order='F')==np.ravel(value_, order='K')):
                     raise RuntimeError("Ambiguity in API detected.\n"
-                                    "Are you making an acados model from scrach? Add api='new' to constraints_set and carry on.\n"
+                                    "Are you making an acados model from scratch? Add api='new' to constraints_set and carry on.\n"
                                     "Are you seeing this error suddenly in previously running code? Read on.\n"
                                     f"  You are relying on a now-fixed bug in constraints_set for field '{field}'.\n" +
                                     "  acados_template now correctly passes on any matrices to acados in column major format.\n" +
