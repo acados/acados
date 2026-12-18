@@ -14,7 +14,7 @@
 ``` -->
 
 `acados_template` is a Python package that can be used to specify optimal control problems from Python and to generate self-contained C code to solve them using `acados`.
-The `pip` package is based on templated code (C files, Header files and Makefiles), which are rendered from Python using the templating engine `Tera`.
+The `pip` package is based on templated code (C files, Header files and Makefiles), which are rendered from Python using the template engine `Tera`.
 The generated C code can be compiled into a self-contained C library that can be deployed on an embedded system.
 
 One can interact with the generated solver using the Python wrapper.
@@ -39,7 +39,7 @@ Currently, all tests are run with Python 3.10, while we aim to support Python >=
     source env/bin/activate
     ```
     Note: There are known path issues with more high level virtual environment managers. Such as `conda`, `miniconda`, `Pycharm`.
-    It is not recommended to use them.
+    It is not recommended using them.
     However, if you need to do so and have issues, please have a look in the [`acados` forum](https://discourse.acados.org/).
 
 2. Install `acados_template` Python package:
