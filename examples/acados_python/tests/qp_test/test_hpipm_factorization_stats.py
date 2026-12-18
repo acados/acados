@@ -104,7 +104,7 @@ def test_external_qp_residuals():
         assert solver.solve() == 0
         assert np.all(solver.get_residuals() < 1e-6)
 
-        qp = AcadosOcpQp.from_json(str(Path(__file__).with_name("last_qp_nonuniform_pendulum.json")))
+        qp = AcadosOcpQp.from_json(str(Path(__file__).parent / "test_qp_data" / "last_qp_nonuniform_pendulum.json"))
         opts = AcadosOcpQpHpipmOptions()
         opts.qp_solver = qp_solver
         solver = AcadosOcpQpSolver(qp, opts)
