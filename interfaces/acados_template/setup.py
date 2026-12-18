@@ -10,12 +10,12 @@ from setuptools import setup, find_packages
 import sys
 print(sys.version_info)
 
-if sys.version_info < (3,8):
-    sys.exit('Python version 3.8 or later required. Exiting.')
+if sys.version_info < (3,11):
+    sys.exit('Python version 3.11 or later required. Exiting.')
 
 setup(name='acados_template',
-    version='0.5.1',
-    python_requires='>=3.8',
+    version='0.6.2',
+    python_requires='>=3.11',
     description='A templating framework for acados',
     url='http://github.com/acados/acados',
     author='The acados authors.',
