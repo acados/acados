@@ -28,7 +28,7 @@ jobs:
 # ===== PYTHON TESTS =====
   python_basic_tests:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -139,7 +139,7 @@ jobs:
 
   py_ocp_tests:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -250,7 +250,7 @@ jobs:
 
   py_non_ocp:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -286,7 +286,7 @@ jobs:
 
   py_real_examples:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -332,7 +332,7 @@ jobs:
 
   py_ddp_and_globalization:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -390,7 +390,7 @@ jobs:
 
   python_cmake_tests:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -574,7 +574,7 @@ jobs:
 
   python_octave_transfer:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -677,7 +677,7 @@ jobs:
 
   python_interface_new_casadi:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -787,7 +787,7 @@ jobs:
 # ===== MATLAB TESTS =====
   MATLAB_test:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -845,7 +845,7 @@ jobs:
 
   MATLAB_examples_new_casadi:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -915,7 +915,7 @@ jobs:
   # run selected matlab examples
   MATLAB_examples:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -974,7 +974,7 @@ jobs:
 # ===== SIMULINK TESTS =====
   simulink_test:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -1066,7 +1066,7 @@ jobs:
 
   octave_test:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
@@ -1124,7 +1124,7 @@ jobs:
 # ===== ROS TESTS =====
   ros2_humble_test:
     needs: call_core_build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout repository
