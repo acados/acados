@@ -114,6 +114,7 @@ set(TEST_OCP_NLP_SRC
     ${CMAKE_SOURCE_DIR}/examples/c/wt_model_nx6/nx6p2/wt_nx6p2_get_matrices_fun.c
 
     ${CMAKE_CURRENT_SOURCE_DIR}/ocp_nlp/test_chain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ocp_nlp/test_rti_yref.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ocp_nlp/test_wind_turbine.cpp
 )
 
