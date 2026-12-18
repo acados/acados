@@ -23,7 +23,7 @@ EASY_QP_SOLVERS = (
 
 EASY_PROBLEMS = (
     'last_qp_nonuniform_pendulum.json',
-    'last_qp_one_sided_test.json'
+    'last_qp_mocp.json'
 )
 
 
