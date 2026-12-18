@@ -55,6 +55,8 @@ typedef struct ocp_qp_daqp_opts_
     int m_binary;  // length of binary
     int binary_horizon;  // -1: all stages, 0: relaxed, k > 0: stages t < k
     double tol_comp;  // refine the active constraints when complementarity exceeds it
+    int sensitivities;  // nonzero: memory for solution sensitivities (set before the solver is created)
+    double sens_tau;  // tau_min: smoothing of the sensitivities (0: exact; the solution itself is not smoothed)
 } ocp_qp_daqp_opts;
 
 
@@ -82,6 +84,10 @@ typedef struct ocp_qp_daqp_memory_
 
     double *xold;  // for branch and bound
     double *u;  // the array u of the workspace (branch and bound swaps work->u and work->xold)
+
+    // solution sensitivities: the seed (vectors in the format of DAQP), and the derivative of lam
+    DAQPMultistage seed;
+    double *dlam;
 
     double time_qp_solver_call;
     int iter;
