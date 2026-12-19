@@ -1,3 +1,4 @@
+{% import "common/casadi_declarations.in.h" as casadi %}
 /*
  * Copyright (c) The acados authors.
  *
@@ -13,13 +14,7 @@
 extern "C" {
 #endif
 
-int {{ name }}_p_global_precompute_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ name }}_p_global_precompute_fun_work(int *, int *, int *, int *);
-const int *{{ name }}_p_global_precompute_fun_sparsity_in(int);
-const int *{{ name }}_p_global_precompute_fun_sparsity_out(int);
-int {{ name }}_p_global_precompute_fun_n_in(void);
-int {{ name }}_p_global_precompute_fun_n_out(void);
-
+{{ casadi::casadi(name=name ~ "_p_global_precompute_fun") }}
 
 #ifdef __cplusplus
 } /* extern "C" */

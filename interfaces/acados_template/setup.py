@@ -75,6 +75,7 @@ setup(name='acados_template',
         'c_templates_tera/matlab_templates/mex_solver.in.m',
         'custom_update_templates/custom_update_function_zoro_template.in.c',
         'custom_update_templates/custom_update_function_zoro_template.in.h',
+        'c_templates_tera/common/casadi_declarations.in.h',
         ]},
     zip_safe=False
 )
