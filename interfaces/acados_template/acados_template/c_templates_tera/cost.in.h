@@ -145,11 +145,17 @@ int {{ model.name }}_conl_cost_0_fun_n_in(void);
 int {{ model.name }}_conl_cost_0_fun_n_out(void);
 
 int {{ model.name }}_conl_cost_0_fun_jac_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
+int {{ model.name }}_conl_cost_0_fun_jac(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_conl_cost_0_fun_jac_hess_work(int *, int *, int *, int *);
+int {{ model.name }}_conl_cost_0_fun_jac_work(int *, int *, int *, int *);
 const int *{{ model.name }}_conl_cost_0_fun_jac_hess_sparsity_in(int);
+const int *{{ model.name }}_conl_cost_0_fun_jac_sparsity_in(int);
 const int *{{ model.name }}_conl_cost_0_fun_jac_hess_sparsity_out(int);
+const int *{{ model.name }}_conl_cost_0_fun_jac_sparsity_out(int);
 int {{ model.name }}_conl_cost_0_fun_jac_hess_n_in(void);
+int {{ model.name }}_conl_cost_0_fun_jac_n_in(void);
 int {{ model.name }}_conl_cost_0_fun_jac_hess_n_out(void);
+int {{ model.name }}_conl_cost_0_fun_jac_n_out(void);
 
 {% elif cost.cost_type_0 == "EXTERNAL" %}
     {%- if cost.cost_ext_fun_type_0 == "casadi" %}
@@ -241,11 +247,17 @@ int {{ model.name }}_conl_cost_fun_n_in(void);
 int {{ model.name }}_conl_cost_fun_n_out(void);
 
 int {{ model.name }}_conl_cost_fun_jac_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
+int {{ model.name }}_conl_cost_fun_jac(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_conl_cost_fun_jac_hess_work(int *, int *, int *, int *);
+int {{ model.name }}_conl_cost_fun_jac_work(int *, int *, int *, int *);
 const int *{{ model.name }}_conl_cost_fun_jac_hess_sparsity_in(int);
+const int *{{ model.name }}_conl_cost_fun_jac_sparsity_in(int);
 const int *{{ model.name }}_conl_cost_fun_jac_hess_sparsity_out(int);
+const int *{{ model.name }}_conl_cost_fun_jac_sparsity_out(int);
 int {{ model.name }}_conl_cost_fun_jac_hess_n_in(void);
+int {{ model.name }}_conl_cost_fun_jac_n_in(void);
 int {{ model.name }}_conl_cost_fun_jac_hess_n_out(void);
+int {{ model.name }}_conl_cost_fun_jac_n_out(void);
 {% elif cost.cost_type == "EXTERNAL" %}
     {%- if cost.cost_ext_fun_type == "casadi" %}
 int {{ model.name }}_cost_ext_cost_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
@@ -335,11 +347,17 @@ int {{ model.name }}_conl_cost_e_fun_n_in(void);
 int {{ model.name }}_conl_cost_e_fun_n_out(void);
 
 int {{ model.name }}_conl_cost_e_fun_jac_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
+int {{ model.name }}_conl_cost_e_fun_jac(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
 int {{ model.name }}_conl_cost_e_fun_jac_hess_work(int *, int *, int *, int *);
+int {{ model.name }}_conl_cost_e_fun_jac_work(int *, int *, int *, int *);
 const int *{{ model.name }}_conl_cost_e_fun_jac_hess_sparsity_in(int);
+const int *{{ model.name }}_conl_cost_e_fun_jac_sparsity_in(int);
 const int *{{ model.name }}_conl_cost_e_fun_jac_hess_sparsity_out(int);
+const int *{{ model.name }}_conl_cost_e_fun_jac_sparsity_out(int);
 int {{ model.name }}_conl_cost_e_fun_jac_hess_n_in(void);
+int {{ model.name }}_conl_cost_e_fun_jac_n_in(void);
 int {{ model.name }}_conl_cost_e_fun_jac_hess_n_out(void);
+int {{ model.name }}_conl_cost_e_fun_jac_n_out(void);
 {% elif cost.cost_type_e == "EXTERNAL" %}
     {%- if cost.cost_ext_fun_type_e == "casadi" %}
 int {{ model.name }}_cost_ext_cost_e_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);

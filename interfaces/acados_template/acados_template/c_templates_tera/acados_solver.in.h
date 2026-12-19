@@ -136,6 +136,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost.cost_type == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi *conl_cost_fun;
     external_function_external_param_casadi *conl_cost_fun_jac_hess;
+    external_function_external_param_casadi *conl_cost_fun_jac;
 {%- elif cost.cost_type == "EXTERNAL" %}
     external_function_external_param_{{ cost.cost_ext_fun_type }} *ext_cost_fun;
     external_function_external_param_{{ cost.cost_ext_fun_type }} *ext_cost_fun_jac;
@@ -197,6 +198,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi conl_cost_0_fun;
     external_function_external_param_casadi conl_cost_0_fun_jac_hess;
+    external_function_external_param_casadi conl_cost_0_fun_jac;
 {% elif cost.cost_type_0 == "EXTERNAL" %}
     external_function_external_param_{{ cost.cost_ext_fun_type_0 }} ext_cost_0_fun;
     external_function_external_param_{{ cost.cost_ext_fun_type_0 }} ext_cost_0_fun_jac;
@@ -221,6 +223,7 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi conl_cost_e_fun;
     external_function_external_param_casadi conl_cost_e_fun_jac_hess;
+    external_function_external_param_casadi conl_cost_e_fun_jac;
 {% elif cost.cost_type_e == "EXTERNAL" %}
     external_function_external_param_{{ cost.cost_ext_fun_type_e }} ext_cost_e_fun;
     external_function_external_param_{{ cost.cost_ext_fun_type_e }} ext_cost_e_fun_jac;

@@ -155,6 +155,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
         {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun.c
         {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun_jac_hess.c
+        {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun_jac.c
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
     {%- if cost[jj].cost_ext_fun_type == "casadi" %}
         {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_fun.c
@@ -208,6 +209,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
         {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun.c
         {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun_jac_hess.c
+        {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun_jac.c
 {%- elif cost_0.cost_type_0 == "EXTERNAL" %}
     {%- if cost_0.cost_ext_fun_type_0 == "casadi" %}
         {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_fun.c
@@ -238,6 +240,7 @@ if(${BUILD_ACADOS_SOLVER_LIB} OR ${BUILD_ACADOS_OCP_SOLVER_LIB} OR ${BUILD_EXAMP
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
         {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun.c
         {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun_jac_hess.c
+        {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun_jac.c
 {%- elif cost_e.cost_type_e == "EXTERNAL" %}
     {%- if cost_e.cost_ext_fun_type_e == "casadi" %}
         {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_fun.c

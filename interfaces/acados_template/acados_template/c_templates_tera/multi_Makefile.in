@@ -112,6 +112,7 @@ OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_hess.c
 {%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun.c
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun_jac_hess.c
+OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun_jac.c
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
 	{%- if cost[jj].cost_ext_fun_type == "casadi" %}
 OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_fun.c
@@ -157,6 +158,7 @@ OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_hess.c
 {%- elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun.c
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun_jac_hess.c
+OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun_jac.c
 {%- elif cost_0.cost_type_0 == "EXTERNAL" %}
 	{%- if cost_0.cost_ext_fun_type_0 == "casadi" %}
 OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_fun.c
@@ -211,6 +213,7 @@ OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_hess.c
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun.c
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun_jac_hess.c
+OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun_jac.c
 {%- elif cost_e.cost_type_e == "EXTERNAL" %}
 	{%- if cost_e.cost_ext_fun_type_e == "casadi" %}
 OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_fun.c

@@ -73,6 +73,9 @@ void *ocp_nlp_cost_conl_model_assign(void *config_, void *dims_, void *raw_memor
     // default initialization
     model->t = 0.0;
     model->y_ref_changed = 0;
+    model->conl_cost_fun = NULL;
+    model->conl_cost_fun_jac_hess = NULL;
+    model->conl_cost_fun_jac = NULL;
 
     // assert
     assert((char *) raw_memory + ocp_nlp_cost_conl_model_calculate_size(config_, dims) >= c_ptr);
@@ -107,6 +110,10 @@ int ocp_nlp_cost_conl_model_set(void *config_, void *dims_, void *model_,
     else if (!strcmp(field, "conl_cost_fun_jac_hess"))
     {
         model->conl_cost_fun_jac_hess = (external_function_generic *) value_;
+    }
+    else if (!strcmp(field, "conl_cost_fun_jac"))
+    {
+        model->conl_cost_fun_jac = (external_function_generic *) value_;
     }
     else if (!strcmp(field, "conl_cost_fun"))
     {
@@ -749,15 +756,23 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
         conl_fun_jac_hess_out[2] = &work->Jt_ux;         // inner Jacobian wrt ux, transposed, (nu+nx) x ny
         conl_fun_jac_hess_type_out[3] = BLASFEO_DMAT;
         conl_fun_jac_hess_out[3] = &work->Jt_z;          // inner Jacobian wrt z, transposed, nz x ny
-        conl_fun_jac_hess_type_out[4] = BLASFEO_DMAT;
-        conl_fun_jac_hess_out[4] = &work->W;             // outer hessian: ny x ny
-        conl_fun_jac_hess_type_out[5] = COLMAJ;
-        conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
+        if (model->conl_cost_fun_jac != NULL)
+        {
+            // evaluate external function without the outer Hessian (first four outputs)
+            model->conl_cost_fun_jac->evaluate(model->conl_cost_fun_jac, conl_fun_jac_hess_type_in,
+                                               conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
+        }
+        else
+        {
+            conl_fun_jac_hess_type_out[4] = BLASFEO_DMAT;
+            conl_fun_jac_hess_out[4] = &work->W;             // outer hessian: ny x ny
+            conl_fun_jac_hess_type_out[5] = COLMAJ;
+            conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
 
-        // NOTE: could be done more efficiently by generating a function that does not evaluate hessian
-        // evaluate external function
-        model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
-                                                conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
+            // evaluate external function
+            model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
+                                                    conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
+        }
 
         // hessian of outer loss function
         // blasfeo_dpotrf_l(ny, &work->W, 0, 0, &memory->W_chol, 0, 0);
@@ -953,6 +968,8 @@ size_t ocp_nlp_cost_conl_get_external_fun_workspace_requirement(void *config_, v
     size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->conl_cost_fun_jac_hess);
     size = size > tmp_size ? size : tmp_size;
+    tmp_size = external_function_get_workspace_requirement_if_defined(model->conl_cost_fun_jac);
+    size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->common->slack_penalty_fun_zZ);
     size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->common->slack_penalty_hess_s_p);
@@ -967,6 +984,7 @@ void ocp_nlp_cost_conl_set_external_fun_workspaces(void *config_, void *dims_, v
     ocp_nlp_cost_conl_model *model = model_;
     external_function_set_fun_workspace_if_defined(model->conl_cost_fun, workspace_);
     external_function_set_fun_workspace_if_defined(model->conl_cost_fun_jac_hess, workspace_);
+    external_function_set_fun_workspace_if_defined(model->conl_cost_fun_jac, workspace_);
     external_function_set_fun_workspace_if_defined(model->common->slack_penalty_fun_zZ, workspace_);
     external_function_set_fun_workspace_if_defined(model->common->slack_penalty_hess_s_p, workspace_);
 }
