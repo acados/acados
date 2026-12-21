@@ -78,7 +78,8 @@ def main():
     if SOLVE_FEASIBILITY_PROBLEM:
         ocp.translate_to_feasibility_problem()
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'rockit_hello_world.json')
+    ocp.code_gen_options.json_file = 'rockit_hello_world.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     # acados multiplies all stage costs with the time step by default
     for i in range(N):

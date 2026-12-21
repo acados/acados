@@ -27,6 +27,7 @@ from .acados_sim import AcadosSim
 
 from .builders import CMakeBuilder
 from .gnsf import detect_gnsf_structure
+from .utils import RemovedAttribute
 from .utils import (get_shared_lib_ext, get_shared_lib_prefix, get_shared_lib_dir, hash_class_instance,
                     status_to_str,
                     verbose_system_call, acados_lib_is_compiled_with_openmp,
@@ -37,8 +38,8 @@ class AcadosSimSolver:
     """
     Class to interact with the acados integrator C object.
 
-    :param sim: type :py:class:`~acados_template.acados_ocp.AcadosOcp` (takes values to generate an instance :py:class:`~acados_template.sim.AcadosSim`) or :py:class:`~acados_template.sim.AcadosSim`
-    :param json_file: Default: 'sim.json'
+    :param sim: type :py:class:`~acados_template.sim.AcadosSim`, use :py:meth:`~acados_template.acados_sim.AcadosSim.from_ocp` to obtain it from an :py:class:`~acados_template.acados_ocp.AcadosOcp`
+    :param generate: Default: True
     :param build: Default: True
     :param cmake_builder: type :py:class:`~acados_template.utils.CMakeBuilder` generate a `CMakeLists.txt` and use
         the `CMake` pipeline instead of a `Makefile` (`CMake` seems to be the better option in conjunction with
@@ -155,30 +156,23 @@ class AcadosSimSolver:
         return AcadosSimSolverCython(sim.name, sim.solver_options.integrator_type)
 
 
-    def __init__(self, sim: AcadosSim, json_file=None, generate=True, build=True, cmake_builder: CMakeBuilder = None, verbose: bool = True, check_reuse_possible=True):
+    # removed after deprecation
+    acados_sim = RemovedAttribute("AcadosSimSolver.sim")
+
+    def __init__(self, sim: AcadosSim, generate=True, build=True, cmake_builder: CMakeBuilder = None, verbose: bool = True, check_reuse_possible=True):
 
         self.solver_created = False
 
-        # reuse existing json and casadi functions, when creating integrator from ocp
         if isinstance(sim, AcadosOcp):
-            warnings.warn("An AcadosSimSolver is created from an AcadosOcp description, which is deprecated in 0.5.6. This only works if you created an AcadosOcpSolver before with the same description. Otherwise it leads to undefined behavior. Use AcadosSim.from_ocp() to first obtain a sim obj.",
-                          DeprecationWarning,
-                          stacklevel=2)
-            generate = False
+            raise TypeError("Creating an AcadosSimSolver from an AcadosOcp has been removed. "
+                            "Use AcadosSim.from_ocp(ocp) to obtain an AcadosSim first.")
+        if not isinstance(sim, AcadosSim):
+            raise TypeError("sim should be of type AcadosSim.")
 
-            if sim.dims.np_global > 0:
-                raise ValueError("AcadosSimSolver: AcadosOcp with np_global > 0 is not supported.")
+        self.__T = sim.solver_options.T
+        sim.make_consistent()
 
-            self.__T = sim.solver_options.Tsim
-        else:
-            # formulation provided
-            if json_file is not None:
-                warnings.warn(" The `json_file` argument is deprecated in v0.5.6 and will be removed in a future release. Set AcadosSim.code_gen_options.json_file instead.", DeprecationWarning, stacklevel=2)
-                sim.code_gen_options.json_file = json_file
-            self.__T = sim.solver_options.T
-            sim.make_consistent()
-
-        if isinstance(sim, AcadosSim) and generate is False and check_reuse_possible:
+        if generate is False and check_reuse_possible:
             reuse_possible = AcadosSimSolver.is_code_reuse_possible(sim, verbose=verbose)
             if not reuse_possible:
                 generate = True
@@ -283,11 +277,6 @@ class AcadosSimSolver:
 
     @property
     def sim(self):
-        return self.__sim
-
-    @property
-    @deprecated(version="0.5.6", reason="The property acados_sim is deprecated. Use sim instead")
-    def acados_sim(self):
         return self.__sim
 
     @staticmethod

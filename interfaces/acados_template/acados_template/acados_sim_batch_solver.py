@@ -28,7 +28,6 @@ class AcadosSimBatchSolver():
 
     def __init__(self, sim: AcadosSim,
                  N_batch_init: int, num_threads_in_batch_solve: int = 1,
-                 json_file: Optional[str] = None,
                  build: bool = True,
                  generate: bool = True,
                  verbose: bool=True):
@@ -40,10 +39,6 @@ class AcadosSimBatchSolver():
         if not sim.solver_options.with_batch_functionality:
             warnings.warn("Using AcadosSimBatchSolver, but sim.solver_options.with_batch_functionality is False. Attempting to compile with openmp nonetheless.")
             sim.solver_options.with_batch_functionality = True
-
-        if json_file is not None:
-            warnings.warn(" The `json_file` argument is deprecated in v0.5.6 and will be removed in a future release. Set AcadosSim.code_gen_options.json_file instead.", DeprecationWarning, stacklevel=2)
-            sim.code_gen_options.json_file = json_file
 
         self.__num_threads_in_batch_solve = num_threads_in_batch_solve
         self.__n_batch_current = N_batch_init

@@ -108,7 +108,8 @@ def main(cost_type='NONLINEAR_LS', hessian_approximation='EXACT', ext_cost_use_n
     ocp.solver_options.nlp_solver_type = 'SQP' # SQP_RTI
     ocp.solver_options.ext_cost_num_hess = ext_cost_use_num_hess
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     # ocp_solver.options_set('print_level', 2)
     for i, reset_scenario in enumerate(RESET_SCENARIOS):

@@ -56,7 +56,8 @@ def main():
 
     ocp.translate_to_feasibility_problem()
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     for i in range(N):
         ocp_solver.cost_set(i, "scaling", 1.0)
