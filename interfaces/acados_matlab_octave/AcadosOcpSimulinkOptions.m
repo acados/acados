@@ -103,6 +103,10 @@ classdef AcadosOcpSimulinkOptions < handle
             if isempty(fieldnames(self.customizable_inputs))
                 s = rmfield(s, 'customizable_inputs');
                 s = rmfield(s, 'customizable_input_names');
+            else
+                % Preserve the stable alphabetical port order used by the
+                % former Tera map iteration and existing Simulink models.
+                s.customizable_input_names = sort(fieldnames(self.customizable_inputs));
             end
             s = orderfields(s);
         end
@@ -165,7 +169,7 @@ classdef AcadosOcpSimulinkOptions < handle
                 obj.customizable_inputs = struct();
                 obj.customizable_input_names = {};
             elseif isempty(obj.customizable_input_names)
-                obj.customizable_input_names = fieldnames(obj.customizable_inputs)';
+                obj.customizable_input_names = sort(fieldnames(obj.customizable_inputs))';
             end
         end
     end

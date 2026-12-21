@@ -438,6 +438,10 @@ class AcadosOcpSimulinkOptions:
         if not d.get('customizable_inputs'):
             d.pop('customizable_inputs', None)
             d.pop('customizable_input_names', None)
+        else:
+            # Preserve the stable alphabetical port order used by the
+            # former Tera map iteration and existing Simulink models.
+            d['customizable_input_names'] = sorted(d['customizable_inputs'])
 
         return d
 
@@ -522,6 +526,6 @@ class AcadosOcpSimulinkOptions:
         if obj.customizable_input_names is None:
             obj.customizable_input_names = []
         if obj.customizable_inputs and not obj.customizable_input_names:
-            obj.customizable_input_names = list(obj.customizable_inputs)
+            obj.customizable_input_names = sorted(obj.customizable_inputs)
 
         return obj
