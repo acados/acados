@@ -602,7 +602,7 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
     }
 
     if (nz > 0)
-    { // eliminate algebraic variables and update Cyt and y_ref
+    { // eliminate algebraic variables and update Cyt
 
         // Cyt_tilde = Cyt + dzdux_tran*Vz^T
         blasfeo_dgemm_nt(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
@@ -611,9 +611,6 @@ void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims_,
         // tmp_nz = (dzdx*x + dzdu*u - z)
         blasfeo_dgemv_t(nx + nu, nz, 1.0, memory->common->dzdux_tran,
                 0, 0, memory->common->ux, 0, -1.0, memory->common->z_alg, 0, &work->tmp_nz, 0);
-        // y_ref_tilde = y_ref + Vz * tmp_nz
-        blasfeo_dgemv_n(ny, nz, +1.0, &model->Vz,
-                0, 0, &work->tmp_nz, 0, 1.0, &model->y_ref, 0, &work->y_ref_tilde, 0);
 
         // tmp_nv_ny = W_chol * Cyt_tilde
         if (model->outer_hess_is_diag)
