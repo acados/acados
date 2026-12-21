@@ -728,8 +728,17 @@ void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims_,
     model->y_ref_changed = 0;
 
     // tmp_ny = W * res
-    blasfeo_dsymv_l(ny, 1.0, &model->W, 0, 0, &memory->res, 0,
-                    0.0, &model->y_ref, 0, &work->tmp_ny, 0);
+    if (model->outer_hess_is_diag)
+    {
+        // tmp_ny = W_chol_diag * W_chol_diag * res (componentwise)
+        blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &memory->res, 0, &work->tmp_ny, 0);
+        blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &work->tmp_ny, 0, &work->tmp_ny, 0);
+    }
+    else
+    {
+        blasfeo_dsymv_l(ny, 1.0, &model->W, 0, 0, &memory->res, 0,
+                        0.0, &model->y_ref, 0, &work->tmp_ny, 0);
+    }
 
     // grad = Cyt * tmp_ny
     blasfeo_dgemv_n(nu + nx, ny, 1.0, Cyt, 0, 0, &work->tmp_ny, 0,
