@@ -3174,18 +3174,19 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     def mehr_prob(self):
         """
         HPIPM: use Mehrotra probing.
+        0: no probing,
         1: only at iterations with regularized Hessian,
         2: always,
         3: heuristic, if at iterations with regularized Hessian, or if step size is short and either Hessian is ever regularized or iteration within 6.
 
-        Type: int in [1, 2, 3]
+        Type: int in [0, 1, 2, 3]
         Default: None
         """
         return self.__mehr_prob
 
     @mehr_prob.setter
     def mehr_prob(self, mehr_prob):
-        if mehr_prob in [1, 2, 3]:
+        if mehr_prob in [0, 1, 2, 3]:
             self.__mehr_prob = mehr_prob
         else:
             raise ValueError(f'Invalid mehr_prob value. mehr_prob must be in [1, 2, 3], got {mehr_prob}.')
