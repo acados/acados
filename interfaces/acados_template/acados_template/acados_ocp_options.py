@@ -3176,7 +3176,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         HPIPM: use Mehrotra probing.
         1: only at iterations with regularized Hessian,
         2: always,
-        3: adaptive, at iterations with regularized Hessian, or in the first iterations / after a Hessian regularization occurred if the affine step is not long.
+        3: heuristic, if at iterations with regularized Hessian, or if step size is short and either Hessian is ever regularized or iteration within 6.
 
         Type: int in [1, 2, 3]
         Default: None
