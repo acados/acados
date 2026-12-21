@@ -58,6 +58,91 @@ def create_parametric_nlp(mode='forw', one_sided=False) -> AcadosOcp:
 
     return ocp
 
+
+def solve_and_compute_sens_daqp(ocp_solver, sens_solver, p_test, tau, mode='adj'):
+    np_test = p_test.shape[0]
+
+    sens_solver.options_set('tau_min', tau)
+
+    sens_x = np.zeros(np_test)
+    solution = np.zeros(np_test)
+
+    seed = [(0, np.array([[1.0]]))]
+
+    for i, p in enumerate(p_test):
+        p_val = np.array([p])
+
+        ocp_solver.set_p_global_and_precompute_dependencies(p_val)
+        status = ocp_solver.solve()
+        solution[i] = ocp_solver.get(0, "x")[0]
+
+        if status != 0:
+            ocp_solver.print_statistics()
+            raise Exception(f"OCP solver returned status {status} at {i}th p value {p}, {tau=}.")
+            # print(f"OCP solver returned status {status} at {i}th p value {p}, {tau=}.")
+            # breakpoint()
+
+        # sens computation
+        iterate = ocp_solver.get_iterate()
+        sens_solver.set_iterate(iterate)
+        sens_solver.set_p_global_and_precompute_dependencies(p_val)
+        status = sens_solver.setup_qp_matrices_and_factorize()
+        if status != 0:
+            sens_solver.print_statistics()
+            raise Exception(f"OCP solver returned status {status} in setup_qp_matrices_and_factorize at {i}th p value {p}, {tau=}.")
+
+        # Calculate the policy gradient
+        if mode == 'forw':
+            out_dict = sens_solver.eval_solution_sensitivity(0, "p_global", return_sens_x=True, return_sens_u=False)
+            sens_x[i] = out_dict['sens_x'].item()
+        elif mode == 'adj':
+            sens_adj = sens_solver.eval_adjoint_solution_sensitivity(seed_x=seed, seed_u=None)
+            sens_x[i] = sens_adj.item()
+
+    return solution, sens_x
+
+
+def main_daqp(mode='adj', one_sided=False):
+    if mode not in ['forw', 'adj']:
+        raise ValueError(f"mode must be forw, or adj, got {mode}.")
+    print(f"computing sensitivities via {mode} mode.")
+    delta_p = 0.02
+    p_test = np.arange(P_MIN, P_MAX, delta_p)
+    sens_list = []
+    labels_list = []
+    sol_list = []
+    test_tol = 1e-0 # TODO: improve
+    tau_vals = [1e-4, 1e-2]
+
+    ocp = create_parametric_nlp(mode, one_sided=one_sided)
+    ocp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
+    ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
+    ocp_solver = AcadosOcpSolver(ocp, verbose=False)
+
+    socp = create_parametric_nlp(mode, one_sided=one_sided)
+    socp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
+    ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
+    sens_solver = AcadosOcpSolver(socp, verbose=False)
+
+    for tau in tau_vals:
+        sol_tau, sens_x_tau = solve_and_compute_sens_daqp(ocp_solver, sens_solver, p_test, tau, mode=mode)
+
+        # Compare to numerical gradients; derivatives may differ at active-set changes.
+        sens_x_fd = np.gradient(sol_tau, delta_p)
+        q95_diff = np.quantile(np.abs(sens_x_tau - sens_x_fd), 0.95)
+        print(f"95th-percentile difference for tau={tau} between policy gradient obtained by acados and via FD is {q95_diff:.2e} should be < {test_tol:.2e}.")
+        assert q95_diff <= test_tol
+
+        sens_list.append(sens_x_tau)
+        labels_list.append(r"$\tau = 10^{" + f"{int(np.log10(tau))}" + r"}$")
+        # labels_list.append(r"$\tau =" + f"{tau}" + r"$")
+        sol_list.append(sol_tau)
+
+    plot_solution_sensitivities_results(p_test, sol_list, sens_list, labels_list,
+                 title=None, parameter_name=r"$\theta$", fig_filename=f"solution_sens_{PROBLEM_NAME}.pdf")
+
+
+
 def solve_and_compute_sens(ocp_solver, p_test, tau, mode='adj'):
     np_test = p_test.shape[0]
 
@@ -224,6 +309,7 @@ def plot_solution_sensitivities_results(p_test, sol_list, sens_list, labels_list
 
 
 if __name__ == "__main__":
+    main_daqp(mode='forw')
     main(mode='forw')
     main(mode='adj')
     main(mode='forw', one_sided=True)
