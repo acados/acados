@@ -1,3 +1,4 @@
+{% import "common/casadi_declarations.in.h" as casadi %}
 /*
  * Copyright (c) The acados authors.
  *
@@ -22,220 +23,75 @@ extern "C" {
 {%- endif %}
 
 {% if solver_options.integrator_type is starting_with("IRK") or solver_options.integrator_type == "LIFTED_IRK" %}
-  {% if model.dyn_ext_fun_type == "casadi" %}
-// implicit ODE: function
-int {{ model.name }}_impl_dae_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_impl_dae_fun_work(int *, int *, int *, int *);
-const int *{{ model.name }}_impl_dae_fun_sparsity_in(int);
-const int *{{ model.name }}_impl_dae_fun_sparsity_out(int);
-int {{ model.name }}_impl_dae_fun_n_in(void);
-int {{ model.name }}_impl_dae_fun_n_out(void);
-
-// implicit ODE: function + jacobians
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_z(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_z_work(int *, int *, int *, int *);
-const int *{{ model.name }}_impl_dae_fun_jac_x_xdot_z_sparsity_in(int);
-const int *{{ model.name }}_impl_dae_fun_jac_x_xdot_z_sparsity_out(int);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_z_n_in(void);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_z_n_out(void);
-
-// implicit ODE: jacobians only
-int {{ model.name }}_impl_dae_jac_x_xdot_u_z(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_impl_dae_jac_x_xdot_u_z_work(int *, int *, int *, int *);
-const int *{{ model.name }}_impl_dae_jac_x_xdot_u_z_sparsity_in(int);
-const int *{{ model.name }}_impl_dae_jac_x_xdot_u_z_sparsity_out(int);
-int {{ model.name }}_impl_dae_jac_x_xdot_u_z_n_in(void);
-int {{ model.name }}_impl_dae_jac_x_xdot_u_z_n_out(void);
-
-// implicit ODE - for lifted_irk
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_u(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_u_work(int *, int *, int *, int *);
-const int *{{ model.name }}_impl_dae_fun_jac_x_xdot_u_sparsity_in(int);
-const int *{{ model.name }}_impl_dae_fun_jac_x_xdot_u_sparsity_out(int);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_u_n_in(void);
-int {{ model.name }}_impl_dae_fun_jac_x_xdot_u_n_out(void);
-
+{% if model.dyn_ext_fun_type == "casadi" %}
+{{ casadi::casadi(name=model.name ~ "_impl_dae_fun") }}
+{{ casadi::casadi(name=model.name ~ "_impl_dae_fun_jac_x_xdot_z") }}
+{{ casadi::casadi(name=model.name ~ "_impl_dae_jac_x_xdot_u_z") }}
+{{ casadi::casadi(name=model.name ~ "_impl_dae_fun_jac_x_xdot_u") }}
 {% if code_gen_options.sens_forw_p %}
-  int {{ model.name }}_impl_dae_jac_p(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-  int {{ model.name }}_impl_dae_jac_p_work(int *, int *, int *, int *);
-  const int *{{ model.name }}_impl_dae_jac_p_sparsity_in(int);
-  const int *{{ model.name }}_impl_dae_jac_p_sparsity_out(int);
-  int {{ model.name }}_impl_dae_jac_p_n_in(void);
-  int {{ model.name }}_impl_dae_jac_p_n_out(void);
+{{ casadi::casadi(name=model.name ~ "_impl_dae_jac_p") }}
 {% endif %}
-
-    {%- if hessian_approx == "EXACT" %}
-// implicit ODE - hessian
-int {{ model.name }}_impl_dae_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_impl_dae_hess_work(int *, int *, int *, int *);
-const int *{{ model.name }}_impl_dae_hess_sparsity_in(int);
-const int *{{ model.name }}_impl_dae_hess_sparsity_out(int);
-int {{ model.name }}_impl_dae_hess_n_in(void);
-int {{ model.name }}_impl_dae_hess_n_out(void);
-    {% endif %}
-  {% else %}{# ext_fun_type #}
-    {%- if hessian_approx == "EXACT" %}
-int {{ model.dyn_impl_dae_hess }}(void **, void **, void *);
-    {% endif %}
-int {{ model.dyn_impl_dae_fun_jac }}(void **, void **, void *);
-int {{ model.dyn_impl_dae_jac }}(void **, void **, void *);
-int {{ model.dyn_impl_dae_fun }}(void **, void **, void *);
-  {% endif %}{# ext_fun_type #}
+{% if hessian_approx == "EXACT" %}
+{{ casadi::casadi(name=model.name ~ "_impl_dae_hess") }}
+{% endif %}
+{% else %}
+{% if hessian_approx == "EXACT" %}
+{{ casadi::external(name=model.dyn_impl_dae_hess) }}
+{% endif %}
+{{ casadi::external(name=model.dyn_impl_dae_fun_jac) }}
+{{ casadi::external(name=model.dyn_impl_dae_jac) }}
+{{ casadi::external(name=model.dyn_impl_dae_fun) }}
+{% endif %}
 
 {% elif solver_options.integrator_type == "GNSF" or (solver_options.integrator_type == "GNSF_WITH_DISCRETE" and dims.nx_cont > 0) %}
-/* GNSF Functions */
-    {% if model.gnsf_model.purely_linear != 1 %}
-// phi_fun
-int {{ model.name }}_gnsf_phi_fun(const double** arg, double** res, int* iw, double* w, void *mem);
-int {{ model.name }}_gnsf_phi_fun_work(int *, int *, int *, int *);
-const int *{{ model.name }}_gnsf_phi_fun_sparsity_in(int);
-const int *{{ model.name }}_gnsf_phi_fun_sparsity_out(int);
-int {{ model.name }}_gnsf_phi_fun_n_in(void);
-int {{ model.name }}_gnsf_phi_fun_n_out(void);
+{% if model.gnsf_model.purely_linear != 1 %}
+{{ casadi::casadi(name=model.name ~ "_gnsf_phi_fun", scalar_type="double") }}
+{{ casadi::casadi(name=model.name ~ "_gnsf_phi_fun_jac_y", scalar_type="double") }}
+{{ casadi::casadi(name=model.name ~ "_gnsf_phi_jac_y_uhat", scalar_type="double") }}
+{% if model.gnsf_model.nontrivial_f_LO == 1 %}
+{{ casadi::casadi(name=model.name ~ "_gnsf_f_lo_fun_jac_x1k1uz", scalar_type="double") }}
+{% endif %}
+{% endif %}
+{{ casadi::casadi(name=model.name ~ "_gnsf_get_matrices_fun", scalar_type="double") }}
 
-// phi_fun_jac_y
-int {{ model.name }}_gnsf_phi_fun_jac_y(const double** arg, double** res, int* iw, double* w, void *mem);
-int {{ model.name }}_gnsf_phi_fun_jac_y_work(int *, int *, int *, int *);
-const int *{{ model.name }}_gnsf_phi_fun_jac_y_sparsity_in(int);
-const int *{{ model.name }}_gnsf_phi_fun_jac_y_sparsity_out(int);
-int {{ model.name }}_gnsf_phi_fun_jac_y_n_in(void);
-int {{ model.name }}_gnsf_phi_fun_jac_y_n_out(void);
-
-// phi_jac_y_uhat
-int {{ model.name }}_gnsf_phi_jac_y_uhat(const double** arg, double** res, int* iw, double* w, void *mem);
-int {{ model.name }}_gnsf_phi_jac_y_uhat_work(int *, int *, int *, int *);
-const int *{{ model.name }}_gnsf_phi_jac_y_uhat_sparsity_in(int);
-const int *{{ model.name }}_gnsf_phi_jac_y_uhat_sparsity_out(int);
-int {{ model.name }}_gnsf_phi_jac_y_uhat_n_in(void);
-int {{ model.name }}_gnsf_phi_jac_y_uhat_n_out(void);
-    {% if model.gnsf_model.nontrivial_f_LO == 1 %}
-// f_lo_fun_jac_x1k1uz
-int {{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz(const double** arg, double** res, int* iw, double* w, void *mem);
-int {{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz_work(int *, int *, int *, int *);
-const int *{{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz_sparsity_in(int);
-const int *{{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz_sparsity_out(int);
-int {{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz_n_in(void);
-int {{ model.name }}_gnsf_f_lo_fun_jac_x1k1uz_n_out(void);
-    {%- endif %}
-    {%- endif %}
-// used to import model matrices
-int {{ model.name }}_gnsf_get_matrices_fun(const double** arg, double** res, int* iw, double* w, void *mem);
-int {{ model.name }}_gnsf_get_matrices_fun_work(int *, int *, int *, int *);
-const int *{{ model.name }}_gnsf_get_matrices_fun_sparsity_in(int);
-const int *{{ model.name }}_gnsf_get_matrices_fun_sparsity_out(int);
-int {{ model.name }}_gnsf_get_matrices_fun_n_in(void);
-int {{ model.name }}_gnsf_get_matrices_fun_n_out(void);
 {% elif solver_options.integrator_type is starting_with("ERK") %}
-/* explicit ODE */
-
-// explicit ODE
-int {{ model.name }}_expl_ode_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_expl_ode_fun_work(int *, int *, int *, int *);
-const int *{{ model.name }}_expl_ode_fun_sparsity_in(int);
-const int *{{ model.name }}_expl_ode_fun_sparsity_out(int);
-int {{ model.name }}_expl_ode_fun_n_in(void);
-int {{ model.name }}_expl_ode_fun_n_out(void);
-
-// explicit forward VDE
-int {{ model.name }}_expl_vde_forw(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_expl_vde_forw_work(int *, int *, int *, int *);
-const int *{{ model.name }}_expl_vde_forw_sparsity_in(int);
-const int *{{ model.name }}_expl_vde_forw_sparsity_out(int);
-int {{ model.name }}_expl_vde_forw_n_in(void);
-int {{ model.name }}_expl_vde_forw_n_out(void);
-
-// explicit param-direction forward VDE
+{{ casadi::casadi(name=model.name ~ "_expl_ode_fun") }}
+{{ casadi::casadi(name=model.name ~ "_expl_vde_forw") }}
 {% if code_gen_options.sens_forw_p %}
-  int {{ model.name }}_expl_vde_forw_p(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-  int {{ model.name }}_expl_vde_forw_p_work(int *, int *, int *, int *);
-  const int *{{ model.name }}_expl_vde_forw_p_sparsity_in(int);
-  const int *{{ model.name }}_expl_vde_forw_p_sparsity_out(int);
-  int {{ model.name }}_expl_vde_forw_p_n_in(void);
-  int {{ model.name }}_expl_vde_forw_p_n_out(void);
+{{ casadi::casadi(name=model.name ~ "_expl_vde_forw_p") }}
+{% endif %}
+{{ casadi::casadi(name=model.name ~ "_expl_vde_adj") }}
+{% if hessian_approx == "EXACT" %}
+{{ casadi::casadi(name=model.name ~ "_expl_ode_hess") }}
+{% endif %}
 {% endif %}
 
-// explicit adjoint VDE
-int {{ model.name }}_expl_vde_adj(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_expl_vde_adj_work(int *, int *, int *, int *);
-const int *{{ model.name }}_expl_vde_adj_sparsity_in(int);
-const int *{{ model.name }}_expl_vde_adj_sparsity_out(int);
-int {{ model.name }}_expl_vde_adj_n_in(void);
-int {{ model.name }}_expl_vde_adj_n_out(void);
-
-{%- if hessian_approx == "EXACT" %}
-int {{ model.name }}_expl_ode_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_expl_ode_hess_work(int *, int *, int *, int *);
-const int *{{ model.name }}_expl_ode_hess_sparsity_in(int);
-const int *{{ model.name }}_expl_ode_hess_sparsity_out(int);
-int {{ model.name }}_expl_ode_hess_n_in(void);
-int {{ model.name }}_expl_ode_hess_n_out(void);
-{%- endif %}
-
-{%- endif %}
 {% if solver_options.integrator_type in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and dims.nx_discr > 0 %}
 {% if model.dyn_ext_fun_type == "casadi" %}
-int {{ model.name }}_dyn_disc_phi_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_fun_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_fun_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_fun_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_fun_n_in(void);
-int {{ model.name }}_dyn_disc_phi_fun_n_out(void);
-
-int {{ model.name }}_dyn_disc_phi_fun_jac(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_fun_jac_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_fun_jac_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_fun_jac_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_fun_jac_n_in(void);
-int {{ model.name }}_dyn_disc_phi_fun_jac_n_out(void);
-
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_fun") }}
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_fun_jac") }}
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}
-int {{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p_n_in(void);
-int {{ model.name }}_dyn_disc_phi_jac_p_hess_xu_p_n_out(void);
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_jac_p_hess_xu_p") }}
 {% endif %}
-
 {% if code_gen_options.with_solution_sens_wrt_params_adj %}
-int {{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff_n_in(void);
-int {{ model.name }}_dyn_disc_phi_hess_ux_pdiff_adj_pdiff_n_out(void);
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_hess_ux_pdiff_adj_pdiff") }}
 {% endif %}
-
-
 {% if code_gen_options.with_value_sens_wrt_params %}
-int {{ model.name }}_dyn_disc_phi_adj_p(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_adj_p_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_adj_p_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_adj_p_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_adj_p_n_in(void);
-int {{ model.name }}_dyn_disc_phi_adj_p_n_out(void);
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_adj_p") }}
 {% endif %}
-
-{%- if hessian_approx == "EXACT" %}
-int {{ model.name }}_dyn_disc_phi_fun_jac_hess(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
-int {{ model.name }}_dyn_disc_phi_fun_jac_hess_work(int *, int *, int *, int *);
-const int *{{ model.name }}_dyn_disc_phi_fun_jac_hess_sparsity_in(int);
-const int *{{ model.name }}_dyn_disc_phi_fun_jac_hess_sparsity_out(int);
-int {{ model.name }}_dyn_disc_phi_fun_jac_hess_n_in(void);
-int {{ model.name }}_dyn_disc_phi_fun_jac_hess_n_out(void);
-{%- endif %}
+{% if hessian_approx == "EXACT" %}
+{{ casadi::casadi(name=model.name ~ "_dyn_disc_phi_fun_jac_hess") }}
+{% endif %}
 {% else %}
-  {%- if hessian_approx == "EXACT" %}
-int {{ model.dyn_disc_fun_jac_hess }}(void **, void **, void *);
-  {% endif %}
-int {{ model.dyn_disc_fun_jac }}(void **, void **, void *);
+{% if hessian_approx == "EXACT" %}
+{{ casadi::external(name=model.dyn_disc_fun_jac_hess) }}
+{% endif %}
+{{ casadi::external(name=model.dyn_disc_fun_jac) }}
 {% if code_gen_options.with_solution_sens_wrt_params_forw %}
-int {{ model.dyn_disc_params_jac }}(void **, void **, void *);
+{{ casadi::external(name=model.dyn_disc_params_jac) }}
 {% endif %}
-int {{ model.dyn_disc_fun }}(void **, void **, void *);
+{{ casadi::external(name=model.dyn_disc_fun) }}
 {% endif %}
-
-
 {% endif %}
 
 #ifdef __cplusplus
