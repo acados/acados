@@ -659,6 +659,27 @@ void eval_nls_dae_fun_jac(void *, ext_fun_arg_t *, void **in, ext_fun_arg_t *, v
     BLASFEO_DMATEL(Vz_out, 1, 1) = 0.4;
 }
 
+// NLS callback without algebraic variables (nx=1, nu=1, nz=0, ny=6):
+//   y_i(x, u) = (i + 1) * x0 + sin(u0 + i)
+void eval_nls_ny6_fun_jac(void *, ext_fun_arg_t *, void **in, ext_fun_arg_t *, void **out)
+{
+    auto *x_in = static_cast<struct blasfeo_dvec_args *>(in[0]);
+    auto *u_in = static_cast<struct blasfeo_dvec_args *>(in[1]);
+    auto *y_out = static_cast<struct blasfeo_dvec *>(out[0]);
+    auto *Jt_out = static_cast<struct blasfeo_dmat *>(out[1]);
+
+    const double x0 = BLASFEO_DVECEL(x_in->x, x_in->xi + 0);
+    const double u0 = BLASFEO_DVECEL(u_in->x, u_in->xi + 0);
+
+    for (int i = 0; i < 6; i++)
+    {
+        BLASFEO_DVECEL(y_out, i) = (i + 1) * x0 + std::sin(u0 + i);
+        // Jt: (nu + nx) x ny, rows [u0; x0]
+        BLASFEO_DMATEL(Jt_out, 0, i) = std::cos(u0 + i);
+        BLASFEO_DMATEL(Jt_out, 1, i) = i + 1;
+    }
+}
+
 struct ConlDaeFun
 {
     external_function_generic base{};
@@ -1013,6 +1034,153 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices with algebraic vari
     {
         verify_dae_cost_module(CONVEX_OVER_NONLINEAR, true);
     }
+}
+
+// NOTE: outer_hess_is_diag is only detected for ny > 4, so ny = 6 is needed to cover the diagonal W branch.
+TEST_CASE("Cost update_qp_vectors matches update_qp_matrices for diagonal and dense W with ny > 4",
+          "[rti_yref]")
+{
+    auto verify_ny6 = [](ocp_nlp_cost_t cost_type, bool dense_W) {
+        const bool is_nls = (cost_type == NONLINEAR_LS);
+        ocp_nlp_cost_config config;
+        if (is_nls)
+        {
+            ocp_nlp_cost_nls_config_initialize_default(&config, 0);
+        }
+        else
+        {
+            ocp_nlp_cost_ls_config_initialize_default(&config, 0);
+        }
+
+        constexpr int ny_c = 6;
+        int nx = 1, nu = 1, nz = is_nls ? 0 : 2, ny = ny_c, ns = 0;
+        std::vector<char> dims_mem(config.dims_calculate_size(&config));
+        void *dims = config.dims_assign(&config, dims_mem.data());
+        config.dims_set(&config, dims, "nx", &nx);
+        config.dims_set(&config, dims, "nu", &nu);
+        config.dims_set(&config, dims, "nz", &nz);
+        config.dims_set(&config, dims, "ny", &ny);
+        config.dims_set(&config, dims, "ns", &ns);
+
+        std::vector<char> model_mem(config.model_calculate_size(&config, dims));
+        void *model = config.model_assign(&config, dims, model_mem.data());
+        std::vector<char> opts_mem(config.opts_calculate_size(&config, dims));
+        void *opts = config.opts_assign(&config, dims, opts_mem.data());
+        config.opts_initialize_default(&config, dims, opts);
+        config.opts_update(&config, dims, opts);
+        std::vector<char> mem_buf(config.memory_calculate_size(&config, dims, opts));
+        void *mem = config.memory_assign(&config, dims, opts, mem_buf.data());
+        std::vector<char> work_buf(config.workspace_calculate_size(&config, dims, opts));
+        void *work = work_buf.data();
+
+        external_function_generic nls_fun{};
+        nls_fun.evaluate = &eval_nls_ny6_fun_jac;
+        nls_fun.get_external_workspace_requirement = &zero_workspace_req;
+        nls_fun.set_external_workspace = &noop_set_workspace;
+
+        double W[ny_c * ny_c] = {0.0};
+        for (int i = 0; i < ny_c; i++)
+        {
+            W[i * (ny_c + 1)] = 1.0 + i;
+        }
+        if (dense_W)
+        {
+            W[1] = 0.5;
+            W[ny_c] = 0.5;
+        }
+        double scaling = 0.25;
+        double y_ref_0[ny_c] = {0.1, -0.2, 0.3, 0.0, 0.5, -0.4};
+        double y_ref_1[ny_c] = {1.3, 0.7, -0.9, 0.6, -0.1, 0.8};
+
+        config.model_set(&config, dims, model, "scaling", &scaling);
+        config.model_set(&config, dims, model, "W", W);
+        if (is_nls)
+        {
+            config.model_set(&config, dims, model, "nls_y_fun_jac", &nls_fun);
+            REQUIRE(static_cast<ocp_nlp_cost_nls_model *>(model)->outer_hess_is_diag ==
+                    (dense_W ? 0.0 : 1.0));
+        }
+        else
+        {
+            double Vx[ny_c] = {1.0, 0.0, 0.5, -1.0, 2.0, 0.3};
+            double Vu[ny_c] = {0.0, 1.0, -0.5, 0.7, 0.2, -1.5};
+            double Vz[ny_c * 2] = {0.5, 0.2, 0.0, -0.4, 1.0, 0.1, -0.3, 0.4, 0.6, 0.0, -0.2, 0.9};
+            config.model_set(&config, dims, model, "Vx", Vx);
+            config.model_set(&config, dims, model, "Vu", Vu);
+            config.model_set(&config, dims, model, "Vz", Vz);
+            REQUIRE(static_cast<ocp_nlp_cost_ls_model *>(model)->outer_hess_is_diag ==
+                    (dense_W ? 0.0 : 1.0));
+        }
+
+        struct blasfeo_dvec ux, z_alg, Z_qp;
+        struct blasfeo_dmat RSQrq, dzdux_tran;
+        blasfeo_allocate_dvec(2, &ux);
+        blasfeo_allocate_dvec(2, &z_alg);
+        blasfeo_allocate_dvec(2, &Z_qp);
+        blasfeo_allocate_dmat(2, 2, &RSQrq);
+        blasfeo_allocate_dmat(2, 2, &dzdux_tran);
+        double ux_vals[2] = {0.4, -0.6};
+        double z_vals[2] = {0.8, -0.5};
+        double dzdux_vals[4] = {0.3, -0.7, 0.2, 0.9};
+        blasfeo_pack_dvec(2, ux_vals, 1, &ux, 0);
+        blasfeo_pack_dvec(2, z_vals, 1, &z_alg, 0);
+        blasfeo_pack_dmat(2, 2, dzdux_vals, 2, &dzdux_tran, 0, 0);
+
+        config.memory_set(&config, dims, mem, "ux_ptr", &ux);
+        config.memory_set(&config, dims, mem, "z_alg_ptr", &z_alg);
+        config.memory_set(&config, dims, mem, "dzdux_tran_ptr", &dzdux_tran);
+        config.memory_set(&config, dims, mem, "RSQrq_ptr", &RSQrq);
+        config.memory_set(&config, dims, mem, "Z_ptr", &Z_qp);
+
+        config.precompute(&config, dims, model, opts, mem, work);
+        config.initialize(&config, dims, model, opts, mem, work);
+
+        auto *grad_vec = static_cast<struct blasfeo_dvec *>(config.memory_get(mem, "grad"));
+        auto *fun_ptr = static_cast<double *>(config.memory_get(mem, "fun"));
+
+        // Preparation with y_ref_0
+        config.model_set(&config, dims, model, "y_ref", y_ref_0);
+        config.update_qp_matrices(&config, dims, model, opts, mem, work);
+        double grad_prep[2];
+        blasfeo_unpack_dvec(2, grad_vec, 0, grad_prep, 1);
+
+        // Feedback with y_ref_1
+        config.model_set(&config, dims, model, "y_ref", y_ref_1);
+        config.update_qp_vectors(&config, dims, model, opts, mem, work);
+        double grad_from_vectors[2];
+        blasfeo_unpack_dvec(2, grad_vec, 0, grad_from_vectors, 1);
+        const double fun_from_vectors = *fun_ptr;
+
+        // Full update with y_ref_1
+        config.update_qp_matrices(&config, dims, model, opts, mem, work);
+        double grad_from_matrices[2];
+        blasfeo_unpack_dvec(2, grad_vec, 0, grad_from_matrices, 1);
+
+        for (int i = 0; i < 2; i++)
+        {
+            CHECK(grad_from_vectors[i] == Approx(grad_from_matrices[i]).margin(1e-12));
+            CHECK(std::abs(grad_from_vectors[i] - grad_prep[i]) > 1e-2);
+        }
+        CHECK(fun_from_vectors == Approx(*fun_ptr).margin(1e-12));
+
+        if (!is_nls)
+        {
+            // compute_fun eliminates z via y_ref_tilde instead of y_eval
+            config.compute_fun(&config, dims, model, opts, mem, work);
+            CHECK(fun_from_vectors == Approx(*fun_ptr).margin(1e-12));
+        }
+
+        blasfeo_free_dmat(&dzdux_tran);
+        blasfeo_free_dmat(&RSQrq);
+        blasfeo_free_dvec(&Z_qp);
+        blasfeo_free_dvec(&z_alg);
+        blasfeo_free_dvec(&ux);
+    };
+
+    SECTION("LINEAR_LS, diagonal W, nz > 0") { verify_ny6(LINEAR_LS, false); }
+    SECTION("LINEAR_LS, dense W, nz > 0") { verify_ny6(LINEAR_LS, true); }
+    SECTION("NONLINEAR_LS, diagonal W") { verify_ny6(NONLINEAR_LS, false); }
+    SECTION("NONLINEAR_LS, dense W") { verify_ny6(NONLINEAR_LS, true); }
 }
 
 TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer loss",
