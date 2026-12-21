@@ -460,7 +460,8 @@ i_in = i_in + 1;
 
 {%- if simulink_opts.customizable_inputs %}
 {#- customizable inputs #}
-{%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
+{%- for input_name in simulink_opts.customizable_input_names -%}
+  {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
   {%- if input_name is starting_with(pat="sparse_parameter_") %}
     {% set param_length = input_spec.parameter_indices | length %}
     {% set port_name = input_name | replace(from="sparse_parameter_", to="") %}

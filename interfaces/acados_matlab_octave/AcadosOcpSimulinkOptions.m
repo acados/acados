@@ -17,6 +17,7 @@ classdef AcadosOcpSimulinkOptions < handle
         zoro_iterations
         generate_simulink_block
         customizable_inputs
+        customizable_input_names
     end
 
     methods
@@ -34,6 +35,7 @@ classdef AcadosOcpSimulinkOptions < handle
             obj.zoro_iterations = 1;
             obj.generate_simulink_block = 1;
             obj.customizable_inputs = struct();
+            obj.customizable_input_names = {};
             if strcmp(problem_class, 'MOCP')
                 fields_to_disable = [AcadosOcpSimulinkOptions.nonsupported_mocp_inputs(), ...
                                     {'lbx', 'ubx', 'lbx_e', 'ubx_e', 'lh', 'uh', 'y_ref_0', 'y_ref_e'}];
@@ -44,6 +46,9 @@ classdef AcadosOcpSimulinkOptions < handle
         end
 
         function add_customizable_input(self, input_name, input_spec)
+            if ~isfield(self.customizable_inputs, input_name)
+                self.customizable_input_names{end + 1} = input_name;
+            end
             self.customizable_inputs.(input_name) = input_spec;
         end
 
@@ -97,6 +102,7 @@ classdef AcadosOcpSimulinkOptions < handle
 
             if isempty(fieldnames(self.customizable_inputs))
                 s = rmfield(s, 'customizable_inputs');
+                s = rmfield(s, 'customizable_input_names');
             end
             s = orderfields(s);
         end
@@ -157,6 +163,9 @@ classdef AcadosOcpSimulinkOptions < handle
 
             if isempty(obj.customizable_inputs)
                 obj.customizable_inputs = struct();
+                obj.customizable_input_names = {};
+            elseif isempty(obj.customizable_input_names)
+                obj.customizable_input_names = fieldnames(obj.customizable_inputs)';
             end
         end
     end

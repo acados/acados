@@ -432,7 +432,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
         {%- set suffix = "_NS0" %}
     {%- endif %}
     {%- if suffix != "" %}
-    {%- set constraint_size = name ~ suffix | upper %}
+    {%- set constraint_size = (name ~ suffix) | upper %}
     parameter_handlers_["constraints.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             this->update_constraint<{{ constraint_size }}>(p, res, "{{ field | replace(from='_0', to='') }}", std::vector<int>{0});
@@ -476,7 +476,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
         {%- set suffix = "_NS" %}
     {%- endif %}
     {%- if suffix != "" %}
-    {%- set constraint_size = name ~ suffix | upper %}
+    {%- set constraint_size = (name ~ suffix) | upper %}
     parameter_handlers_["constraints.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             auto stages = range({{ start_stage }}, {{ name | upper }}_N);
@@ -512,7 +512,7 @@ void {{ ClassName }}::setup_parameter_handlers() {
         {%- set suffix = "_NSN" %}
     {%- endif %}
     {%- if suffix != "" %}
-    {%- set constraint_size = name ~ suffix | upper %}
+    {%- set constraint_size = (name ~ suffix) | upper %}
     parameter_handlers_["constraints.{{ field }}"] =
         [this](const rclcpp::Parameter& p, rcl_interfaces::msg::SetParametersResult& res) {
             this->update_constraint<{{ constraint_size }}>(p, res, "{{ field | replace(from='_e', to='') }}", std::vector<int>{ {{- name | upper -}}_N});

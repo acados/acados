@@ -468,7 +468,8 @@ static void mdlInitializeSizes (SimStruct *S)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
     {%- if input_name is starting_with(pat="sparse_parameter") -%}
       {%- set_global n_inputs = n_inputs + 1 -%}
     {%- else %}
@@ -803,7 +804,8 @@ static void mdlInitializeSizes (SimStruct *S)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
     {%- if input_name is starting_with(pat="sparse_parameter") -%}
       {% set param_length = input_spec.parameter_indices | length %}
       {% set port_name = input_name | replace(from="sparse_parameter_", to="") %}
@@ -1526,7 +1528,8 @@ static void mdlOutputs(SimStruct *S, int_T tid)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
     {%- if input_name is starting_with(pat="sparse_parameter") %}
     // length of parameter_indices {{ input_spec.parameter_indices | length }}
     {%- set_global i_input = i_input + 1 %}
