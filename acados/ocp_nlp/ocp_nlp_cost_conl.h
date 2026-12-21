@@ -82,7 +82,6 @@ typedef struct
     struct blasfeo_dvec y_ref_prep;      // reference from last update_qp_matrices call
     struct blasfeo_dvec outer_grad_prep; // outer loss gradient wrt residual from last update_qp_matrices call
     double outer_hess_is_diag;
-    double fun_prep;                     // unscaled cost value from last update_qp_matrices call
 } ocp_nlp_cost_conl_memory;
 
 //

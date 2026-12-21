@@ -239,7 +239,6 @@ void *ocp_nlp_cost_conl_memory_assign(void *config_, void *dims_, void *opts_, v
     blasfeo_dvecse(ny, 0.0, &memory->outer_grad_prep, 0);
 
     memory->outer_hess_is_diag = 0.0;
-    memory->fun_prep = 0.0;
 
     // common
     memory->common = ocp_nlp_cost_common_memory_assign(dims, &c_ptr);
@@ -472,7 +471,6 @@ void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims_, void *mode
         model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
                                                 conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
 
-        memory->fun_prep = memory->common->fun;
         blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_prep, 0);
 
         // factorize hessian of outer loss function
@@ -809,19 +807,15 @@ void ocp_nlp_cost_conl_compute_gradient_zero_order(void *config_, void *dims_, v
         // delta_r = (y_eval - y_ref) - (y_eval - y_ref_prep) = y_ref_prep - y_ref
         blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_ref_prep, 0, &work->tmp_ny, 0);
 
-        double lin_term = blasfeo_ddot(ny, &memory->outer_grad_prep, 0, &work->tmp_ny, 0);
-        double quad_term = 0.0;
-
+        // tmp_ny = W_prep * delta_r
         if (memory->outer_hess_is_diag)
         {
             blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &work->tmp_ny, 0, &work->tmp_ny2, 0);
-            quad_term = 0.5 * blasfeo_ddot(ny, &work->tmp_ny2, 0, &work->tmp_ny2, 0);
             blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &work->tmp_ny2, 0, &work->tmp_ny, 0);
         }
         else
         {
             blasfeo_dtrmv_ltn(ny, &memory->W_chol, 0, 0, &work->tmp_ny, 0, &work->tmp_ny2, 0);
-            quad_term = 0.5 * blasfeo_ddot(ny, &work->tmp_ny2, 0, &work->tmp_ny2, 0);
             blasfeo_dtrmv_lnn(ny, &memory->W_chol, 0, 0, &work->tmp_ny2, 0, &work->tmp_ny, 0);
         }
 
@@ -831,8 +825,6 @@ void ocp_nlp_cost_conl_compute_gradient_zero_order(void *config_, void *dims_, v
         // grad = Jt_ux_tilde * outer_grad_new
         blasfeo_dgemv_n(nu + nx, ny, 1.0, &memory->Jt_ux_tilde, 0, 0, &work->tmp_ny, 0,
                         0.0, &memory->common->grad, 0, &memory->common->grad, 0);
-
-        memory->common->fun = memory->fun_prep + lin_term + quad_term;
     }
 
     // slack update gradient
@@ -845,10 +837,7 @@ void ocp_nlp_cost_conl_compute_gradient_zero_order(void *config_, void *dims_, v
 void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims_, void *model_, void *opts_,
                                          void *memory_, void *work_)
 {
-    ocp_nlp_cost_dims *dims = dims_;
     ocp_nlp_cost_conl_model *model = model_;
-    ocp_nlp_cost_conl_memory *memory = memory_;
-    ocp_nlp_cost_conl_workspace *work = work_;
     ocp_nlp_cost_common_opts *opts = (ocp_nlp_cost_common_opts *) opts_;
 
     if (!model->y_ref_changed)
@@ -867,7 +856,6 @@ void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims_, void *model
 
     model->y_ref_changed = 0;
     ocp_nlp_cost_conl_compute_gradient_zero_order(config_, dims_, model_, opts_, memory_, work_);
-    cost_common_add_slack_contributions_to_fun_and_scale(dims, model->common, memory->common, &work->tmp_2ns);
 
     return;
 }

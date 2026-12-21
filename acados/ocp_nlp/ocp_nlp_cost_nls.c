@@ -691,12 +691,8 @@ void ocp_nlp_cost_nls_update_qp_vectors(void *config_, void *dims_, void *model_
     blasfeo_dgemv_n(nu + nx, ny, 1.0, &memory->Jt, 0, 0, &work->tmp_ny, 0,
                     0.0, &memory->common->grad, 0, &memory->common->grad, 0);
 
-    // function
-    memory->common->fun = 0.5 * blasfeo_ddot(ny, &work->tmp_ny, 0, &memory->res, 0);
-
-    // slack update gradient and function value, and scale
+    // slack update gradient and scale
     cost_common_update_gradient_with_slacks_and_scale(dims, model->common, memory->common);
-    cost_common_add_slack_contributions_to_fun_and_scale(dims, model->common, memory->common, &work->tmp_2ns);
 
     return;
 }

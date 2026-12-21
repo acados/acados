@@ -995,22 +995,18 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices with algebraic vari
         }
 
         auto *grad_vec = static_cast<struct blasfeo_dvec *>(config.memory_get(mem, "grad"));
-        auto *fun_ptr = static_cast<double *>(config.memory_get(mem, "fun"));
         double grad_from_vectors[4];
         blasfeo_unpack_dvec(4, grad_vec, 0, grad_from_vectors, 1);
-        const double fun_from_vectors = *fun_ptr;
 
         // Full update_qp_matrices directly with y_ref_1
         config.update_qp_matrices(&config, dims, model, opts, mem, work_buf);
         double grad_from_matrices[4];
         blasfeo_unpack_dvec(4, grad_vec, 0, grad_from_matrices, 1);
-        const double fun_from_matrices = *fun_ptr;
 
         for (int i = 0; i < 4; i++)
         {
             CHECK(grad_from_vectors[i] == Approx(grad_from_matrices[i]).margin(1e-12));
         }
-        CHECK(fun_from_vectors == Approx(fun_from_matrices).margin(1e-12));
 
         blasfeo_free_dmat(&dzdux_tran);
         blasfeo_free_dmat(&RSQrq);
@@ -1149,7 +1145,6 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices for diagonal and de
         config.update_qp_vectors(&config, dims, model, opts, mem, work);
         double grad_from_vectors[2];
         blasfeo_unpack_dvec(2, grad_vec, 0, grad_from_vectors, 1);
-        const double fun_from_vectors = *fun_ptr;
 
         // Full update with y_ref_1
         config.update_qp_matrices(&config, dims, model, opts, mem, work);
@@ -1161,13 +1156,13 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices for diagonal and de
             CHECK(grad_from_vectors[i] == Approx(grad_from_matrices[i]).margin(1e-12));
             CHECK(std::abs(grad_from_vectors[i] - grad_prep[i]) > 1e-2);
         }
-        CHECK(fun_from_vectors == Approx(*fun_ptr).margin(1e-12));
 
         if (!is_nls)
         {
             // compute_fun eliminates z via y_ref_tilde instead of y_eval
+            const double fun_from_matrices = *fun_ptr;
             config.compute_fun(&config, dims, model, opts, mem, work);
-            CHECK(fun_from_vectors == Approx(*fun_ptr).margin(1e-12));
+            CHECK(fun_from_matrices == Approx(*fun_ptr).margin(1e-12));
         }
 
         blasfeo_free_dmat(&dzdux_tran);
@@ -1268,9 +1263,6 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
         3.0 * r0[0] + 0.5 * r0[1] + r0[0] * r0[0] * r0[0],
         0.5 * r0[0] + 2.0 * r0[1] + r0[1] * r0[1] * r0[1],
     };
-    const double outer_fun_prep =
-        0.5 * (3.0 * r0[0] * r0[0] + r0[0] * r0[1] + 2.0 * r0[1] * r0[1]) +
-        0.25 * (r0[0] * r0[0] * r0[0] * r0[0] + r0[1] * r0[1] * r0[1] * r0[1]);
     // Jt_ux_tilde = Jt_ux + dzdux_tran * Jt_z (rows [u0; x0], cols [y0, y1])
     const double Jt_ux_tilde[2][2] = {
         {0.0 + dzdux_vals[0] * 0.5 + dzdux_vals[2] * (-0.3),
@@ -1278,12 +1270,8 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
         {1.0 + dzdux_vals[1] * 0.5 + dzdux_vals[3] * (-0.3),
          0.0 + dzdux_vals[1] * 0.25 + dzdux_vals[3] * 0.4},
     };
-    const double slack_cost =
-        0.5 * Z_slack[0] * (ux_vals[2] * ux_vals[2] + ux_vals[3] * ux_vals[3]) +
-        z_slack[0] * (ux_vals[2] + ux_vals[3]);
 
     auto *grad_vec = static_cast<struct blasfeo_dvec *>(config.memory_get(mem, "grad"));
-    auto *fun_ptr = static_cast<double *>(config.memory_get(mem, "fun"));
 
     auto check_zero_order_at = [&](const double y_ref_new[2]) {
         const double dr[2] = {y_ref_0[0] - y_ref_new[0], y_ref_0[1] - y_ref_new[1]};
@@ -1297,11 +1285,6 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
             scaling * (Z_slack[0] * ux_vals[2] + z_slack[0]),
             scaling * (Z_slack[0] * ux_vals[3] + z_slack[0]),
         };
-        const double lin = outer_grad_prep[0] * dr[0] + outer_grad_prep[1] * dr[1];
-        const double quad =
-            0.5 * (dr[0] * (W_prep[0][0] * dr[0] + W_prep[0][1] * dr[1]) +
-                   dr[1] * (W_prep[1][0] * dr[0] + W_prep[1][1] * dr[1]));
-        const double expected_fun = scaling * (outer_fun_prep + lin + quad + slack_cost);
 
         double actual_grad[4];
         blasfeo_unpack_dvec(4, grad_vec, 0, actual_grad, 1);
@@ -1309,7 +1292,6 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
         {
             CHECK(actual_grad[i] == Approx(expected_grad[i]).margin(1e-12));
         }
-        CHECK(*fun_ptr == Approx(expected_fun).margin(1e-12));
     };
 
     // Preparation phase at y_ref_0
@@ -1318,7 +1300,6 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
     REQUIRE(conl_dae_fun.calls == 1);
     double grad_prep[4];
     blasfeo_unpack_dvec(4, grad_vec, 0, grad_prep, 1);
-    const double fun_prep = *fun_ptr;
 
     // First zero-order update to y_ref_1: 0 external evaluations
     config.model_set(&config, dims, model, "y_ref", y_ref_1);
@@ -1334,7 +1315,7 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
     REQUIRE(conl_dae_fun.calls == 1);
     check_zero_order_at(y_ref_2);
 
-    // Reverting to y_ref_0 restores exact preparation gradient and fun
+    // Reverting to y_ref_0 restores exact preparation gradient
     config.model_set(&config, dims, model, "y_ref", y_ref_0);
     config.update_qp_vectors(&config, dims, model, opts, mem, work_buf);
     REQUIRE(conl_dae_fun.calls == 1);
@@ -1344,7 +1325,6 @@ TEST_CASE("CONL zero-order update freezes outer Hessian for non-quadratic outer 
     {
         CHECK(grad_reverted[i] == Approx(grad_prep[i]).margin(1e-12));
     }
-    CHECK(*fun_ptr == Approx(fun_prep).margin(1e-12));
 
     // Full re-evaluation at y_ref_1 evaluates the non-quadratic cubic term and differs from zero-order
     config.model_set(&config, dims, model, "y_ref", y_ref_1);
