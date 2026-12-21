@@ -1082,20 +1082,27 @@ class AcadosModel():
 
             if dims.nx_cont == 0:
                 dims.nu_cont = dims.nu
-            elif not is_empty(self.f_impl_expr):
+            elif not is_empty(self.f_impl_expr) or self.gnsf_model is not None:
                 # the continuous dynamics get (u, x_discr[:k]) as controls, where x_discr[:k] is the
                 # shortest prefix of the discrete states that contains all discrete states f_impl depends on
-                jac_x = ca.jacobian(self.f_impl_expr, self.x)
-                discrete_state_cols = jac_x[:, :dims.nx_discr].sparsity().get_col()
-                n_discr_inputs = max(discrete_state_cols) + 1 if discrete_state_cols else 0
-                dims.nu_cont = dims.nu + n_discr_inputs
-            elif self.gnsf_model is not None:
-                dims.nu_cont = casadi_length(self.gnsf_model.u)
-                if not dims.nu <= dims.nu_cont <= dims.nu + dims.nx_discr:
-                    raise ValueError(
-                        "With mixed dynamics, gnsf_model.u must contain model.u and "
-                        "between zero and nx_discr discrete-state inputs."
-                    )
+                n_discr_inputs = 0
+                if not is_empty(self.f_impl_expr):
+                    jac_x = ca.jacobian(self.f_impl_expr, self.x)
+                    discrete_state_cols = jac_x[:, :dims.nx_discr].sparsity().get_col()
+                    if discrete_state_cols:
+                        n_discr_inputs = max(discrete_state_cols) + 1
+
+                if self.gnsf_model is None:
+                    dims.nu_cont = dims.nu + n_discr_inputs
+                else:
+                    # an existing gnsf_model fixes the inputs, which may be a longer prefix than necessary
+                    dims.nu_cont = casadi_length(self.gnsf_model.u)
+                    if not dims.nu + n_discr_inputs <= dims.nu_cont <= dims.nu + dims.nx_discr:
+                        raise ValueError(
+                            "With mixed dynamics, gnsf_model.u must contain model.u and the first k discrete states, "
+                            f"with {n_discr_inputs} <= k <= nx_discr = {dims.nx_discr}, "
+                            f"got gnsf_model.u of length {dims.nu_cont} with nu = {dims.nu}."
+                        )
             else:
                 raise ValueError(
                     "With mixed dynamics, model.f_impl_expr must be provided unless "
