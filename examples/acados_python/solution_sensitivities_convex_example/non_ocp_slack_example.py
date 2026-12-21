@@ -31,7 +31,7 @@ def create_parametric_nlp(mode='forw', one_sided=False) -> AcadosOcp:
         ocp.constraints.ubx_e = np.array([ACADOS_INFTY])
     ocp.constraints.idxbx_e = np.array([0])
 
-    ocp.constraints.idxs_rev_e = np.array([0])
+    ocp.constraints.idxsbx_e = np.array([0])
     ocp.model.cost_zl_expr_e = 1 + 0.2 * ca.fabs(model.p_global)**2
     ocp.model.cost_zu_expr_e = 1 + 0.2 * ca.fabs(model.p_global)**2
     ocp.model.cost_Zl_expr_e = 1 + 0.2 * ca.fabs(model.p_global)**2
