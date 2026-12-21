@@ -936,12 +936,17 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
 
 
 
-// Whether the slack of soft constraint c (slack j of stage t) is above its lower bound s_min
-static int ocp_qp_daqp_slack_free(const ocp_qp_in *in, const ocp_qp_daqp_memory *mem, int t, int j, int c, int upper)
+// a in ds = a*(dlam - dz) + (1 - a*Z)*ds_min for the slack of soft constraint c (slack j of stage t): 1/Z if the slack is
+// above s_min, otherwise 0, or smoothed (tau > 0) with the weight lam_s^2/tau on s >= s_min (as DAQP does for constraints)
+static double ocp_qp_daqp_slack_sens(const ocp_qp_in *in, const ocp_qp_daqp_memory *mem, int t, int j, int c, int upper, double tau)
 {
     double smin = BLASFEO_DVECEL(in->d+t, 2*(in->dim->nb[t]+in->dim->ng[t]) + upper*in->dim->ns[t] + j);
     int state = mem->work->sense[c] & (DAQP_ACTIVE | DAQP_LOWER | DAQP_SLACK_FIXED);
-    return state == (DAQP_ACTIVE | (upper ? 0 : DAQP_LOWER)) || (upper ? mem->s_u[c] : mem->s_l[c]) > smin;
+    double rho = upper ? mem->rho_u[c] : mem->rho_l[c];
+    if (state == (DAQP_ACTIVE | (upper ? 0 : DAQP_LOWER)) || (upper ? mem->s_u[c] : mem->s_l[c]) > smin)
+        return rho;
+    double lam_s = upper ? mem->w_u[c] - MAX(0, mem->lam[c]) : mem->w_l[c] - MAX(0, -mem->lam[c]);
+    return tau > 0 ? 1/(1/rho + lam_s*lam_s/tau) : 0;
 }
 
 // Directional derivative of the latest solution for seed (as HPIPM's, in sens); the KKT system is symmetric, so also
@@ -974,10 +979,12 @@ static void ocp_qp_daqp_sens(const ocp_qp_in *in, ocp_qp_seed *seed, ocp_qp_out 
             for (int u = 0; u < 2; u++)
             {
                 b[u] = BLASFEO_DVECEL(seed->seed_d+t, u*nbg+i);
-                if (j >= 0)  // (a free slack is eliminated, otherwise it is s_min)
-                    b[u] += ocp_qp_daqp_slack_free(in, mem, t, j, c, u) ?
-                        (u ? mem->rho_u[c] : mem->rho_l[c])*BLASFEO_DVECEL(seed->seed_g+t, nut+nx[t]+u*ns[t]+j) :
-                        -BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j);
+                if (j < 0)
+                    continue;
+                // (the slack is eliminated)
+                double a = ocp_qp_daqp_slack_sens(in, mem, t, j, c, u, tau);
+                b[u] += a*BLASFEO_DVECEL(seed->seed_g+t, nut+nx[t]+u*ns[t]+j)
+                    - (1 - a/(u ? mem->rho_u[c] : mem->rho_l[c]))*BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j);
             }
             if (i < nb[t] && mem->ocp.lb[t][i] == mem->ocp.ub[t][i])
                 b[1] = -b[0];  // (a fixed x_0: acados has the same sign for both sides)
@@ -1014,15 +1021,15 @@ static void ocp_qp_daqp_sens(const ocp_qp_in *in, ocp_qp_seed *seed, ocp_qp_out 
             double l = mem->lam[c], dl = mem->dlam[c];
             int up = !(l < 0 || (l == 0 && dl < 0)), j = in->idxs_rev[t][i];
             BLASFEO_DVECEL(sens->lam+t, up*nbg+i) = up ? dl : -dl;
-            // slacks and their multipliers lam_s: Z*s + z - lam - lam_s = 0, where s = s_min or lam_s = 0
+            // slacks and their multipliers lam_s: Z*s + z - lam - lam_s = 0
             for (int u = 0; j >= 0 && u < 2; u++)
             {
                 double rho = u ? mem->rho_u[c] : mem->rho_l[c];
                 double dr = BLASFEO_DVECEL(seed->seed_g+t, nux+u*ns[t]+j) - BLASFEO_DVECEL(sens->lam+t, u*nbg+i);
-                int free = ocp_qp_daqp_slack_free(in, mem, t, j, c, u);
-                double ds = free ? -rho*dr : BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j);
+                double a = ocp_qp_daqp_slack_sens(in, mem, t, j, c, u, tau);
+                double ds = (1 - a/rho)*BLASFEO_DVECEL(seed->seed_d+t, 2*nbg+u*ns[t]+j) - a*dr;
                 BLASFEO_DVECEL(sens->ux+t, nux+u*ns[t]+j) = ds;
-                BLASFEO_DVECEL(sens->lam+t, 2*nbg+u*ns[t]+j) = free ? 0.0 : ds/rho + dr;
+                BLASFEO_DVECEL(sens->lam+t, 2*nbg+u*ns[t]+j) = ds/rho + dr;
             }
         }
     }
