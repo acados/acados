@@ -51,13 +51,6 @@ MIN_UPTIME = 0              # optional dwell times of the non-permanent units, m
 MIN_DOWNTIME = 0
 N_HORIZON_BINARY = 5       # binary constraints are enforced at stages 0..N_HORIZON_BINARY-1 (rest relaxed)
 
-# Soft constraints: violations are penalized with SLACK_PENALTY_L1 * s + 0.5 * SLACK_PENALTY_L2 * s^2 per slack s
-SOFT_NONLINEAR_CONSTRAINTS = False  # cooling capacity 0 <= q/capacity <= 1, stages 0..N-1
-SOFT_STATE_BOUNDS = True           # temperature bounds, stages 1..N
-SOFT_LINEAR_CONSTRAINTS = False     # sum(v) >= 1 and flow_min*v <= a <= flow_max*v, stages 0..N-1
-SLACK_PENALTY_L1 = 1e3
-SLACK_PENALTY_L2 = 1e2
-
 # Recorded demand: CSV with header and columns time_seconds,raw_load_kW.
 DEMAND_CSV = Path(__file__).with_name("demand.csv")
 
@@ -238,20 +231,19 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     lh_0[:M] = -ACADOS_INFTY
     ocp.constraints.lh_0, ocp.constraints.uh_0 = lh_0, uh.copy()
 
-    set_soft_constraints(ocp)
-
     # solver options
     opts = ocp.solver_options
     opts.N_horizon = N
     opts.tf = N * c.dt
     opts.integrator_type = "DISCRETE"
-    opts.nlp_solver_type = "SQP"
+    opts.nlp_solver_type = "SQP_WITH_FEASIBLE_QP"
     opts.hessian_approx = "EXACT"
     opts.qp_solver = "PARTIAL_CONDENSING_DAQP"     # required for binary inputs
     opts.regularize_method = "PROJECT"
     opts.reg_adaptive_eps = True
+    opts.globalization = "MERIT_BACKTRACKING"
     opts.cost_scaling = np.ones(N + 1)
-    # opts.nlp_solver_max_iter = 100
+    opts.nlp_solver_max_iter = 500
     opts.nlp_solver_tol_comp = 1e-5
     opts.nlp_solver_tol_eq = 1e-5
     opts.nlp_solver_tol_ineq = 1e-5
@@ -259,7 +251,7 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
 
     opts.qp_solver_abs_subopt = 1e-3
     opts.qp_solver_rel_subopt = 1e-6
-    opts.qp_solver_iter_max = 500
+    opts.qp_solver_iter_max = 1000
 
     ocp.code_gen_options.code_export_directory = "codegen_parallel_chillers"
 
@@ -278,36 +270,6 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     return AcadosMixedIntegerOcpSolver(ocp, dwell_times=dwell_times,
                                        switching_penalties=switching_penalties,
                                        N_horizon_binary=N_HORIZON_BINARY)
-
-
-def set_soft_constraints(ocp: AcadosOcp) -> None:
-    """Soften the constraint groups selected by the SOFT_* flags, with the same penalty for every slack."""
-    con = ocp.constraints
-    if SOFT_STATE_BOUNDS:      # stage 0 has no state bounds besides x0, which is not softened
-        con.idxsbx = np.arange(con.idxbx.size)
-        con.idxsbx_e = np.arange(con.idxbx_e.size)
-    if SOFT_LINEAR_CONSTRAINTS:
-        con.idxsg = np.arange(con.lg.size)
-    if SOFT_NONLINEAR_CONSTRAINTS:
-        con.idxsh = np.arange(con.lh.size)
-        con.idxsh_0 = np.arange(con.lh_0.size)
-
-    # number of slacks per stage: the path g and h rows also act at stage 0, the state bounds do not
-    ns_0 = con.idxsg.size + con.idxsh_0.size
-    ns = con.idxsbx.size + con.idxsg.size + con.idxsh.size
-    ns_e = con.idxsbx_e.size
-    for suffix, n_slack in (("_0", ns_0), ("", ns), ("_e", ns_e)):
-        if n_slack == 0:
-            continue
-        for field, weight in (("zl", SLACK_PENALTY_L1), ("zu", SLACK_PENALTY_L1),
-                              ("Zl", SLACK_PENALTY_L2), ("Zu", SLACK_PENALTY_L2)):
-            setattr(ocp.cost, f"{field}{suffix}", np.full(n_slack, weight))
-
-
-def max_slack(solver: AcadosMixedIntegerOcpSolver) -> float:
-    """Largest slack, i.e. constraint violation, along the predicted trajectory (0 without soft constraints)."""
-    slacks = [solver.get(k, field) for k in range(N + 1) for field in ("sl", "su")]
-    return max((float(np.max(s)) for s in slacks if np.size(s) > 0), default=0.0)
 
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -389,7 +351,7 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
 
     x_phys = c.initial_state()
     X, U, V = [x_phys], [], []
-    Q, P, status_list, slack_list = [], [], [], []
+    Q, P, status_list = [], [], []
 
     xs, us = nominal_guess(c, plant)
     solver.set_flat("x", np.asarray(xs).flatten())
@@ -423,10 +385,8 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
         u0 = solver.solve_for_x0(x_phys, N_horizon_binary=N_HORIZON_BINARY, u_history=u_history)
         feedback_times.append(perf_counter() - phase_start)
         status = solver.status
-        slack = max_slack(solver)
 
         status_list.append(status)
-        slack_list.append(slack)
 
         a, T_set, v = u0[:c.M], u0[c.M:2*c.M], np.rint(u0[2*c.M:])
         a = np.where(v == 0, 0.0, a) # off units carry no flow
@@ -449,8 +409,7 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
         x_predicted = solver.get(0, "x") # after the shift the predicted state the initial state
 
         print(f"k={k:3d}  status={status}  v={v.astype(int)}  a={np.round(a, 1)}  "
-              f"Q={q_now.sum():7.1f} kW (raw demand {raw[k]:7.1f})  T_ret={x_phys[0]:5.2f}  "
-              f"max slack={slack:.2e}")
+              f"Q={q_now.sum():7.1f} kW (raw demand {raw[k]:7.1f})  T_ret={x_phys[0]:5.2f}")
 
     print("\nSolver phase timing (wall-clock):")
     for phase_name, durations in (("Feedback", feedback_times), ("Preparation", preparation_times)):
@@ -463,8 +422,7 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
             print(f"  {phase_name}: no calls")
 
     return dict(X=np.array(X), U=np.array(U), V=np.array(V), Q=np.array(Q), P=np.array(P),
-                raw=raw[:N_SIM], filtered=filtered[:N_SIM], status=np.array(status_list),
-                slack=np.array(slack_list))
+                raw=raw[:N_SIM], filtered=filtered[:N_SIM], status=np.array(status_list))
 
 
 def cooling_fun(c):
@@ -487,7 +445,6 @@ def plot(c, res):
     ax[0].plot(t, res["raw"], "k--", label="raw demand")
     ax[0].plot(t, res["Q"].sum(axis=1), label="total cooling")
     ax[0].set_ylabel("kW")
-    ax[0].legend()
     ax[1].step(t, res["V"].sum(axis=1), where="post")
     for i in range(c.M):
         ax[2].plot(t, res["Q"][:, i], label=f"unit {i}")
@@ -500,9 +457,10 @@ def plot(c, res):
         ax[4].plot(t, res["X"][:N_SIM, 1 + i], label=f"supply {i}")
     ax[4].set_ylabel("T [°C]")
     ax[4].set_xlabel("time [min]")
-    ax[4].legend(ncol=4)
     for a in ax:
         a.grid(alpha=0.3)
+        a.legend()
+
     fig.tight_layout()
 
 
@@ -514,8 +472,7 @@ def main():
     switches = np.abs(np.diff(np.vstack([c.initial_switches(), res["V"]]), axis=0)).sum()
 
     print(f"\nenergy {total:.1f} kWh, switching events {int(switches)}, "
-          f"QP/NLP failures {int(np.sum(res['status'] != 0))}/{N_SIM}, "
-          f"max predicted constraint violation (slack) {res['slack'].max():.2e}")
+          f"QP/NLP failures {int(np.sum(res['status'] != 0))}/{N_SIM}")
 
     plot(c, res)
     plt.show()

@@ -467,7 +467,7 @@ def n_switches(hist_newest_first, s_seq) -> int:
 
 
 def test_l1_switching_penalty(reference: AcadosOcpSolver):
-    for bad in (dict(w_lin=-1.0), dict(w_quad=-1.0)):
+    for bad in (dict(w_lin=-1.0), dict(w_quad=-1.0), dict(), dict(w_lin=0.0, w_quad=0.0)):
         try:
             SwitchingPenalty(**bad)
         except ValueError:
