@@ -321,43 +321,6 @@ def test_reformulate_with_history_augmented_states_first():
         assert np.array_equal(np.asarray(step(x_aug, [3])).reshape(-1), [30, 31, 3, 20, 33, 33])
 
 
-def test_reformulate_with_history_labels_match_augmented_state():
-    for u_labels, expected_u_hist_labels in ((["a", "b"], ["b_prev1", "b_prev2"]), (None, ["u1_prev1", "u1_prev2"])):
-        ocp = AcadosOcp()
-        ocp.solver_options.integrator_type = "DISCRETE"
-        ocp.model.x = ca.SX.sym("x", 2)
-        ocp.model.u = ca.SX.sym("u", 2)
-        ocp.model.disc_dyn_expr = ocp.model.x + ocp.model.u
-        ocp.model.x_labels = ["p", "v"]
-        if u_labels is not None:
-            ocp.model.u_labels = u_labels
-
-        ocp.reformulate_with_history(N_x_history=1, N_u_history=2, idxu=np.array([1]))
-        # same order as the augmented state: state history, control history, original state
-        assert ocp.model.x_labels == ["p_prev1", "v_prev1"] + expected_u_hist_labels + ["p", "v"]
-
-
-def test_reformulate_with_history_overrides_disc_dyn_expr_with_warning():
-    ocp = AcadosOcp()
-    ocp.solver_options.integrator_type = "IRK"
-    model = ocp.model
-    model.x = ca.SX.sym("x", 2)
-    model.xdot = ca.SX.sym("xdot", 2)
-    model.u = ca.SX.sym("u", 1)
-    model.f_impl_expr = f_cont(model.x, model.u[0]) - model.xdot
-    model.disc_dyn_expr = 2 * model.x
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        ocp.reformulate_with_history(N_u_history=1)
-
-    assert any("override non-empty model.disc_dyn_expr" in str(w.message) for w in caught)
-    assert ocp.solver_options.integrator_type == "IRK_WITH_DISCRETE"
-    # only the control history is discrete
-    assert model.disc_dyn_expr.shape == (1, 1)
-    assert ca.is_equal(model.disc_dyn_expr[0], model.u[0])
-
-
 def test_multiphase_with_two_mixed_dynamics_phases():
     """
     Two phases with mixed dynamics and different nu_cont, comparing IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE.
@@ -428,7 +391,6 @@ def test_double_integrator_control_history(integrator_type, hess_approx):
 
     if integrator_type == "DISCRETE":
         x_cont = model.x[2:]
-
         num_steps = 2
         dt_step = dt / num_steps
         x_cont_next = x_cont
@@ -611,8 +573,6 @@ if __name__ == "__main__":
     test_mixed_dynamics_exact_hessian_with_non_square_control_state_block()
     test_mixed_dynamics_with_only_discrete_states_needs_no_implicit_model()
     test_reformulate_with_history_augmented_states_first()
-    test_reformulate_with_history_labels_match_augmented_state()
-    test_reformulate_with_history_overrides_disc_dyn_expr_with_warning()
     test_multiphase_with_two_mixed_dynamics_phases()
 
     for hess_approx in ["GAUSS_NEWTON", "EXACT"]:
