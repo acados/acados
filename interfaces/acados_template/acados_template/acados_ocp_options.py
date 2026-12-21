@@ -1166,6 +1166,7 @@ class AcadosOcpOptions:
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
         When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
@@ -1178,10 +1179,10 @@ class AcadosOcpOptions:
 
     @qp_solver_t0_init.setter
     def qp_solver_t0_init(self, qp_solver_t0_init):
-        if qp_solver_t0_init in [0, 1, 2]:
+        if qp_solver_t0_init in [0, 1, 2, 3]:
             self.__qp_solver_t0_init = qp_solver_t0_init
         else:
-            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def tau_min(self):
@@ -2857,7 +2858,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     _fields = ['hpipm_mode'] + AcadosOcpQpOptions._fields + [
                'mu0', 't0_init', 'alpha_min', 'tol_dual_gap', 'reg_prim',
                'lam_min', 't_min', 'lam0_min', 't0_min', 'tau_min',
-               'm_safe', 'pred_corr', 'comp_res_exit', 'comp_res_pred', 'split_step',
+               'm_safe', 'pred_corr', 'mehr_prob', 'comp_res_exit', 'comp_res_pred', 'split_step',
                't_lam_min', 'update_fact_exit']
     _ocp_fields = ['ric_alg', 'comp_dual_sol_eq', 'var_init_scheme']
     _double_fields = AcadosOcpQpOptions._double_fields + [
@@ -2881,6 +2882,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         self.__tau_min = None
         self.__m_safe = None
         self.__pred_corr = None
+        self.__mehr_prob = None
         self.__comp_dual_sol_eq = None
         self.__comp_res_exit = None
         self.__comp_res_pred = None
@@ -2978,6 +2980,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
         When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
@@ -2990,10 +2993,10 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
     @t0_init.setter
     def t0_init(self, t0_init):
-        if t0_init in [0, 1, 2]:
+        if t0_init in [0, 1, 2, 3]:
             self.__t0_init = t0_init
         else:
-            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def alpha_min(self):
@@ -3166,6 +3169,26 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
             self.__pred_corr = pred_corr
         else:
             raise ValueError(f'Invalid pred_corr value. pred_corr must be in [0, 1], got {pred_corr}.')
+
+    @property
+    def mehr_prob(self):
+        """
+        HPIPM: use Mehrotra probing.
+        1: only at iterations with regularized Hessian,
+        2: always,
+        3: adaptive, at iterations with regularized Hessian, or in the first iterations / after a Hessian regularization occurred if the affine step is not long.
+
+        Type: int in [1, 2, 3]
+        Default: None
+        """
+        return self.__mehr_prob
+
+    @mehr_prob.setter
+    def mehr_prob(self, mehr_prob):
+        if mehr_prob in [1, 2, 3]:
+            self.__mehr_prob = mehr_prob
+        else:
+            raise ValueError(f'Invalid mehr_prob value. mehr_prob must be in [1, 2, 3], got {mehr_prob}.')
 
     @property
     def comp_dual_sol_eq(self):
