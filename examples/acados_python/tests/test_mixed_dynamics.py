@@ -5,10 +5,14 @@
 #
 # Licensed under the 2-Clause BSD License.
 
+import copy
+import warnings
+
 import casadi as ca
 import numpy as np
 
 from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpDims, AcadosOcpSolver
+from acados_template.gnsf import detect_gnsf_structure
 
 
 def f_cont(x_cont, u):
@@ -123,6 +127,86 @@ def test_mixed_dynamics_continuous_inputs_are_shortest_discrete_state_prefix():
             f"IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE iterates differ for discrete state index {discrete_state_index}."
 
 
+def test_mixed_dynamics_user_supplied_gnsf_model():
+    """
+    A gnsf_model provided together with f_impl_expr determines nu_cont: it may use more discrete states
+    than necessary, but not fewer than f_impl_expr depends on.
+    """
+    nx_discr, nx_cont, nu = 3, 2, 1
+    nx = nx_discr + nx_cont
+
+    def create_ocp(n_discr_gnsf):
+        # the continuous dynamics depend on the first two discrete states
+        model = AcadosModel()
+        model.name = f"mixed_dynamics_user_gnsf_{n_discr_gnsf}"
+        model.x = ca.SX.sym("x", nx)
+        model.xdot = ca.SX.sym("xdot", nx_cont)
+        model.u = ca.SX.sym("u", nu)
+        f_expl = f_cont(model.x[nx_discr:], model.u[0])
+        f_expl[1] += 0.5 * model.x[1]
+        model.f_impl_expr = f_expl - model.xdot
+        model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], 0.5 * model.x[1] + model.x[0], model.x[2] - model.x[1])
+
+        if n_discr_gnsf is not None:
+            model_gnsf = copy.copy(model)
+            dims_gnsf = AcadosOcpDims()
+            model_gnsf.make_consistent(dims_gnsf, mixed_dynamics=True)
+            model_gnsf.x = model.x[nx_discr:]
+            model_gnsf.u = ca.vertcat(model.u, model.x[:n_discr_gnsf])
+            dims_gnsf.nx = nx_cont
+            dims_gnsf.nu = nu + n_discr_gnsf
+            detect_gnsf_structure(model_gnsf, dims_gnsf)
+            model.gnsf_model = model_gnsf.gnsf_model
+
+        ocp = AcadosOcp()
+        ocp.model = model
+        ocp.solver_options.N_horizon = 5
+        ocp.solver_options.tf = 1.0
+        ocp.solver_options.integrator_type = "GNSF_WITH_DISCRETE"
+        ocp.solver_options.nlp_solver_type = "SQP"
+        ocp.cost.cost_type = "LINEAR_LS"
+        ocp.cost.Vx = np.eye(nx + nu)[:, :nx]
+        ocp.cost.Vu = np.eye(nx + nu)[:, nx:]
+        ocp.cost.W = np.eye(nx + nu)
+        ocp.cost.yref = np.zeros(nx + nu)
+        ocp.cost.cost_type_e = "LINEAR_LS"
+        ocp.cost.Vx_e = np.eye(nx)
+        ocp.cost.W_e = np.eye(nx)
+        ocp.cost.yref_e = np.zeros(nx)
+        ocp.constraints.x0 = np.array([1.0, -0.5, 0.3, 0.2, -0.1])
+        return ocp
+
+    # None: gnsf_model is detected automatically, 2: shortest prefix, 3: all discrete states
+    iterates = []
+    for n_discr_gnsf, expected_nu_cont in ((None, 3), (2, 3), (3, 4)):
+        solver = AcadosOcpSolver(create_ocp(n_discr_gnsf), verbose=False)
+        assert solver.ocp.dims.nu_cont == expected_nu_cont
+        status = solver.solve()
+        assert status == 0, f"solver returned status {status} for n_discr_gnsf = {n_discr_gnsf}"
+        iterates.append(solver.get_iterate())
+
+    for iterate in iterates[1:]:
+        assert iterates[0].allclose(iterate)
+
+    # gnsf_model misses a discrete state that f_impl_expr depends on.
+    # The model is taken without the dependency on x[1], as the detection would reject it otherwise.
+    ocp = create_ocp(None)
+    model_gnsf = copy.copy(ocp.model)
+    model_gnsf.f_impl_expr = ca.substitute(ocp.model.f_impl_expr, ocp.model.x[1], 0)
+    dims_gnsf = AcadosOcpDims()
+    model_gnsf.make_consistent(dims_gnsf, mixed_dynamics=True)
+    model_gnsf.x = ocp.model.x[nx_discr:]
+    dims_gnsf.nx = nx_cont
+    detect_gnsf_structure(model_gnsf, dims_gnsf)
+    ocp.model.gnsf_model = model_gnsf.gnsf_model
+    try:
+        ocp.model.make_consistent(AcadosOcpDims(), mixed_dynamics=True)
+    except ValueError as exc:
+        assert "gnsf_model.u must contain" in str(exc)
+    else:
+        raise AssertionError("gnsf_model with missing discrete-state input was accepted")
+
+
 def test_mixed_dynamics_dependency_detection_supports_mx():
     model = AcadosModel()
     model.name = "mixed_dynamics_mx_dependency"
@@ -221,18 +305,110 @@ def test_mixed_dynamics_exact_hessian_with_non_square_control_state_block():
 
 def test_reformulate_with_history_augmented_states_first():
     for symbol_type in (ca.SX, ca.MX):
-        model = AcadosModel()
+        ocp = AcadosOcp()
+        ocp.solver_options.integrator_type = "DISCRETE"
+        model = ocp.model
         model.x = symbol_type.sym("x", 2)
         model.u = symbol_type.sym("u", 1)
         model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], model.x[1] + 2)
 
-        x_blocks, u_blocks = model.reformulate_with_history(N_x_history=1, N_u_history=2)
+        x_blocks, u_blocks = ocp.reformulate_with_history(N_x_history=1, N_u_history=2)
         history = ca.Function(f"history_{symbol_type.__name__}", [model.x], [ca.vertcat(*x_blocks, *u_blocks)])
         step = ca.Function(f"step_{symbol_type.__name__}", [model.x, model.u], [model.disc_dyn_expr])
 
         x_aug = [10, 11, 20, 21, 30, 31]
         assert np.array_equal(np.asarray(history(x_aug)).reshape(-1), [10, 11, 20, 21])
         assert np.array_equal(np.asarray(step(x_aug, [3])).reshape(-1), [30, 31, 3, 20, 33, 33])
+
+
+def test_reformulate_with_history_labels_match_augmented_state():
+    for u_labels, expected_u_hist_labels in ((["a", "b"], ["b_prev1", "b_prev2"]), (None, ["u1_prev1", "u1_prev2"])):
+        ocp = AcadosOcp()
+        ocp.solver_options.integrator_type = "DISCRETE"
+        ocp.model.x = ca.SX.sym("x", 2)
+        ocp.model.u = ca.SX.sym("u", 2)
+        ocp.model.disc_dyn_expr = ocp.model.x + ocp.model.u
+        ocp.model.x_labels = ["p", "v"]
+        if u_labels is not None:
+            ocp.model.u_labels = u_labels
+
+        ocp.reformulate_with_history(N_x_history=1, N_u_history=2, idxu=np.array([1]))
+        # same order as the augmented state: state history, control history, original state
+        assert ocp.model.x_labels == ["p_prev1", "v_prev1"] + expected_u_hist_labels + ["p", "v"]
+
+
+def test_reformulate_with_history_overrides_disc_dyn_expr_with_warning():
+    ocp = AcadosOcp()
+    ocp.solver_options.integrator_type = "IRK"
+    model = ocp.model
+    model.x = ca.SX.sym("x", 2)
+    model.xdot = ca.SX.sym("xdot", 2)
+    model.u = ca.SX.sym("u", 1)
+    model.f_impl_expr = f_cont(model.x, model.u[0]) - model.xdot
+    model.disc_dyn_expr = 2 * model.x
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ocp.reformulate_with_history(N_u_history=1)
+
+    assert any("override non-empty model.disc_dyn_expr" in str(w.message) for w in caught)
+    assert ocp.solver_options.integrator_type == "IRK_WITH_DISCRETE"
+    # only the control history is discrete
+    assert model.disc_dyn_expr.shape == (1, 1)
+    assert ca.is_equal(model.disc_dyn_expr[0], model.u[0])
+
+
+def test_multiphase_with_two_mixed_dynamics_phases():
+    """
+    Two phases with mixed dynamics and different nu_cont, comparing IRK_WITH_DISCRETE and GNSF_WITH_DISCRETE.
+    """
+    nx, nu = 4, 1
+    N_list = [2, 3]
+    iterates = []
+    for integrator_types in (["IRK_WITH_DISCRETE", "IRK_WITH_DISCRETE"],
+                             ["GNSF_WITH_DISCRETE", "GNSF_WITH_DISCRETE"],
+                             ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"]):
+        mocp = AcadosMultiphaseOcp(N_list=N_list)
+        for phase_idx in range(2):
+            model = AcadosModel()
+            model.name = f"two_mixed_phases_{phase_idx}"
+            model.x = ca.SX.sym("x", nx)
+            model.xdot = ca.SX.sym("xdot", 2)
+            model.u = ca.SX.sym("u", nu)
+            f_expl = f_cont(model.x[2:], model.u[0])
+            f_expl[1] += 0.5 * model.x[phase_idx]
+            model.f_impl_expr = f_expl - model.xdot
+            model.disc_dyn_expr = ca.vertcat(model.u[0], model.x[0])
+
+            ocp = AcadosOcp()
+            ocp.model = model
+            ocp.cost.cost_type = "LINEAR_LS"
+            ocp.cost.Vx = np.eye(nx + nu)[:, :nx]
+            ocp.cost.Vu = np.eye(nx + nu)[:, nx:]
+            ocp.cost.W = np.eye(nx + nu)
+            ocp.cost.yref = np.zeros(nx + nu)
+            ocp.cost.cost_type_e = "LINEAR_LS"
+            ocp.cost.Vx_e = np.eye(nx)
+            ocp.cost.W_e = np.eye(nx)
+            ocp.cost.yref_e = np.zeros(nx)
+            if phase_idx == 0:
+                ocp.constraints.x0 = np.array([1.0, -0.5, 0.2, -0.1])
+            mocp.set_phase(ocp, phase_idx)
+
+        mocp.solver_options.tf = 1.0
+        mocp.solver_options.nlp_solver_type = "SQP"
+        mocp.solver_options.sim_method_num_stages = 4
+        mocp.solver_options.sim_method_num_steps = 2
+        mocp.mocp_opts.integrator_type = integrator_types
+
+        solver = AcadosOcpSolver(mocp, verbose=False)
+        assert [dims.nu_cont for dims in mocp.phases_dims] == [2, 3]
+        status = solver.solve()
+        assert status == 0, f"{integrator_types} returned status {status}"
+        iterates.append(solver.get_iterate())
+
+    for iterate in iterates[1:]:
+        assert iterates[0].allclose(iterate)
 
 
 def test_double_integrator_control_history(integrator_type, hess_approx):
@@ -429,10 +605,15 @@ if __name__ == "__main__":
 
     test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency()
     test_mixed_dynamics_continuous_inputs_are_shortest_discrete_state_prefix()
+    test_mixed_dynamics_user_supplied_gnsf_model()
     test_mixed_dynamics_dependency_detection_supports_mx()
     test_mixed_dynamics_dimension_check_precedes_mx_dependency_analysis()
     test_mixed_dynamics_exact_hessian_with_non_square_control_state_block()
     test_mixed_dynamics_with_only_discrete_states_needs_no_implicit_model()
+    test_reformulate_with_history_augmented_states_first()
+    test_reformulate_with_history_labels_match_augmented_state()
+    test_reformulate_with_history_overrides_disc_dyn_expr_with_warning()
+    test_multiphase_with_two_mixed_dynamics_phases()
 
     for hess_approx in ["GAUSS_NEWTON", "EXACT"]:
         iterate_ref, qp_ref = test_double_integrator_control_history(integrator_type = "DISCRETE", hess_approx=hess_approx)
