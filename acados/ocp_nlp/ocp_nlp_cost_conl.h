@@ -78,10 +78,7 @@ typedef struct
 {
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
     struct blasfeo_dmat W_chol;          // cholesky factor of hessian of outer loss function
-    struct blasfeo_dmat Jt_ux_tilde;     // inner Jacobian wrt ux (with algebraic elimination if nz > 0)
     struct blasfeo_dvec W_chol_diag;     // cholesky factor of hessian of outer loss function if Hessian is diagonal
-    struct blasfeo_dvec y_ref_prep;      // reference from last update_qp_matrices call
-    struct blasfeo_dvec outer_grad_prep; // outer loss gradient wrt residual from last update_qp_matrices call
     double outer_hess_is_diag;
 } ocp_nlp_cost_conl_memory;
 
@@ -105,7 +102,6 @@ typedef struct
     struct blasfeo_dmat tmp_nv_ny2;
     struct blasfeo_dmat S_forw_t;      // transposed forward sensitivities, (nx+nu) x nx, for integrator cost
     struct blasfeo_dvec tmp_ny;
-    struct blasfeo_dvec tmp_ny2;
     struct blasfeo_dvec tmp_2ns;
     struct blasfeo_dvec tmp_nunxnz;    // cost gradient wrt (u, x, z)
 } ocp_nlp_cost_conl_workspace;
