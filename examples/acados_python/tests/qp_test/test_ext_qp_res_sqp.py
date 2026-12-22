@@ -119,7 +119,3 @@ def run_solver(qp_solver: str) -> list[str]:
 def test_ext_qp_residuals(qp_solver):
     failures = run_solver(qp_solver)
     assert not failures, "\n".join(failures)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

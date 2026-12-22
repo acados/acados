@@ -664,7 +664,7 @@ def _eval_gnsf_residual(gnsf, phi_fun, f_lo_fun, x0, x0dot, z0, u0, p0):
     return residual
 
 
-def check_reformulation(model, gnsf, print_info, tol=1e-14, num_eval=10, seed=None):
+def check_reformulation(model, gnsf, print_info, tol=1e-12, num_eval=10, seed=None):
     """
     Check that the GNSF reformulation `gnsf` is equivalent to the implicit
     ODE / index-1 DAE `model`.

@@ -118,4 +118,3 @@ def test_regularization(regularize_method):
 
     # clear solver
     ocp_solver = None
-

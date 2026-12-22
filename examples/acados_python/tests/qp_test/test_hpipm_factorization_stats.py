@@ -240,7 +240,3 @@ def test_hpipm_sqp_lq_fallback(lq_fact, tmp_path):
             "lq_fact=2 should use LQ for every HPIPM iteration; "
             f"lq={lq_iterations}, qp_iter={qp_iterations}"
         )
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

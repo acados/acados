@@ -88,13 +88,3 @@ def test_shared_slack_condensation_lq(nux, side, mode, expected_lq):
     np.testing.assert_array_equal(iteration_stats[:, 14], 0)
     # no itref corr
     np.testing.assert_array_equal(iteration_stats[:, 15], 0)
-
-def main():
-    for nux in NUX_SIZES:
-        for side in ("lower", "upper"):
-            for mode, expected_lq in FACTORIZATION_MODES:
-                test_shared_slack_condensation_lq(nux, side, mode, expected_lq)
-
-
-if __name__ == "__main__":
-    main()

@@ -136,7 +136,3 @@ def test_qp_problem(qp_solver, json_path):
     print_summary(results, qp_solver)
     status = results[0][1]
     assert status == 0, f"{qp_solver}: {json_path.name} (status {status})"
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

@@ -115,7 +115,3 @@ def test_detected_constraint_structure_matches_bounds(constraint_type):
 
     np.testing.assert_allclose(sim_x, sim_x_reference, atol=1e-6, rtol=0)
     np.testing.assert_allclose(sim_u, sim_u_reference, atol=1e-6, rtol=0)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

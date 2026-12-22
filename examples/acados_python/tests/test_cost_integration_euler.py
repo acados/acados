@@ -220,7 +220,3 @@ def test_multiphase_cost_integration_matches_euler():
         ["NONLINEAR_LS", "CONVEX_OVER_NONLINEAR"],
     )
     compare_iterates("MOCP with ERK cost integration", reference_iterate, iterate, atol=1e-6)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

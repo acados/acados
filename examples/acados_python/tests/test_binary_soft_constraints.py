@@ -9,7 +9,6 @@
 # the slacks have to cover the violation of the soft constraints.
 
 import numpy as np
-import pytest
 import casadi as ca
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 
@@ -78,7 +77,3 @@ def test_binary_soft_constraints():
     np.testing.assert_allclose(it.su, violation, rtol=0, atol=1e-8)
     np.testing.assert_allclose(it.sl, np.zeros(N-1), rtol=0, atol=1e-8)
     print(f'cost {cost:.6f}, relaxed {cost_relaxed:.6f}')
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

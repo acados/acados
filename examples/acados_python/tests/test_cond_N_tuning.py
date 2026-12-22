@@ -134,7 +134,3 @@ def test_refuses_full_condensing():
     solver.solve()
     with pytest.raises(ValueError):
         tune_qp_solver_cond_N(solver)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

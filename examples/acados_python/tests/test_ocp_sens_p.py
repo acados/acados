@@ -127,7 +127,3 @@ def test_ocp_parameter_sensitivities(integrator_type):
 
     del ocp_solver
     del sim_solver
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
