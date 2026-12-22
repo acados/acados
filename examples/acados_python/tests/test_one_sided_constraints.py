@@ -119,7 +119,7 @@ def run_one_sided_experiment(
     simU0[:] = iterate.u
     solutions = [ocp_solver.get_flat_iterate()]
 
-    lambdas = [ocp_solver.get(i, "lam") for i in range(1, N_horizon)]
+    lambdas = iterate.lam[1:N_horizon]
     for lam in lambdas:
         assert np.all(lam >= 0)
 

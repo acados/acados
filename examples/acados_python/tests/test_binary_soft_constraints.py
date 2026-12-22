@@ -72,12 +72,10 @@ def test_binary_soft_constraints():
     assert abs(cost - cost_relaxed) <= 1e-6 * max(1, cost_relaxed), f'cost {cost} != relaxed {cost_relaxed}'
 
     # slacks: the violation of the soft constraint x <= UB
-    for t in range(1, N):
-        x = solver.get(t, 'x')[0]
-        su = solver.get(t, 'su')[0]
-        sl = solver.get(t, 'sl')[0]
-        assert abs(su - max(0, x - UB)) <= 1e-8, f'stage {t}: su = {su}, x - UB = {x - UB}'
-        assert abs(sl) <= 1e-8, f'stage {t}: sl = {sl}'
+    # NOTE: nx = 1 and only the stages 1, ..., N-1 have a slack
+    violation = np.maximum(0, it.x[1:N] - UB)
+    np.testing.assert_allclose(it.su, violation, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(it.sl, np.zeros(N-1), rtol=0, atol=1e-8)
     print(f'cost {cost:.6f}, relaxed {cost_relaxed:.6f}')
 
 

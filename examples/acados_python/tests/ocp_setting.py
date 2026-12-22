@@ -312,16 +312,15 @@ else:
     W = scipy.linalg.block_diag(Q, R)
 
     for i in range(N):
-        x = ocp_solver.get(i, "x")
-        u = ocp_solver.get(i, "u")
+        x = iterate.x[i]
+        u = iterate.u[i]
 
         y = Vx @ x + Vu @ u
         cost =  0.5 * (y.T @ W @ y)
         # print("stage ", i, " y ", y, " unscaled cost acados style ", cost, "scaled ", cost * Tf/N)
         total_cost += Tf/N * cost
 
-    i = N
-    x = ocp_solver.get(i, "x")
+    x = iterate.x[N]
     cost = .5 * (x.T @ Q @ x)
     # print("stage ", i, " x ", x, " unscaled cost acados style ", cost, "scaled ", cost * Tf/N)
     total_cost += cost

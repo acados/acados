@@ -83,7 +83,9 @@ def solve(solver: AcadosOcpSolver, variant, x0, lower, upper):
     solver.set(0, 'lbx', x0)
     solver.set(0, 'ubx', x0)
     status = solver.solve()
-    z = [solver.get(t, 'x')[1] if variant == 'x' else solver.get(t, 'u')[1] for t in stages]
+    iterate = solver.get_iterate()
+    values = iterate.x if variant == 'x' else iterate.u
+    z = [values[t][1] for t in stages]
     return status, solver.get_cost(), np.array(z)
 
 
