@@ -802,12 +802,19 @@ int ocp_qp_daqp(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *m
     acados_timer tot_timer, qp_timer, interface_timer;
     acados_tic(&tot_timer);
 
-    // not supported: inputs at the last stage
+    // not supported: inputs at the last stage, and slacks that soften several constraints
     int unsupported = dims->nu[dims->N] > 0;
-
+    for (int t = 0; t <= dims->N; t++)
+    {
+        int nbg = dims->nb[t] + dims->ng[t];
+        for (int i = 0; i < nbg; i++)
+            for (int k = i+1; k < nbg; k++)
+                if (qp_in->idxs_rev[t][i] >= 0 && qp_in->idxs_rev[t][i] == qp_in->idxs_rev[t][k])
+                    unsupported = 1;
+    }
     if (unsupported)
     {
-        printf("\nerror: ocp_qp_daqp: nu[N] > 0 not supported\n");
+        printf("\nerror: ocp_qp_daqp: nu[N] > 0, and slacks of several constraints, are not supported\n");
         mem->status = ACADOS_UNKNOWN;
         return ACADOS_UNKNOWN;
     }
