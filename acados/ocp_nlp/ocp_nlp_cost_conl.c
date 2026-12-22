@@ -728,10 +728,10 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
             printf("ocp_nlp_cost_conl_compute_gradient: conl_cost_fun_grad not set.\n");
             exit(1);
         }
-        ext_fun_arg_t conl_fun_jac_hess_type_in[5];
-        void *conl_fun_jac_hess_in[5];
-        ext_fun_arg_t conl_fun_jac_hess_type_out[6];
-        void *conl_fun_jac_hess_out[6];
+        ext_fun_arg_t conl_cost_fun_grad_type_in[5];
+        void *conl_cost_fun_grad_in[5];
+        ext_fun_arg_t conl_cost_fun_grad_type_out[6];
+        void *conl_cost_fun_grad_out[6];
 
         // INPUT
         struct blasfeo_dvec_args x_in;  // input x
@@ -742,29 +742,29 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
         u_in.x = memory->common->ux;
         u_in.xi = 0;
 
-        conl_fun_jac_hess_type_in[0] = BLASFEO_DVEC_ARGS;
-        conl_fun_jac_hess_in[0] = &x_in;
-        conl_fun_jac_hess_type_in[1] = BLASFEO_DVEC_ARGS;
-        conl_fun_jac_hess_in[1] = &u_in;
+        conl_cost_fun_grad_type_in[0] = BLASFEO_DVEC_ARGS;
+        conl_cost_fun_grad_in[0] = &x_in;
+        conl_cost_fun_grad_type_in[1] = BLASFEO_DVEC_ARGS;
+        conl_cost_fun_grad_in[1] = &u_in;
 
-        conl_fun_jac_hess_type_in[2] = BLASFEO_DVEC;
-        conl_fun_jac_hess_in[2] = memory->common->z_alg;
-        conl_fun_jac_hess_type_in[3] = BLASFEO_DVEC;
-        conl_fun_jac_hess_in[3] = &model->y_ref;
+        conl_cost_fun_grad_type_in[2] = BLASFEO_DVEC;
+        conl_cost_fun_grad_in[2] = memory->common->z_alg;
+        conl_cost_fun_grad_type_in[3] = BLASFEO_DVEC;
+        conl_cost_fun_grad_in[3] = &model->y_ref;
 
-        conl_fun_jac_hess_type_in[4] = COLMAJ;
-        conl_fun_jac_hess_in[4] = &model->t;
+        conl_cost_fun_grad_type_in[4] = COLMAJ;
+        conl_cost_fun_grad_in[4] = &model->t;
 
         // OUTPUT
-        conl_fun_jac_hess_type_out[0] = COLMAJ;
-        conl_fun_jac_hess_out[0] = &memory->common->fun;         // fun: scalar
+        conl_cost_fun_grad_type_out[0] = COLMAJ;
+        conl_cost_fun_grad_out[0] = &memory->common->fun;
 
-        conl_fun_jac_hess_type_out[1] = BLASFEO_DVEC;
-        conl_fun_jac_hess_out[1] = &work->tmp_nunxnz;    // gradient wrt (u, x, z)
+        conl_cost_fun_grad_type_out[1] = BLASFEO_DVEC;
+        conl_cost_fun_grad_out[1] = &work->tmp_nunxnz; // gradient wrt (u, x, z)
 
         // evaluate external function
-        model->conl_cost_fun_grad->evaluate(model->conl_cost_fun_grad, conl_fun_jac_hess_type_in,
-                                            conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
+        model->conl_cost_fun_grad->evaluate(model->conl_cost_fun_grad, conl_cost_fun_grad_type_in,
+                                            conl_cost_fun_grad_in, conl_cost_fun_grad_type_out, conl_cost_fun_grad_out);
 
         // grad = grad_ux + dzdux_tran * grad_z
         blasfeo_dveccp(nu+nx, &work->tmp_nunxnz, 0, &memory->common->grad, 0);
@@ -775,7 +775,6 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
         }
     }
 
-    // slack update gradient
     cost_common_update_gradient_with_slacks_and_scale(dims, model->common, memory->common);
 
     return;
