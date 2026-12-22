@@ -14,7 +14,7 @@
 ``` -->
 
 `acados_template` is a Python package that can be used to specify optimal control problems from Python and to generate self-contained C code to solve them using `acados`.
-The `pip` package is based on templated code (C files, Header files and Makefiles), which are rendered from Python using the templating engine `Tera`.
+The `pip` package is based on templated code (C files, Header files and Makefiles), which are rendered from Python using the template engine `Tera`.
 The generated C code can be compiled into a self-contained C library that can be deployed on an embedded system.
 
 One can interact with the generated solver using the Python wrapper.
@@ -26,7 +26,7 @@ Examples for Python can be found in the [folder `examples/acados_python` of the 
 
 ## Optimal Control Problem description
 The Python interface relies on the same problem formulation as the MATLAB interface [see here](https://github.com/acados/acados/blob/main/docs/problem_formulation/problem_formulation_ocp_mex.pdf).
-Currently, all tests are run with Python 3.10, while we aim to support Python >= 3.8.
+Currently, all tests are run with Python 3.12, while we aim to support Python >= 3.11.
 
 ## Installation
 1. Compile and install `acados` as a shared library by following the [`CMake` installation instructions](../installation/index.md).
@@ -39,7 +39,7 @@ Currently, all tests are run with Python 3.10, while we aim to support Python >=
     source env/bin/activate
     ```
     Note: There are known path issues with more high level virtual environment managers. Such as `conda`, `miniconda`, `Pycharm`.
-    It is not recommended to use them.
+    It is not recommended using them.
     However, if you need to do so and have issues, please have a look in the [`acados` forum](https://discourse.acados.org/).
 
 2. Install `acados_template` Python package:
@@ -97,7 +97,7 @@ to start VS-Code in the current folder.
 
 The Python interface of acados can run natively under Windows using the CMake process.
 Take a look at the [CMake installation instructions for Workflow with Microsoft Visual C Compiler (MSVC)](../installation/index.html#workflow-with-microsoft-visual-c-compiler-msvc).
-We suggest to get started with the example
+We suggest getting started with the example
 `<acados_root>/examples/acados_python/getting_started/minimal_example_ocp_cmake.py`. It uses CMake instead of Make by providing an instance of the [CMakeBuilder class](#acados_template.builders.CMakeBuilder) to the constructor of [`AcadosOcpSolver`](#acados_template.acados_ocp_solver.AcadosOcpSolver) or [`AcadosSimSolver`](#acados_template.acados_sim_solver.AcadosSimSolver). Depending on your Visual Studio Version the CMake generator might have to be adapted (see [`CMakeBuilder.generator`](#acados_template.builders.CMakeBuilder.generator)).
 
 ## Overview
