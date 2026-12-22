@@ -91,21 +91,13 @@ def test_not_supported(nlp_solver_type: str, globalization: str):
     print(f"\ntesting that force_full_step is rejected for {nlp_solver_type}")
     key = f'ffs_{nlp_solver_type}'.lower()
     # at solver creation
-    try:
+    with pytest.raises(NotImplementedError):
         create_solver(nlp_solver_type, globalization, key, force_full_step=True)
-    except NotImplementedError as e:
-        print(f"got expected error: {e}")
-    else:
-        raise AssertionError(f"creating a {nlp_solver_type} solver with force_full_step=True should fail")
 
     # at runtime
     solver = create_solver(nlp_solver_type, globalization, key)
-    try:
+    with pytest.raises(NotImplementedError):
         solver.options_set('force_full_step', True)
-    except NotImplementedError as e:
-        print(f"got expected error: {e}")
-    else:
-        raise AssertionError(f"setting force_full_step=True for a {nlp_solver_type} solver should fail")
 
     # setting the default value is fine
     solver.options_set('force_full_step', False)

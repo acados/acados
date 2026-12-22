@@ -325,7 +325,8 @@ def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, m
     if nx_cont is None or nu_cont is None or nu_cont <= casadi_length(model.u):
         u = model.u
     else:
-        u = ca.vertcat(model.u, model.x[:-nx_cont])
+        # controls of the continuous dynamics: u and the first nu_cont - nu discrete states
+        u = ca.vertcat(model.u, model.x[:nu_cont - casadi_length(model.u)])
 
     z = model.z
     p = model.p

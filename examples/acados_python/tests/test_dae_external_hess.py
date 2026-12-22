@@ -141,13 +141,8 @@ def test_external_cost_custom_hessian_wrong_shape():
     ocp.model.cost_expr_ext_cost = 0.5 * (model.x**2 + model.u**2 + model.z**2)
     ocp.model.cost_expr_ext_cost_custom_hess = ca.SX.eye(4)
     ocp.constraints.x0 = np.array([0.7])
-    try:
+    with pytest.raises(ValueError, match="should have shape"):
         AcadosOcpSolver(ocp, verbose=False)
-    except ValueError as exc:
-        assert "should have shape" in str(exc), str(exc)
-    else:
-        raise AssertionError("custom Hessian of wrong shape was accepted")
-    print("test_external_cost_custom_hessian_wrong_shape: passed.")
 
 
 if __name__ == "__main__":

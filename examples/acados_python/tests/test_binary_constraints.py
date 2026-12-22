@@ -159,22 +159,16 @@ def test_binary_constraints(variant):
 
     # the options of binary constraints with another QP solver: an error (not an exit of the QP solver)
     for field in ['qp_binary_horizon', 'qp_rel_subopt', 'qp_abs_subopt']:
-        try:
+        with pytest.raises(ValueError):
             reference.options_set(field, 1)
-        except ValueError:
-            continue
-        raise AssertionError(f'expected a ValueError for {field} with FULL_CONDENSING_DAQP')
 
 
 def test_binary_errors():
     def expect_error(modify):
         ocp = create_ocp('u', 'PARTIAL_CONDENSING_DAQP')
         modify(ocp)
-        try:
+        with pytest.raises(ValueError):
             ocp.make_consistent()
-        except ValueError:
-            return
-        raise AssertionError('expected a ValueError')
 
     expect_error(lambda ocp: setattr(ocp.constraints, 'idxbinu', np.array([2])))  # no bound
     expect_error(lambda ocp: setattr(ocp.constraints, 'idxbing', np.array([0])))  # no general constraint
@@ -186,11 +180,8 @@ def test_binary_errors():
     for field, value in [('qp_solver_binary_horizon', 0), ('qp_solver_rel_subopt', 0.1), ('qp_solver_abs_subopt', 0.1)]:
         ocp = create_ocp('u', 'PARTIAL_CONDENSING_HPIPM')
         setattr(ocp.solver_options, field, value)
-        try:
+        with pytest.raises(ValueError):
             ocp.make_consistent()
-        except ValueError:
-            continue
-        raise AssertionError(f'expected a ValueError for {field} with PARTIAL_CONDENSING_HPIPM')
 
 
 def test_binary_options():
