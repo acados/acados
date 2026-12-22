@@ -554,7 +554,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_OSQP
+        python test_qp_solver.py -k PARTIAL_CONDENSING_OSQP
 
     - name: python_CLARABEL_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -562,7 +562,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_CLARABEL
+        python test_qp_solver.py -k PARTIAL_CONDENSING_CLARABEL
 
     - name: python_load_ocp_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -570,7 +570,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_HPIPM
+        python test_qp_solver.py -k PARTIAL_CONDENSING_HPIPM
         python load_ocp.py
 
   python_octave_transfer:

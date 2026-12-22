@@ -1,3 +1,11 @@
+/*
+ * Copyright (c) The acados authors.
+ *
+ * This file is part of acados.
+ *
+ * Licensed under the 2-Clause BSD License.
+ */
+
 // C++ (and CasADi) from here on
 #include <casadi/casadi.hpp>
 #include "include/external_ode_casadi.h"
