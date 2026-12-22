@@ -1,3 +1,10 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 import warnings
 from acados_template import AcadosOcp, AcadosOcpSolver
 
@@ -15,5 +22,6 @@ def create_solver_from_json(json_file):
 
 
 if __name__ == "__main__":
-    json_file = "acados_ocp.json"
+    # created by test_qp_solver.py
+    json_file = "c_generated_code/acados_ocp.json"
     create_solver_from_json(json_file)

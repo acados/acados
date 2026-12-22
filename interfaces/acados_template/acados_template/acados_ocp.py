@@ -2950,7 +2950,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.", UserWarning, stacklevel=2)
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -2961,13 +2961,14 @@ class AcadosOcp:
             new_labels = []
             for i in range(1, N_x_history + 1):
                 new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
-            new_labels += list(x_labels)
             u_labels = getattr(self.model, "u_labels", None)
             if u_labels is not None and len(u_labels) == nu:
                 for i in range(1, N_u_history + 1):
                     new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
             else:
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            # the original state comes last
+            new_labels += list(x_labels)
             self.model.x_labels = new_labels
 
         return (x_blocks, u_blocks)

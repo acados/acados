@@ -7,10 +7,12 @@
 
 # Closed-loop NMPC (swing-up of a pendulum with SQP_RTI): DAQP has to give the same trajectories as HPIPM.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
+from test_paths import add_example_paths
+
+add_example_paths()
 
 import numpy as np
+import pytest
 from casadi import vertcat
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSim, AcadosSimSolver
 from pendulum_model import export_pendulum_ode_model
@@ -63,21 +65,30 @@ def simulate(qp_solver: str, integrator: AcadosSimSolver):
     return np.array(x_traj), np.array(u_traj)
 
 
-def main():
-    integrator = AcadosSimSolver(AcadosSim.from_ocp(create_ocp('PARTIAL_CONDENSING_HPIPM')), verbose=False)
+@pytest.fixture(scope="module")
+def integrator():
+    return AcadosSimSolver(AcadosSim.from_ocp(create_ocp('PARTIAL_CONDENSING_HPIPM')), verbose=False)
+
+
+@pytest.fixture(scope="module")
+def reference(integrator):
     x_ref, u_ref = simulate('PARTIAL_CONDENSING_HPIPM', integrator)
 
     # make sure that the comparison is meaningful
     assert np.max(np.abs(u_ref)) > FMAX - 1e-3, "input bounds are never active"
     assert np.max(np.abs(x_ref[:, 2])) > VMAX - 1e-2, "velocity bounds are never active"
     assert np.max(np.abs(x_ref[-1])) < 0.1, "pendulum is not stabilized"
-
-    for qp_solver in ['PARTIAL_CONDENSING_DAQP', 'FULL_CONDENSING_DAQP']:
-        x_traj, u_traj = simulate(qp_solver, integrator)
-        diff_x, diff_u = np.max(np.abs(x_traj - x_ref)), np.max(np.abs(u_traj - u_ref))
-        print(f"{qp_solver}: max difference to HPIPM: x {diff_x:.1e}, u {diff_u:.1e}")
-        assert diff_x < TOL and diff_u < TOL * FMAX, f"closed loop with {qp_solver} differs from HPIPM"
+    return x_ref, u_ref
 
 
-if __name__ == '__main__':
-    main()
+@pytest.mark.parametrize("qp_solver", ['PARTIAL_CONDENSING_DAQP', 'FULL_CONDENSING_DAQP'])
+def test_closed_loop_matches_hpipm(qp_solver, integrator, reference):
+    x_ref, u_ref = reference
+    x_traj, u_traj = simulate(qp_solver, integrator)
+    diff_x, diff_u = np.max(np.abs(x_traj - x_ref)), np.max(np.abs(u_traj - u_ref))
+    print(f"{qp_solver}: max difference to HPIPM: x {diff_x:.1e}, u {diff_u:.1e}")
+    assert diff_x < TOL and diff_u < TOL * FMAX, f"closed loop with {qp_solver} differs from HPIPM"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

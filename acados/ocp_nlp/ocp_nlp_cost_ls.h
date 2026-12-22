@@ -50,6 +50,7 @@ typedef struct
     double outer_hess_is_diag;
     int W_changed;                      ///< flag indicating whether W has changed and needs to be refactorized
     int Cyt_or_scaling_changed;         ///< flag indicating whether Cyt or scaling has changed and Hessian needs to be recomputed
+    int y_ref_changed;                  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_ls_model;
 
 //
@@ -87,8 +88,10 @@ typedef struct
 {
     struct blasfeo_dmat hess;           ///< hessian of cost function
     struct blasfeo_dmat W_chol;         ///< cholesky factor of weight matrix
+    struct blasfeo_dmat Cyt_tilde;      ///< updated Cyt (after z elimination)
     struct blasfeo_dvec W_chol_diag;    ///< W_chol_diag
     struct blasfeo_dvec res;            ///< ls residual r(x)
+    struct blasfeo_dvec y_eval;         ///< cached output evaluation without y_ref
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_ls_memory;
 
@@ -108,7 +111,6 @@ void *ocp_nlp_cost_ls_memory_get(void *memory_, const char *field);
 typedef struct
 {
     struct blasfeo_dmat tmp_nv_ny;   // temporary matrix of dimensions nv, ny
-    struct blasfeo_dmat Cyt_tilde;   // updated Cyt (after z elimination)
     struct blasfeo_dmat dzdux_tran;  // derivatives of z wrt u and x (tran)
     struct blasfeo_dvec tmp_ny;      // temporary vector of dimension ny
     struct blasfeo_dvec tmp_2ns;     // temporary vector of dimension ny
@@ -138,6 +140,9 @@ void ocp_nlp_cost_ls_initialize(void *config_, void *dims, void *model_, void *o
 //
 void ocp_nlp_cost_ls_update_qp_matrices(void *config_, void *dims, void *model_,
                                         void *opts_, void *memory_, void *work_);
+//
+void ocp_nlp_cost_ls_update_qp_vectors(void *config_, void *dims, void *model_,
+                                       void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_ls_compute_fun(void *config_, void *dims, void *model_, void *opts_,
                                  void *memory_, void *work_);
