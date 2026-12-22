@@ -84,6 +84,10 @@ def test_shared_slack_condensation_lq(nux, side, mode, expected_lq):
     iteration_stats = solver.get_stats("statistics")[1:iterations + 1]
     np.testing.assert_array_equal(iteration_stats[:, 13], expected_lq)
 
+    # no itref pred
+    np.testing.assert_array_equal(iteration_stats[:, 14], 0)
+    # no itref corr
+    np.testing.assert_array_equal(iteration_stats[:, 15], 0)
 
 def main():
     for nux in NUX_SIZES:
