@@ -1122,7 +1122,7 @@ jobs:
         cat Testing/Temporary/LastTest.log || true
 
 # ===== ROS TESTS =====
-  ros2_humble_test:
+  ros2_test:
     needs: call_core_build
     runs-on: ubuntu-24.04
 
@@ -1132,9 +1132,9 @@ jobs:
       with:
         submodules: 'recursive'
 
-    - name: Install ROS2 Humble
+    - name: Install ROS2
       working-directory: ${{ github.workspace }}
-      run: ${{ github.workspace }}/.github/linux/install_ros2_humble.sh
+      run: ${{ github.workspace }}/.github/linux/install_ros2.sh
       shell: bash
 
     - name: Setup Test Environment
