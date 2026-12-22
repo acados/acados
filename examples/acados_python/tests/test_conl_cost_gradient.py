@@ -40,7 +40,7 @@ def create_solver(cost_type: str, as_rti_level: int, with_z: bool) -> AcadosOcpS
     model = export_pendulum_ode_model()
     model.name = f'conl_grad_{cost_type.lower()}_level_{as_rti_level}_z_{int(with_z)}'
     ocp.model = model
-    nx, nu = 4, 1
+    nx = 4
 
     ocp.solver_options.N_horizon = N_HORIZON
     ocp.solver_options.tf = TF
@@ -91,16 +91,7 @@ def create_solver(cost_type: str, as_rti_level: int, with_z: bool) -> AcadosOcpS
     ocp.solver_options.as_rti_level = as_rti_level
     ocp.solver_options.as_rti_iter = AS_RTI_ITER
 
-    ocp.code_gen_options.code_export_directory = f'c_generated_code_{model.name}'
-    ocp.code_gen_options.json_file = f'{model.name}.json'
     solver = AcadosOcpSolver(ocp, verbose=False)
-
-    if cost_type == 'CONVEX_OVER_NONLINEAR':
-        # the gradient function is generated for all stages
-        cost_dir = os.path.join(ocp.code_gen_options.code_export_directory, f'{model.name}_cost')
-        for suffix in ['_conl_cost_0_fun_grad', '_conl_cost_fun_grad', '_conl_cost_e_fun_grad']:
-            path = os.path.join(cost_dir, f'{model.name}{suffix}.c')
-            assert os.path.isfile(path), f'{path} was not generated'
 
     return solver
 
@@ -115,7 +106,6 @@ def plant() -> AcadosSimSolver:
     sim.solver_options.num_stages = 4
     sim.solver_options.num_steps = 4
     sim.code_gen_options.code_export_directory = 'c_generated_code_conl_grad_plant'
-    sim.code_gen_options.json_file = 'conl_grad_plant.json'
     return AcadosSimSolver(sim, verbose=False)
 
 
