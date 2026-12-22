@@ -9,14 +9,18 @@
 #
 # The gradient of a CONVEX_OVER_NONLINEAR cost is evaluated with the generated function
 # conl_cost_fun_jac, which does not evaluate the outer Hessian.
-# The cost gradient alone is computed by AS-RTI level C and D, so a CONVEX_OVER_NONLINEAR cost
+# AS-RTI level C updates the cost gradient without updating the Hessian, so it uses this function.
+# (Level D performs full SQP iterations, which use conl_cost_fun_jac_hess.) A CONVEX_OVER_NONLINEAR cost
 # psi(r) = 0.5 * r^T W r must give the same closed loop as the equivalent EXTERNAL cost.
 # As y = (x, u) is linear, the exact Hessian of the EXTERNAL cost equals the Gauss-Newton Hessian.
 
-import os
-import sys
-sys.path.insert(0, '../getting_started')
+from test_paths import add_example_paths
 
+add_example_paths()
+
+import os
+
+import pytest
 import numpy as np
 import casadi as ca
 
@@ -27,6 +31,7 @@ N_HORIZON = 40
 TF = 0.8
 FMAX = 80.0
 N_SIM = 20
+AS_RTI_LEVEL = 2  # level C
 AS_RTI_ITER = 3
 
 
@@ -92,7 +97,8 @@ def create_solver(cost_type: str, as_rti_level: int) -> AcadosOcpSolver:
     return solver
 
 
-def create_plant() -> AcadosSimSolver:
+@pytest.fixture(scope="module")
+def plant() -> AcadosSimSolver:
     sim = AcadosSim()
     sim.model = export_pendulum_ode_model()
     sim.model.name = 'conl_grad_plant'
@@ -126,16 +132,12 @@ def closed_loop(cost_type: str, as_rti_level: int, plant: AcadosSimSolver) -> np
     return u_traj
 
 
-def main():
-    # AS-RTI level C (2) and D (3) compute the cost gradient without updating the Hessian
-    plant = create_plant()
-    for as_rti_level in [2, 3]:
-        u_ext = closed_loop('EXTERNAL', as_rti_level, plant)
-        u_conl = closed_loop('CONVEX_OVER_NONLINEAR', as_rti_level, plant)
-        assert np.allclose(u_ext, u_conl, rtol=1e-6, atol=1e-6), \
-            f'AS-RTI level {as_rti_level}: CONVEX_OVER_NONLINEAR and EXTERNAL differ:\n{u_conl}\n{u_ext}'
-    print('test_conl_cost_gradient: SUCCESS')
+def test_conl_matches_external(plant):
+    u_ext = closed_loop('EXTERNAL', AS_RTI_LEVEL, plant)
+    u_conl = closed_loop('CONVEX_OVER_NONLINEAR', AS_RTI_LEVEL, plant)
+    assert np.allclose(u_ext, u_conl, rtol=1e-6, atol=1e-6), \
+        f'CONVEX_OVER_NONLINEAR and EXTERNAL differ:\n{u_conl}\n{u_ext}'
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

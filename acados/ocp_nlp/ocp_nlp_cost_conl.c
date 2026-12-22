@@ -774,9 +774,6 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
                                                     conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
         }
 
-        // hessian of outer loss function
-        // blasfeo_dpotrf_l(ny, &work->W, 0, 0, &memory->W_chol, 0, 0);
-
         if (nz > 0)
         {
             // tmp_nv_ny = Jt_ux + dzdux_tran * Jt_z
