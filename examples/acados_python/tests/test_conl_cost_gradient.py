@@ -83,7 +83,6 @@ def create_solver(cost_type: str, with_z: bool) -> AcadosOcpSolver:
     ocp.constraints.ubu = np.array([FMAX])
 
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_HPIPM'
-    ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.integrator_type = 'IRK'
     ocp.solver_options.sim_method_newton_iter = 10
     ocp.solver_options.qp_solver_cond_N = N_HORIZON
@@ -105,7 +104,6 @@ def plant() -> AcadosSimSolver:
     sim.solver_options.integrator_type = 'IRK'
     sim.solver_options.num_stages = 4
     sim.solver_options.num_steps = 4
-    sim.code_gen_options.code_export_directory = 'c_generated_code_conl_grad_plant'
     return AcadosSimSolver(sim, verbose=False)
 
 
@@ -137,6 +135,3 @@ def test_conl_matches_external(with_z, plant):
     assert np.allclose(u_ext, u_conl, rtol=1e-6, atol=1e-6), \
         f'CONVEX_OVER_NONLINEAR and EXTERNAL differ:\n{u_conl}\n{u_ext}'
 
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
