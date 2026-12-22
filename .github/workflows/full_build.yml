@@ -64,6 +64,7 @@ jobs:
         pytest test_hpipm_factorization_stats.py
         pytest test_simplex_feas_detect.py
         pytest test_ext_qp_res_sqp.py
+        pytest test_hpipm_shared_slack.py
         pytest test_qp_problem_collection.py
 
     - name: tests
@@ -745,6 +746,7 @@ jobs:
         python test_solution_sens_and_exact_hess.py --parametric-x0 --no-show
         python forw_vs_adj_param_sens.py
         python smooth_policy_gradients.py
+        pytest test_daqp_solution_sens.py
         cd ${{ github.workspace }}/examples/acados_python/solution_sensitivities_convex_example
         python value_gradient_example_linear.py
         python batch_adjoint_solution_sensitivity_example.py

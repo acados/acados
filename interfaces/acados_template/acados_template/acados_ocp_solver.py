@@ -625,10 +625,13 @@ class AcadosOcpSolver:
 
         To obtain accurate solution sensitivities from acados, this function should be called before calling `eval_solution_sensitivity`, or `eval_adjoint_solution_sensitivity()`.
 
-        This is only implemented for HPIPM QP solver without condensing.
+        This is only implemented for HPIPM and PARTIAL_CONDENSING_DAQP without condensing.
         """
-        if self.ocp.solver_options.qp_solver not in ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM']:
-            raise NotImplementedError('This function is only implemented for PARTIAL_CONDENSING_HPIPM and FULL_CONDENSING_HPIPM!')
+        if self.ocp.solver_options.qp_solver not in ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+            raise NotImplementedError('This function is only implemented for PARTIAL_CONDENSING_HPIPM, FULL_CONDENSING_HPIPM and PARTIAL_CONDENSING_DAQP!')
+        opts = self.ocp.code_gen_options
+        if self.ocp.solver_options.qp_solver == 'PARTIAL_CONDENSING_DAQP' and not (opts.with_solution_sens_wrt_params_forw or opts.with_solution_sens_wrt_params_adj):
+            raise ValueError("Solution sensitivities with PARTIAL_CONDENSING_DAQP are only available if with_solution_sens_wrt_params_forw or with_solution_sens_wrt_params_adj is set to True.")
 
         self._status = getattr(self.shared_lib, f"{self.ocp.name}_acados_setup_qp_matrices_and_factorize")(self.capsule)
 
@@ -833,7 +836,7 @@ class AcadosOcpSolver:
         Computes and returns the hessian of the optimal value function w.r.t. what is specified in `with_respect_to`.
 
         .. note::  Correct computation of the optimal value hessian requires: \n
-            (1) HPIPM as QP solver, \n
+            (1) HPIPM or PARTIAL_CONDENSING_DAQP as QP solver, \n
             (2) the usage of an exact Hessian, \n
             (3) positive definiteness of the full-space Hessian if the square-root version of the Riccati recursion is used
                 OR positive definiteness of the reduced Hessian if the classic Riccati recursion is used (compare: `solver_options.qp_solver_ric_alg`), \n
@@ -918,12 +921,13 @@ class AcadosOcpSolver:
                   If stages is a scalar, the returned sensitivities are np.ndarrays of shape (nfield[stages], ngrad).
 
         .. note::  Correct computation of sensitivities requires: \n
-            (1) HPIPM as QP solver, \n
+            (1) HPIPM or PARTIAL_CONDENSING_DAQP as QP solver, \n
             (2) the usage of an exact Hessian, \n
             (3) positive definiteness of the full-space Hessian if the square-root version of the Riccati recursion is used
                 OR positive definiteness of the reduced Hessian if the classic Riccati recursion is used (compare: `solver_options.qp_solver_ric_alg`), \n
             (4) the last interaction before calling this function should involve the solution of the QP at the NLP solution.
-                This can happen as call to `solve()` with at least 1 QP being solved or `setup_qp_matrices_and_factorize()`, \n
+                This can happen as call to `solve()` with at least 1 QP being solved or `setup_qp_matrices_and_factorize()`
+                (required with DAQP and binary constraints), \n
 
         .. note:: Timing of the sensitivities computation consists of time_solution_sens_lin, time_solution_sens_solve.
         .. note:: Solution sensitivities with respect to parameters are currently implemented assuming the parameter vector p is global within the OCP, i.e. p=p_i with i=0, ..., N.
