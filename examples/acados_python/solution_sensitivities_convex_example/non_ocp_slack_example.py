@@ -117,9 +117,11 @@ def main_daqp(mode='adj', one_sided=False):
     ocp = create_parametric_nlp(mode, one_sided=one_sided)
     ocp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
+    socp.name = 'daqp_nominal'
     ocp_solver = AcadosOcpSolver(ocp, verbose=False)
 
     socp = create_parametric_nlp(mode, one_sided=one_sided)
+    socp.name = 'daqp_sens'
     socp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
     sens_solver = AcadosOcpSolver(socp, verbose=False)
