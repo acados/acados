@@ -1,13 +1,13 @@
 #
-
-from test_paths import add_example_paths
-
-add_example_paths()
 # Copyright (c) The acados authors.
 #
 # This file is part of acados.
 #
 # Licensed under the 2-Clause BSD License.
+
+from test_paths import add_example_paths
+
+add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSimSolver, get_quadratic_penalty_expression
 from pendulum_model import export_pendulum_ode_model

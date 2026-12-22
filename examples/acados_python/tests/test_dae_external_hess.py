@@ -151,6 +151,4 @@ def test_external_cost_custom_hessian_wrong_shape():
 
 
 if __name__ == "__main__":
-    import pytest
-
     raise SystemExit(pytest.main([__file__]))

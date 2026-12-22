@@ -9,15 +9,16 @@
 # are only generated when they are used, see https://github.com/acados/acados/issues/1259
 
 import os
-import sys
 import glob
-sys.path.insert(0, '../getting_started')
 
 import numpy as np
 import casadi as ca
+import pytest
 
 from acados_template import AcadosOcp, AcadosOcpSolver
-from pendulum_model import export_pendulum_ode_model
+from test_paths import load_example_module
+
+export_pendulum_ode_model = load_example_module("getting_started/pendulum_model.py").export_pendulum_ode_model
 
 
 def solve(name: str, hessian_approx: str, exact_hess_cost: int = 1, exact_hess_constr: int = 1, exact_hess_dyn: int = 1):
@@ -78,23 +79,21 @@ def solve(name: str, hessian_approx: str, exact_hess_cost: int = 1, exact_hess_c
     return solver.get_iterate(), cost_hess, constr_hess
 
 
-def main():
+@pytest.mark.parametrize(("name", "flags", "n_cost_hess", "n_constr_hess"), [
     # all exact Hessian contributions: residual and constraint Hessians are generated
-    _, cost_hess, constr_hess = solve('hess_all', 'EXACT')
-    assert len(cost_hess) == 3, f'expected Hessians of the 3 residuals, got {cost_hess}'
-    assert len(constr_hess) == 3, f'expected Hessians of the 3 constraints, got {constr_hess}'
-
+    ("hess_all", {}, 3, 3),
     # only the cost Hessian contribution is turned off
-    _, cost_hess, constr_hess = solve('hess_no_cost', 'EXACT', exact_hess_cost=0)
-    assert len(cost_hess) == 0, f'unused residual Hessians were generated: {cost_hess}'
-    assert len(constr_hess) == 3, f'expected Hessians of the 3 constraints, got {constr_hess}'
-
+    ("hess_no_cost", {"exact_hess_cost": 0}, 0, 3),
     # only the constraint Hessian contribution is turned off
-    _, cost_hess, constr_hess = solve('hess_no_constr', 'EXACT', exact_hess_constr=0)
-    assert len(cost_hess) == 3, f'expected Hessians of the 3 residuals, got {cost_hess}'
-    assert len(constr_hess) == 0, f'unused constraint Hessians were generated: {constr_hess}'
+    ("hess_no_constr", {"exact_hess_constr": 0}, 3, 0),
+])
+def test_only_used_hessians_are_generated(name, flags, n_cost_hess, n_constr_hess):
+    _, cost_hess, constr_hess = solve(name, 'EXACT', **flags)
+    assert len(cost_hess) == n_cost_hess, f'expected {n_cost_hess} residual Hessians, got {cost_hess}'
+    assert len(constr_hess) == n_constr_hess, f'expected {n_constr_hess} constraint Hessians, got {constr_hess}'
 
-    # EXACT with all contributions turned off is the Gauss-Newton Hessian
+
+def test_exact_without_contributions_matches_gauss_newton():
     iterate_ex, cost_hess, constr_hess = solve('hess_none', 'EXACT', exact_hess_cost=0, exact_hess_constr=0, exact_hess_dyn=0)
     assert len(cost_hess) == 0 and len(constr_hess) == 0
     iterate_gn, cost_hess, constr_hess = solve('hess_gn', 'GAUSS_NEWTON')
@@ -102,8 +101,6 @@ def main():
     assert iterate_ex.allclose(iterate_gn, atol=1e-6), \
         'EXACT without Hessian contributions should match GAUSS_NEWTON'
 
-    print('test_exact_hess_flags_codegen: passed')
 
-
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

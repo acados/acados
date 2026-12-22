@@ -10,6 +10,7 @@
 
 import itertools
 import numpy as np
+import pytest
 import casadi as ca
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel, ACADOS_INFTY
 
@@ -86,6 +87,8 @@ def solve(solver: AcadosOcpSolver, variant, x0, lower, upper):
     return status, solver.get_cost(), np.array(z)
 
 
+# variants "u" and "g" are not tested here
+@pytest.mark.parametrize("variant", ["x"])
 def test_binary_constraints(variant):
     solver = AcadosOcpSolver(create_ocp(variant, 'PARTIAL_CONDENSING_DAQP'), verbose=False)
     reference = AcadosOcpSolver(create_ocp(variant, 'FULL_CONDENSING_DAQP'), verbose=False)
@@ -207,9 +210,5 @@ def test_binary_options():
         f'reset: {cost_reset} != {cost_relaxed}'
 
 
-if __name__ == '__main__':
-    test_binary_errors()
-    test_binary_options()
-    # for variant in ['u', 'g', 'x']:
-    for variant in ['x']:
-        test_binary_constraints(variant)
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

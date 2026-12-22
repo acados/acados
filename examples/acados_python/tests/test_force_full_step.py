@@ -11,6 +11,7 @@
 # - not supported for DDP and SQP_RTI
 
 import numpy as np
+import pytest
 from acados_template import AcadosOcp, AcadosOcpSolver
 from test_reset_internal_memory import create_ocp, N, X0_NOMINAL, X0_OTHER
 
@@ -48,6 +49,11 @@ def assert_equal_iterates(iterate, iterate_ref, msg: str):
     assert iterate.allclose(iterate_ref, rtol=0.0, atol=1e-10), msg
 
 
+@pytest.mark.parametrize(("nlp_solver_type", "globalization"), [
+    ("SQP", "MERIT_BACKTRACKING"),
+    ("SQP", "FUNNEL_L1PEN_LINESEARCH"),
+    ("SQP_WITH_FEASIBLE_QP", "FUNNEL_L1PEN_LINESEARCH"),
+])
 def test_sqp_type(nlp_solver_type: str, globalization: str):
     print(f"\ntesting force_full_step for {nlp_solver_type}, {globalization}")
     key = f'ffs_{nlp_solver_type}_{globalization}'.lower()
@@ -77,6 +83,10 @@ def test_sqp_type(nlp_solver_type: str, globalization: str):
     assert_equal_iterates(iterate, iterate_glob, "result differs after turning off force_full_step")
 
 
+@pytest.mark.parametrize(("nlp_solver_type", "globalization"), [
+    ("DDP", "MERIT_BACKTRACKING"),
+    ("SQP_RTI", "MERIT_BACKTRACKING"),
+])
 def test_not_supported(nlp_solver_type: str, globalization: str):
     print(f"\ntesting that force_full_step is rejected for {nlp_solver_type}")
     key = f'ffs_{nlp_solver_type}'.lower()
@@ -103,10 +113,5 @@ def test_not_supported(nlp_solver_type: str, globalization: str):
     assert solver.status == 0, f"got status {solver.status}"
 
 
-if __name__ == '__main__':
-    test_sqp_type('SQP', 'MERIT_BACKTRACKING')
-    test_sqp_type('SQP', 'FUNNEL_L1PEN_LINESEARCH')
-    test_sqp_type('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH')
-    test_not_supported('DDP', 'MERIT_BACKTRACKING')
-    test_not_supported('SQP_RTI', 'MERIT_BACKTRACKING')
-    print("\nall tests passed.")
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

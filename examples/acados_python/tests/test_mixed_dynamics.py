@@ -7,6 +7,7 @@
 
 import casadi as ca
 import numpy as np
+import pytest
 
 from acados_template import AcadosModel, AcadosOcp, AcadosMultiphaseOcp, AcadosOcpDims, AcadosOcpSolver
 
@@ -163,12 +164,14 @@ def test_mixed_dynamics_exact_hessian_with_non_square_control_state_block():
 
 def test_reformulate_with_history_augmented_states_first():
     for symbol_type in (ca.SX, ca.MX):
-        model = AcadosModel()
+        ocp = AcadosOcp()
+        ocp.solver_options.integrator_type = "DISCRETE"
+        model = ocp.model
         model.x = symbol_type.sym("x", 2)
         model.u = symbol_type.sym("u", 1)
         model.disc_dyn_expr = ca.vertcat(model.x[0] + model.u[0], model.x[1] + 2)
 
-        x_blocks, u_blocks = model.reformulate_with_history(N_x_history=1, N_u_history=2)
+        x_blocks, u_blocks = ocp.reformulate_with_history(N_x_history=1, N_u_history=2)
         history = ca.Function(f"history_{symbol_type.__name__}", [model.x], [ca.vertcat(*x_blocks, *u_blocks)])
         step = ca.Function(f"step_{symbol_type.__name__}", [model.x, model.u], [model.disc_dyn_expr])
 
@@ -177,7 +180,7 @@ def test_reformulate_with_history_augmented_states_first():
         assert np.array_equal(np.asarray(step(x_aug, [3])).reshape(-1), [30, 31, 3, 20, 33, 33])
 
 
-def test_double_integrator_control_history(integrator_type, hess_approx):
+def solve_double_integrator_control_history(integrator_type, hess_approx):
     nx = 4
     nu = 1
     N_horizon = 10
@@ -275,7 +278,7 @@ def test_double_integrator_control_history(integrator_type, hess_approx):
     return iterate, first_qp
 
 
-def test_double_integrator_control_history_multiphase(hess_approx):
+def solve_double_integrator_control_history_multiphase(hess_approx):
     nx = 4
     nu = 1
     N_list = [5, 5]
@@ -367,43 +370,22 @@ def test_double_integrator_control_history_multiphase(hess_approx):
     return iterate, first_qp
 
 
+@pytest.mark.parametrize("hess_approx", ["GAUSS_NEWTON", "EXACT"])
+def test_double_integrator_control_history(hess_approx):
+    iterate_ref, qp_ref = solve_double_integrator_control_history("DISCRETE", hess_approx)
+
+    results = {
+        "IRK_WITH_DISCRETE": solve_double_integrator_control_history("IRK_WITH_DISCRETE", hess_approx),
+        "multiphase": solve_double_integrator_control_history_multiphase(hess_approx),
+    }
+    if hess_approx != "EXACT":
+        results["GNSF_WITH_DISCRETE"] = solve_double_integrator_control_history("GNSF_WITH_DISCRETE", hess_approx)
+
+    for name, (iterate, qp) in results.items():
+        assert iterate_ref.allclose(iterate), f"{name} with {hess_approx} Hessian does not match reference solution."
+        for k, v_ref in qp_ref.items():
+            np.testing.assert_allclose(qp[k], v_ref, rtol=1e-5, atol=1e-8, err_msg=f"{name}: QP field {k} differs")
+
+
 if __name__ == "__main__":
-
-    test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_dependency()
-    test_mixed_dynamics_dependency_detection_supports_mx()
-    test_mixed_dynamics_dimension_check_precedes_mx_dependency_analysis()
-    test_mixed_dynamics_exact_hessian_with_non_square_control_state_block()
-    test_mixed_dynamics_with_only_discrete_states_needs_no_implicit_model()
-
-    for hess_approx in ["GAUSS_NEWTON", "EXACT"]:
-        iterate_ref, qp_ref = test_double_integrator_control_history(integrator_type = "DISCRETE", hess_approx=hess_approx)
-        iterate_1, qp_1 = test_double_integrator_control_history(integrator_type = "IRK_WITH_DISCRETE", hess_approx=hess_approx)
-        iterate_mocp, qp_mocp = test_double_integrator_control_history_multiphase(hess_approx)
-
-        assert iterate_ref.allclose(iterate_1), f"IRK_WITH_DISCRETE with {hess_approx} Hessian does not match reference solution."
-        assert iterate_ref.allclose(iterate_mocp), f"multiphase with {hess_approx} Hessian does not match reference solution."
-
-        if hess_approx != "EXACT":
-            iterate_2, qp_2 = test_double_integrator_control_history(integrator_type = "GNSF_WITH_DISCRETE", hess_approx=hess_approx)
-            assert iterate_ref.allclose(iterate_2), f"GNSF_WITH_DISCRETE with {hess_approx} Hessian does not match reference solution."
-
-        for k in qp_ref.keys():
-            v_ref = qp_ref[k]
-            v_1 = qp_1[k]
-            if not np.allclose(v_ref, v_1):
-                print(f"{k}: \n{v_ref}\n{v_1}")
-
-                assert np.allclose(v_ref, v_1)
-
-            v_mocp = qp_mocp[k]
-            if not np.allclose(v_ref, v_mocp):
-                print(f"{k}: \n{v_ref}\n{v_mocp}")
-
-                assert np.allclose(v_ref, v_mocp)
-
-            if hess_approx != "EXACT":
-                v_2 = qp_2[k]
-                if not np.allclose(v_ref, v_2):
-                    print(f"{k}: \n{v_ref}\n{v_2}")
-
-                assert np.allclose(v_ref, v_2)
+    raise SystemExit(pytest.main([__file__]))

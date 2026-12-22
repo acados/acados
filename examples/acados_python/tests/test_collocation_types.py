@@ -6,17 +6,18 @@
 # Licensed under the 2-Clause BSD License.
 
 
-from test_paths import add_example_paths
+from test_paths import add_example_paths, load_example_module
 
-add_example_paths(prefer_chain_utils=True)
+add_example_paths()
 
 import pytest
 
 from acados_template import AcadosSim, AcadosSimSolver
 from export_chain_mass_model import export_chain_mass_model
-from utils import get_chain_params
 from pendulum_model import export_lifted_pendulum_model
 import numpy as np
+
+get_chain_params = load_example_module("chain_mass/utils.py").get_chain_params
 
 TEST_CONFIGS = [
     ("GAUSS_RADAU_IIA", 2),
@@ -131,10 +132,6 @@ def test_chain_mass_model(chain_mass_case, hessian, jac_reuse, collocation_type,
         np.testing.assert_allclose(hess, hess_true, rtol=0.0, atol=1e-8)
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
-
-
 @pytest.fixture(scope="module")
 def pendulum_case():
     model = export_lifted_pendulum_model()
@@ -157,3 +154,7 @@ def test_pendulum_model(pendulum_case, hessian, jac_reuse, collocation_type, ns)
     np.testing.assert_allclose(sens_adj, sens_adj_true, rtol=0.0, atol=1e-8)
     if hessian:
         np.testing.assert_allclose(hess, hess_true, rtol=0.0, atol=1e-8)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

@@ -1,23 +1,23 @@
 #
-
-from test_paths import add_example_paths
-
-add_example_paths()
 # Copyright (c) The acados authors.
 #
 # This file is part of acados.
 #
 # Licensed under the 2-Clause BSD License.
 
+from test_paths import add_example_paths
+
+add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver
 from pendulum_model import export_pendulum_ode_model
+import argparse
 import numpy as np
+import pytest
 import scipy.linalg
 
 
-def test_qp_solver():
-    qp_solver = "PARTIAL_CONDENSING_OSQP"
+def solve_ocp(qp_solver):
     print(f"Solving with {qp_solver}")
     ocp = AcadosOcp()
 
@@ -76,6 +76,9 @@ def test_qp_solver():
     ocp.solver_options.tf = Tf
 
     # create solver
+    # fixed location, loaded by load_ocp.py
+    ocp.code_gen_options.code_export_directory = "c_generated_code"
+    ocp.code_gen_options.json_file = "acados_ocp.json"
     ocp_solver = AcadosOcpSolver(ocp)
 
     simX = np.zeros((N+1, nx))
@@ -89,8 +92,7 @@ def test_qp_solver():
     status = ocp_solver.solve()
 
     ocp_solver.print_statistics()
-    if status != 0:
-        assert status == 0, f"acados returned status {status}."
+    assert status == 0, f"acados returned status {status}."
 
     # get solution
     iterate = ocp_solver.get_iterate()
@@ -100,3 +102,20 @@ def test_qp_solver():
     print("cost function value", ocp_solver.get_cost())
 
     # plot_pendulum(np.linspace(0, Tf, N+1), Fmax, simU, simX, latexify=False)
+
+
+@pytest.mark.parametrize("qp_solver", [
+    "PARTIAL_CONDENSING_HPIPM",
+    "PARTIAL_CONDENSING_OSQP",
+    "PARTIAL_CONDENSING_CLARABEL",
+])
+def test_qp_solver(qp_solver):
+    solve_ocp(qp_solver)
+
+
+if __name__ == "__main__":
+    # NOTE: the CI selects a solver via the command line and load_ocp.py uses the json file created here.
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--qp_solver', type=str, default='PARTIAL_CONDENSING_OSQP', help='QP solver to use')
+    args = parser.parse_args()
+    solve_ocp(args.qp_solver)

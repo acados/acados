@@ -19,7 +19,7 @@ import casadi as ca
 import scipy.linalg
 from utils import plot_pendulum
 
-COST_TYPE = ['NONLINEAR_LS', 'CONVEX_OVER_NONLINEAR', 'EXTERNAL']
+COST_TYPE = ['NONLINEAR_LS', 'CONVEX_OVER_NONLINEAR']
 PLOT = False
 COST_DISCRETIZATIONS = ['EULER', 'INTEGRATOR']
 
@@ -194,3 +194,17 @@ def test_integrated_cost_with_gauss_legendre(cost_type):
         num_stages=3,
         collocation_type="GAUSS_LEGENDRE",
     )
+
+
+def test_external_cost_integration_with_irk_rejected():
+    with pytest.raises(ValueError, match="cost_discretization == INTEGRATOR with IRK only works with"):
+        solve_ocp(
+            "INTEGRATOR",
+            "EXTERNAL",
+            num_stages=3,
+            collocation_type="GAUSS_LEGENDRE",
+        )
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

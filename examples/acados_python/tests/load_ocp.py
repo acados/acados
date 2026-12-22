@@ -15,5 +15,6 @@ def create_solver_from_json(json_file):
 
 
 if __name__ == "__main__":
-    json_file = "acados_ocp.json"
+    # created by test_qp_solver.py
+    json_file = "c_generated_code/acados_ocp.json"
     create_solver_from_json(json_file)
