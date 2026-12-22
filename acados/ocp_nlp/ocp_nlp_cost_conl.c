@@ -73,6 +73,9 @@ void *ocp_nlp_cost_conl_model_assign(void *config_, void *dims_, void *raw_memor
     // default initialization
     model->t = 0.0;
     model->y_ref_changed = 0;
+    model->conl_cost_fun = NULL;
+    model->conl_cost_fun_jac_hess = NULL;
+    model->conl_cost_grad = NULL;
 
     // assert
     assert((char *) raw_memory + ocp_nlp_cost_conl_model_calculate_size(config_, dims) >= c_ptr);
@@ -107,6 +110,10 @@ int ocp_nlp_cost_conl_model_set(void *config_, void *dims_, void *model_,
     else if (!strcmp(field, "conl_cost_fun_jac_hess"))
     {
         model->conl_cost_fun_jac_hess = (external_function_generic *) value_;
+    }
+    else if (!strcmp(field, "conl_cost_grad"))
+    {
+        model->conl_cost_grad = (external_function_generic *) value_;
     }
     else if (!strcmp(field, "conl_cost_fun"))
     {
@@ -180,23 +187,11 @@ acados_size_t ocp_nlp_cost_conl_memory_calculate_size(void *config_, void *dims_
 {
     ocp_nlp_cost_dims *dims = dims_;
 
-    // extract dims
-    int nx = dims->nx;
-    int nu = dims->nu;
-    int ny = dims->ny;
-
     acados_size_t size = 0;
 
     size += sizeof(ocp_nlp_cost_conl_memory);
 
     size += ocp_nlp_cost_common_memory_calculate_size(dims);
-    size += 64;  // blasfeo_mem align
-
-    size += 1 * blasfeo_memsize_dmat(ny, ny);            // W_chol
-    size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // Jt_ux_tilde
-    size += 1 * blasfeo_memsize_dvec(ny);                // W_chol_diag
-    size += 1 * blasfeo_memsize_dvec(ny);                // y_ref_prep
-    size += 1 * blasfeo_memsize_dvec(ny);                // outer_grad_prep
 
     return size;
 }
@@ -209,36 +204,9 @@ void *ocp_nlp_cost_conl_memory_assign(void *config_, void *dims_, void *opts_, v
 
     char *c_ptr = (char *) raw_memory;
 
-    // extract dims
-    int nx = dims->nx;
-    int nu = dims->nu;
-    int ny = dims->ny;
-
     // struct
     ocp_nlp_cost_conl_memory *memory = (ocp_nlp_cost_conl_memory *) c_ptr;
     c_ptr += sizeof(ocp_nlp_cost_conl_memory);
-
-    // blasfeo_mem align
-    align_char_to(64, &c_ptr);
-
-    // W_chol
-    assign_and_advance_blasfeo_dmat_mem(ny, ny, &memory->W_chol, &c_ptr);
-
-    // Jt_ux_tilde
-    assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &memory->Jt_ux_tilde, &c_ptr);
-
-    // W_chol_diag
-    assign_and_advance_blasfeo_dvec_mem(ny, &memory->W_chol_diag, &c_ptr);
-
-    // y_ref_prep
-    assign_and_advance_blasfeo_dvec_mem(ny, &memory->y_ref_prep, &c_ptr);
-    blasfeo_dvecse(ny, 0.0, &memory->y_ref_prep, 0);
-
-    // outer_grad_prep
-    assign_and_advance_blasfeo_dvec_mem(ny, &memory->outer_grad_prep, &c_ptr);
-    blasfeo_dvecse(ny, 0.0, &memory->outer_grad_prep, 0);
-
-    memory->outer_hess_is_diag = 0.0;
 
     // common
     memory->common = ocp_nlp_cost_common_memory_assign(dims, &c_ptr);
@@ -307,9 +275,10 @@ acados_size_t ocp_nlp_cost_conl_workspace_calculate_size(void *config_, void *di
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // tmp_nv_ny
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // tmp_nv_ny2
     size += 1 * blasfeo_memsize_dmat(nx + nu, nx);       // S_forw_t
+    size += 1 * blasfeo_memsize_dvec(ny);                // W_chol_diag
     size += 1 * blasfeo_memsize_dvec(ny);                // tmp_ny
-    size += 1 * blasfeo_memsize_dvec(ny);                // tmp_ny2
     size += 1 * blasfeo_memsize_dvec(2*ns);              // tmp_2ns
+    size += 1 * blasfeo_memsize_dvec(nu + nx + nz);      // tmp_nunxnz
 
     size += 64;  // blasfeo_mem align
 
@@ -354,14 +323,17 @@ static void ocp_nlp_cost_conl_cast_workspace(void *config_, void *dims_, void *o
     // S_forw_t
     assign_and_advance_blasfeo_dmat_mem(nx + nu, nx, &work->S_forw_t, &c_ptr);
 
+    // W_chol_diag
+    assign_and_advance_blasfeo_dvec_mem(ny, &work->W_chol_diag, &c_ptr);
+
     // tmp_ny
     assign_and_advance_blasfeo_dvec_mem(ny, &work->tmp_ny, &c_ptr);
 
-    // tmp_ny2
-    assign_and_advance_blasfeo_dvec_mem(ny, &work->tmp_ny2, &c_ptr);
-
     // tmp_2ns
     assign_and_advance_blasfeo_dvec_mem(2*ns, &work->tmp_2ns, &c_ptr);
+
+    // tmp_nunxnz
+    assign_and_advance_blasfeo_dvec_mem(nu + nx + nz, &work->tmp_nunxnz, &c_ptr);
 
     assert((char *) work + ocp_nlp_cost_conl_workspace_calculate_size(config_, dims, opts_) >= c_ptr);
 
@@ -457,59 +429,58 @@ void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims_, void *mode
         conl_fun_jac_hess_type_out[0] = COLMAJ;
         conl_fun_jac_hess_out[0] = &memory->common->fun;         // fun: scalar
         conl_fun_jac_hess_type_out[1] = BLASFEO_DVEC;
-        conl_fun_jac_hess_out[1] = &memory->outer_grad_prep;     // grad of outer loss wrt residual, ny
+        conl_fun_jac_hess_out[1] = &work->tmp_ny;        // grad of outer loss wrt residual, ny
         conl_fun_jac_hess_type_out[2] = BLASFEO_DMAT;
-        conl_fun_jac_hess_out[2] = &memory->Jt_ux_tilde;         // inner Jacobian wrt ux, transposed, (nu+nx) x ny
+        conl_fun_jac_hess_out[2] = &work->Jt_ux;         // inner Jacobian wrt ux, transposed, (nu+nx) x ny
         conl_fun_jac_hess_type_out[3] = BLASFEO_DMAT;
         conl_fun_jac_hess_out[3] = &work->Jt_z;          // inner Jacobian wrt z, transposed, nz x ny
         conl_fun_jac_hess_type_out[4] = BLASFEO_DMAT;
         conl_fun_jac_hess_out[4] = &work->W;             // outer hessian: ny x ny
         conl_fun_jac_hess_type_out[5] = COLMAJ;
-        conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
+        conl_fun_jac_hess_out[5] = &work->outer_hess_is_diag;   // flag indicates if outer hess is diag
 
         // evaluate external function
         model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
                                                 conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
 
-        blasfeo_dveccp(ny, &model->y_ref, 0, &memory->y_ref_prep, 0);
-
         // factorize hessian of outer loss function
         // TODO: benchmark whether sparse factorization is faster
-        if (memory->outer_hess_is_diag)
+        if (work->outer_hess_is_diag)
         {
             // store only diagonal element of W_chol
             for (int i = 0; i < ny; i++)
             {
-                BLASFEO_DVECEL(&memory->W_chol_diag, i) = sqrt(BLASFEO_DMATEL(&work->W, i, i));
+                BLASFEO_DVECEL(&work->W_chol_diag, i) = sqrt(BLASFEO_DMATEL(&work->W, i, i));
             }
         }
         else
         {
-            blasfeo_dpotrf_l(ny, &work->W, 0, 0, &memory->W_chol, 0, 0);
+            // in place: W is overwritten by its lower triangular factor W_chol
+            blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W, 0, 0);
         }
 
         if (nz > 0)
         {
-            // Jt_ux_tilde = Jt_ux + dzdux_tran * Jt_z
+            // Jt_ux = Jt_ux + dzdux_tran * Jt_z
             blasfeo_dgemm_nn(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
-                    &work->Jt_z, 0, 0, 1.0, &memory->Jt_ux_tilde, 0, 0, &memory->Jt_ux_tilde, 0, 0);
+                    &work->Jt_z, 0, 0, 1.0, &work->Jt_ux, 0, 0, &work->Jt_ux, 0, 0);
         }
 
-        // grad = Jt_ux_tilde * outer_grad_prep
-        blasfeo_dgemv_n(nu + nx, ny, 1.0, &memory->Jt_ux_tilde, 0, 0, &memory->outer_grad_prep, 0,
+        // grad = Jt_ux * tmp_ny
+        blasfeo_dgemv_n(nu + nx, ny, 1.0, &work->Jt_ux, 0, 0, &work->tmp_ny, 0,
                         0.0, &memory->common->grad, 0, &memory->common->grad, 0);
 
-        if (memory->outer_hess_is_diag)
+        if (work->outer_hess_is_diag)
         {
-            // tmp_nv_ny = Jt_ux_tilde * W_chol_diag
-            blasfeo_dgemm_nd(nu + nx, ny, 1.0, &memory->Jt_ux_tilde, 0, 0, &memory->W_chol_diag, 0,
+            // tmp_nv_ny = Jt_ux * W_chol_diag
+            blasfeo_dgemm_nd(nu + nx, ny, 1.0, &work->Jt_ux, 0, 0, &work->W_chol_diag, 0,
                             0., &work->tmp_nv_ny, 0, 0, &work->tmp_nv_ny, 0, 0);
         }
         else
         {
-            // tmp_nv_ny = Jt_ux_tilde * W_chol, where W_chol is lower triangular
-            blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &memory->W_chol, 0, 0,
-                                &memory->Jt_ux_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
+            // tmp_nv_ny = Jt_ux * W_chol, where W_chol is lower triangular and stored in W
+            blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W, 0, 0,
+                                &work->Jt_ux, 0, 0, &work->tmp_nv_ny, 0, 0);
         }
         // RSQrq += scaling * tmp_nv_ny * tmp_nv_ny^T
         blasfeo_dsyrk_ln(nu+nx, ny, model->common->scaling, &work->tmp_nv_ny, 0, 0, &work->tmp_nv_ny, 0, 0,
@@ -580,24 +551,25 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
     conl_fun_jac_hess_type_out[4] = BLASFEO_DMAT;
     conl_fun_jac_hess_out[4] = &work->W;    // outer hessian: ny x ny
     conl_fun_jac_hess_type_out[5] = COLMAJ;
-    conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
+    conl_fun_jac_hess_out[5] = &work->outer_hess_is_diag;   // flag indicates if outer hess is diag
 
     // evaluate external function
     model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
                                             conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
 
     // factorize hessian of outer loss function
-    if (memory->outer_hess_is_diag)
+    if (work->outer_hess_is_diag)
     {
         // store only diagonal element of W_chol
         for (int i = 0; i < ny; i++)
         {
-            BLASFEO_DVECEL(&memory->W_chol_diag, i) = sqrt(BLASFEO_DMATEL(&work->W, i, i));
+            BLASFEO_DVECEL(&work->W_chol_diag, i) = sqrt(BLASFEO_DMATEL(&work->W, i, i));
         }
     }
     else
     {
-        blasfeo_dpotrf_l(ny, &work->W, 0, 0, &memory->W_chol, 0, 0);
+        // in place: W is overwritten by its lower triangular factor W_chol
+        blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W, 0, 0);
     }
     if (nz > 0) // TODO: test this!
     // TODO use diag hess also here
@@ -611,7 +583,7 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
         //                 1.0, &memory->common->grad, 0, &memory->common->grad, 0);
 
         // // tmp_nv_ny = Jt_ux_tilde * W_chol
-        // blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &memory->W_chol, 0, 0,
+        // blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W, 0, 0,
         //                 &work->Jt_ux_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
     }
     else
@@ -630,15 +602,15 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
         blasfeo_dgecp(nx, ny, &work->tmp_nv_ny, nu, 0, &work->Jt_ux, nu, 0);
 
 
-        if (memory->outer_hess_is_diag)
+        if (work->outer_hess_is_diag)
         {
             // tmp_nv_ny2 = J_y_tilde^T * W_chol_diag ((nx+nu) * ny)
-            blasfeo_dgemm_nd(nu+nx, ny, 1.0, &work->Jt_ux, 0, 0, &memory->W_chol_diag, 0, 0., &work->tmp_nv_ny2, 0, 0, &work->tmp_nv_ny2, 0, 0);
+            blasfeo_dgemm_nd(nu+nx, ny, 1.0, &work->Jt_ux, 0, 0, &work->W_chol_diag, 0, 0., &work->tmp_nv_ny2, 0, 0, &work->tmp_nv_ny2, 0, 0);
         }
         else
         {
-            // tmp_nv_ny2 = J_y_tilde^T * W_chol ((nx+nu) * ny)
-            blasfeo_dtrmm_rlnn(nu+nx, ny, 1.0, &memory->W_chol, 0, 0, &work->Jt_ux, 0, 0,
+            // tmp_nv_ny2 = J_y_tilde^T * W_chol ((nx+nu) * ny), W_chol is stored in W
+            blasfeo_dtrmm_rlnn(nu+nx, ny, 1.0, &work->W, 0, 0, &work->Jt_ux, 0, 0,
                             &work->tmp_nv_ny2, 0, 0);
         }
 
@@ -695,6 +667,7 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost(void *cost_capsule,
 }
 
 
+// updates only the gradient, the cost value in memory is left unchanged
 void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_, void *opts_,
                                          void *memory_, void *work_)
 {
@@ -709,14 +682,19 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
     int nx = dims->nx;
     int nz = dims->nz;
     int nu = dims->nu;
-    int ny = dims->ny;
 
     if (opts->integrator_cost == 0)
     {
-        ext_fun_arg_t conl_fun_jac_hess_type_in[5];
-        void *conl_fun_jac_hess_in[5];
-        ext_fun_arg_t conl_fun_jac_hess_type_out[6];
-        void *conl_fun_jac_hess_out[6];
+        if (model->conl_cost_grad == NULL)
+        {
+            printf("ocp_nlp_cost_conl_compute_gradient: conl_cost_grad not set.\n");
+            exit(1);
+        }
+
+        ext_fun_arg_t conl_cost_grad_type_in[5];
+        void *conl_cost_grad_in[5];
+        ext_fun_arg_t conl_cost_grad_type_out[1];
+        void *conl_cost_grad_out[1];
 
         // INPUT
         struct blasfeo_dvec_args x_in;  // input x
@@ -727,107 +705,37 @@ void ocp_nlp_cost_conl_compute_gradient(void *config_, void *dims_, void *model_
         u_in.x = memory->common->ux;
         u_in.xi = 0;
 
-        conl_fun_jac_hess_type_in[0] = BLASFEO_DVEC_ARGS;
-        conl_fun_jac_hess_in[0] = &x_in;
-        conl_fun_jac_hess_type_in[1] = BLASFEO_DVEC_ARGS;
-        conl_fun_jac_hess_in[1] = &u_in;
+        conl_cost_grad_type_in[0] = BLASFEO_DVEC_ARGS;
+        conl_cost_grad_in[0] = &x_in;
+        conl_cost_grad_type_in[1] = BLASFEO_DVEC_ARGS;
+        conl_cost_grad_in[1] = &u_in;
 
-        conl_fun_jac_hess_type_in[2] = BLASFEO_DVEC;
-        conl_fun_jac_hess_in[2] = memory->common->z_alg;
-        conl_fun_jac_hess_type_in[3] = BLASFEO_DVEC;
-        conl_fun_jac_hess_in[3] = &model->y_ref;
+        conl_cost_grad_type_in[2] = BLASFEO_DVEC;
+        conl_cost_grad_in[2] = memory->common->z_alg;
+        conl_cost_grad_type_in[3] = BLASFEO_DVEC;
+        conl_cost_grad_in[3] = &model->y_ref;
 
-        conl_fun_jac_hess_type_in[4] = COLMAJ;
-        conl_fun_jac_hess_in[4] = &model->t;
+        conl_cost_grad_type_in[4] = COLMAJ;
+        conl_cost_grad_in[4] = &model->t;
 
         // OUTPUT
-        conl_fun_jac_hess_type_out[0] = COLMAJ;
-        conl_fun_jac_hess_out[0] = &memory->common->fun;         // fun: scalar
-        conl_fun_jac_hess_type_out[1] = BLASFEO_DVEC;
-        conl_fun_jac_hess_out[1] = &work->tmp_ny;        // grad of outer loss wrt residual, ny
-        conl_fun_jac_hess_type_out[2] = BLASFEO_DMAT;
-        conl_fun_jac_hess_out[2] = &work->Jt_ux;         // inner Jacobian wrt ux, transposed, (nu+nx) x ny
-        conl_fun_jac_hess_type_out[3] = BLASFEO_DMAT;
-        conl_fun_jac_hess_out[3] = &work->Jt_z;          // inner Jacobian wrt z, transposed, nz x ny
-        conl_fun_jac_hess_type_out[4] = BLASFEO_DMAT;
-        conl_fun_jac_hess_out[4] = &work->W;             // outer hessian: ny x ny
-        conl_fun_jac_hess_type_out[5] = COLMAJ;
-        conl_fun_jac_hess_out[5] = &memory->outer_hess_is_diag;   // flag indicates if outer hess is diag
+        conl_cost_grad_type_out[0] = BLASFEO_DVEC;
+        conl_cost_grad_out[0] = &work->tmp_nunxnz;  // gradient wrt (u, x, z)
 
-        // NOTE: could be done more efficiently by generating a function that does not evaluate hessian
         // evaluate external function
-        model->conl_cost_fun_jac_hess->evaluate(model->conl_cost_fun_jac_hess, conl_fun_jac_hess_type_in,
-                                                conl_fun_jac_hess_in, conl_fun_jac_hess_type_out, conl_fun_jac_hess_out);
+        model->conl_cost_grad->evaluate(model->conl_cost_grad, conl_cost_grad_type_in, conl_cost_grad_in,
+                                        conl_cost_grad_type_out, conl_cost_grad_out);
 
-        // hessian of outer loss function
-        // blasfeo_dpotrf_l(ny, &work->W, 0, 0, &memory->W_chol, 0, 0);
-
+        // grad = grad_ux + dzdux_tran * grad_z
+        blasfeo_dveccp(nu+nx, &work->tmp_nunxnz, 0, &memory->common->grad, 0);
         if (nz > 0)
         {
-            // tmp_nv_ny = Jt_ux + dzdux_tran * Jt_z
-            blasfeo_dgemm_nn(nu + nx, ny, nz, 1.0, memory->common->dzdux_tran, 0, 0,
-                    &work->Jt_z, 0, 0, 1.0, &work->Jt_ux, 0, 0, &work->tmp_nv_ny, 0, 0);
-
-            // grad = tmp_nv_ny * tmp_ny
-            blasfeo_dgemv_n(nu+nx, ny, 1.0, &work->tmp_nv_ny, 0, 0, &work->tmp_ny, 0,
-                            0.0, &memory->common->grad, 0, &memory->common->grad, 0);
-        }
-        else
-        {
-            // grad = Jt_ux * tmp_ny
-            blasfeo_dgemv_n(nu+nx, ny, 1.0, &work->Jt_ux, 0, 0, &work->tmp_ny, 0,
-                            0.0, &memory->common->grad, 0, &memory->common->grad, 0);
+            blasfeo_dgemv_n(nu+nx, nz, 1.0, memory->common->dzdux_tran, 0, 0, &work->tmp_nunxnz, nu+nx,
+                            1.0, &memory->common->grad, 0, &memory->common->grad, 0);
         }
     }
 
-    // slack update gradient
-    cost_common_update_gradient_with_slacks_and_scale(dims, model->common, memory->common);
-
-    return;
-}
-
-
-void ocp_nlp_cost_conl_compute_gradient_zero_order(void *config_, void *dims_, void *model_, void *opts_,
-                                                    void *memory_, void *work_)
-{
-    ocp_nlp_cost_dims *dims = dims_;
-    ocp_nlp_cost_conl_model *model = model_;
-    ocp_nlp_cost_conl_memory *memory = memory_;
-    ocp_nlp_cost_conl_workspace *work = work_;
-    ocp_nlp_cost_common_opts *opts = (ocp_nlp_cost_common_opts *) opts_;
-
-    ocp_nlp_cost_conl_cast_workspace(config_, dims, opts_, work_);
-
-    int nx = dims->nx;
-    int nu = dims->nu;
-    int ny = dims->ny;
-
-    if (opts->integrator_cost == 0)
-    {
-        // delta_r = (y_eval - y_ref) - (y_eval - y_ref_prep) = y_ref_prep - y_ref
-        blasfeo_daxpy(ny, -1.0, &model->y_ref, 0, &memory->y_ref_prep, 0, &work->tmp_ny, 0);
-
-        // tmp_ny = W_prep * delta_r
-        if (memory->outer_hess_is_diag)
-        {
-            blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &work->tmp_ny, 0, &work->tmp_ny2, 0);
-            blasfeo_dvecmul(ny, &memory->W_chol_diag, 0, &work->tmp_ny2, 0, &work->tmp_ny, 0);
-        }
-        else
-        {
-            blasfeo_dtrmv_ltn(ny, &memory->W_chol, 0, 0, &work->tmp_ny, 0, &work->tmp_ny2, 0);
-            blasfeo_dtrmv_lnn(ny, &memory->W_chol, 0, 0, &work->tmp_ny2, 0, &work->tmp_ny, 0);
-        }
-
-        // outer_grad_new = outer_grad_prep + W_prep * delta_r
-        blasfeo_daxpy(ny, 1.0, &memory->outer_grad_prep, 0, &work->tmp_ny, 0, &work->tmp_ny, 0);
-
-        // grad = Jt_ux_tilde * outer_grad_new
-        blasfeo_dgemv_n(nu + nx, ny, 1.0, &memory->Jt_ux_tilde, 0, 0, &work->tmp_ny, 0,
-                        0.0, &memory->common->grad, 0, &memory->common->grad, 0);
-    }
-
-    // slack update gradient
+    // slack update gradient and scale
     cost_common_update_gradient_with_slacks_and_scale(dims, model->common, memory->common);
 
     return;
@@ -855,7 +763,7 @@ void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims_, void *model
     }
 
     model->y_ref_changed = 0;
-    ocp_nlp_cost_conl_compute_gradient_zero_order(config_, dims_, model_, opts_, memory_, work_);
+    ocp_nlp_cost_conl_compute_gradient(config_, dims_, model_, opts_, memory_, work_);
 
     return;
 }
@@ -953,6 +861,8 @@ size_t ocp_nlp_cost_conl_get_external_fun_workspace_requirement(void *config_, v
     size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->conl_cost_fun_jac_hess);
     size = size > tmp_size ? size : tmp_size;
+    tmp_size = external_function_get_workspace_requirement_if_defined(model->conl_cost_grad);
+    size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->common->slack_penalty_fun_zZ);
     size = size > tmp_size ? size : tmp_size;
     tmp_size = external_function_get_workspace_requirement_if_defined(model->common->slack_penalty_hess_s_p);
@@ -967,6 +877,7 @@ void ocp_nlp_cost_conl_set_external_fun_workspaces(void *config_, void *dims_, v
     ocp_nlp_cost_conl_model *model = model_;
     external_function_set_fun_workspace_if_defined(model->conl_cost_fun, workspace_);
     external_function_set_fun_workspace_if_defined(model->conl_cost_fun_jac_hess, workspace_);
+    external_function_set_fun_workspace_if_defined(model->conl_cost_grad, workspace_);
     external_function_set_fun_workspace_if_defined(model->common->slack_penalty_fun_zZ, workspace_);
     external_function_set_fun_workspace_if_defined(model->common->slack_penalty_hess_s_p, workspace_);
 }

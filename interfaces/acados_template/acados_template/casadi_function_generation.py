@@ -703,6 +703,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_e_fun'
         suffix_name_fun_jac_hess = '_conl_cost_e_fun_jac_hess'
+        suffix_name_grad = '_conl_cost_e_grad'
 
         # create dummy u, z
         u = symbol("u", 0, 1)
@@ -718,6 +719,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_0_fun'
         suffix_name_fun_jac_hess = '_conl_cost_0_fun_jac_hess'
+        suffix_name_grad = '_conl_cost_0_grad'
 
     elif stage_type == 'path':
 
@@ -729,16 +731,19 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_fun'
         suffix_name_fun_jac_hess = '_conl_cost_fun_jac_hess'
+        suffix_name_grad = '_conl_cost_grad'
 
     # set up function names
     fun_name_cost_fun = model.name + suffix_name_fun
     fun_name_cost_fun_jac_hess = model.name + suffix_name_fun_jac_hess
+    fun_name_cost_grad = model.name + suffix_name_grad
 
     # set up functions to be exported
     outer_loss_fun = ca.Function('psi', [res_expr, t, p, p_global], [outer_expr])
     cost_expr = outer_loss_fun(inner_expr, t, p, p_global)
 
     outer_loss_grad_fun = ca.Function('outer_loss_grad', [res_expr, t, p, p_global], [ca.jacobian(outer_expr, res_expr).T])
+    outer_grad_expr = outer_loss_grad_fun(inner_expr, t, p, p_global)
 
     if is_empty(custom_hess):
         hess = ca.hessian(outer_loss_fun(res_expr, t, p, p_global), res_expr)[0]
@@ -768,7 +773,16 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
     context.add_function_definition(
         fun_name_cost_fun_jac_hess,
         [x, u, z, yref, t, p],
-        [cost_expr, outer_loss_grad_fun(inner_expr, t, p, p_global), Jt_ux_expr, Jt_z_expr, outer_hess_expr, outer_hess_is_diag],
+        [cost_expr, outer_grad_expr, Jt_ux_expr, Jt_z_expr, outer_hess_expr, outer_hess_is_diag],
+        cost_dir, 'cost'
+    )
+
+    # gradient only: adjoint derivative, avoids inner Jacobians and outer Hessian
+    grad_uxz_expr = ca.jtimes(inner_expr, ca.vertcat(u, x, z), outer_grad_expr, True)
+    context.add_function_definition(
+        fun_name_cost_grad,
+        [x, u, z, yref, t, p],
+        [grad_uxz_expr],
         cost_dir, 'cost'
     )
 

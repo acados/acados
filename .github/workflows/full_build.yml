@@ -82,6 +82,7 @@ jobs:
         pytest test_detect_constraints.py
         pytest test_cost_integration_euler.py
         pytest test_cost_integration_value.py
+        pytest test_conl_cost_gradient.py
         pytest test_ggn_cost_integration.py
         pytest test_armijo.py
         pytest test_pcond_getters.py
