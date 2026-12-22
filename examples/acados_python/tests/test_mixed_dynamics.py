@@ -71,8 +71,7 @@ def test_mixed_dynamics_continuous_input_dimension_tracks_discrete_state_depende
 
 def test_mixed_dynamics_continuous_inputs_are_shortest_discrete_state_prefix():
     """
-    The continuous dynamics get (u, x_discr[:k]) as controls, with the shortest prefix x_discr[:k]
-    that contains all discrete states they depend on, see https://github.com/acados/acados/issues/2041
+    The continuous dynamics get (u, x_discr[:k]) as controls, with the shortest prefix x_discr[:k] that contains all discrete states they depend on.
     """
     nx_discr = 3
     # index of the discrete state the continuous dynamics depend on -> expected nu_cont
