@@ -163,6 +163,7 @@ def test_binary_constraints(variant):
             reference.options_set(field, 1)
 
 
+@pytest.mark.parametrize("variant", ["u", "g", "x"])
 def test_binary_sensitivities(variant):
     """du/dx0 with the binaries fixed at their optimal values, against finite differences"""
     ocp = create_ocp(variant, 'PARTIAL_CONDENSING_DAQP')
