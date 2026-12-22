@@ -860,6 +860,10 @@ void print_dense_qp_in(dense_qp_in *qp_in)
     blasfeo_print_dmat(nv, ng, qp_in->Ct, 0, 0);
     printf("d =\n");
     blasfeo_print_dvec(2*nb+2*ng+2*ns, qp_in->d, 0);
+    printf("d_mask =\n");
+    blasfeo_print_dvec(2*nb+2*ng+2*ns, qp_in->d_mask, 0);
+    printf("idxs_rev =\n");
+    int_print_mat(1, nb+ng, qp_in->idxs_rev, 1);
 #endif
 }
 
