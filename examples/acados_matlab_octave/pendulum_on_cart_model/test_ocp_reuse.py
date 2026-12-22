@@ -1,3 +1,10 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 import warnings, os
 from acados_template import AcadosOcpSolver, AcadosOcp
 

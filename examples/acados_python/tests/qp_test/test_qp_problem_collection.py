@@ -9,9 +9,12 @@ from collections import Counter
 from math import isfinite
 from pathlib import Path
 
+import pytest
+
 from acados_template import AcadosOcpQp, AcadosOcpQpOptions, AcadosOcpQpSolver
 
 QP_DATA_DIR = Path(__file__).parent / "test_qp_data"
+QP_FILES = sorted(QP_DATA_DIR.glob("*.json"))
 RESIDUAL_TOLERANCES = (1e-6, 1e-6, 1e-6, 1e-6)
 QP_SOLVERS = ("PARTIAL_CONDENSING_DAQP", "PARTIAL_CONDENSING_HPIPM", "FULL_CONDENSING_HPIPM")
 EASY_QP_SOLVERS = (
@@ -115,27 +118,25 @@ def print_summary(results: list[tuple[str, int | str, float | None, int | None, 
         print(f"  {status:>6}  {count:>3}")
 
 
-def main():
-    qp_files = sorted(QP_DATA_DIR.glob("*.json"))
-    if not qp_files:
-        raise SystemExit(f"No QP JSON files found in '{QP_DATA_DIR}'.")
+def test_qp_data_available():
+    assert QP_FILES, f"No QP JSON files found in '{QP_DATA_DIR}'."
 
-    easy_qp_files = [QP_DATA_DIR / name for name in EASY_PROBLEMS]
-    failures = []
-    for solvers, problems in ((QP_SOLVERS, qp_files), (EASY_QP_SOLVERS, easy_qp_files)):
-        for qp_solver in solvers:
-            print(f"Solving {len(problems)} QPs with {qp_solver} from {QP_DATA_DIR}\n")
-            results = solve_qps(problems, qp_solver, print_info=False)
-            print_summary(results, qp_solver)
-            failures.extend(
-                f"{qp_solver}: {name} (status {status})"
-                for name, status, *_ in results if status != 0
-            )
 
-    if failures:
-        raise AssertionError("QP tests failed:\n" + "\n".join(failures))
+@pytest.mark.parametrize(("qp_solver", "json_path"), [
+    pytest.param(qp_solver, json_path, id=f"{qp_solver}-{json_path.stem}")
+    for solvers, problems in (
+        (QP_SOLVERS, QP_FILES),
+        (EASY_QP_SOLVERS, [QP_DATA_DIR / name for name in EASY_PROBLEMS]),
+    )
+    for qp_solver in solvers
+    for json_path in problems
+])
+def test_qp_problem(qp_solver, json_path):
+    results = solve_qps([json_path], qp_solver)
+    print_summary(results, qp_solver)
+    status = results[0][1]
+    assert status == 0, f"{qp_solver}: {json_path.name} (status {status})"
 
 
 if __name__ == "__main__":
-    main()
-
+    raise SystemExit(pytest.main([__file__]))

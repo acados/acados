@@ -7,6 +7,7 @@
 
 import casadi as ca
 import numpy as np
+import pytest
 from acados_template import AcadosModel, AcadosSim, AcadosSimSolver, GnsfModel
 
 
@@ -192,12 +193,5 @@ def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid():
     assert np.isfinite(la_time) and 0.0 <= la_time <= cpu_time + 1e-6
 
 
-def main():
-    test_nonlinear_gnsf_matches_irk()
-    test_fully_linear_shortcut_with_disabled_sensitivities()
-    test_fully_linear_with_nonzero_affine_term()
-    test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid()
-
-
 if __name__ == "__main__":
-    main()
+    raise SystemExit(pytest.main([__file__]))
