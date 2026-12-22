@@ -11,23 +11,17 @@ against the generated linear constraints and compared with a direct run-length d
 
 Covers uniform and non-uniform time grids (time steps that are integer multiples of time_steps[0]), several
 binary inputs with different dwell times next to a continuous input, and rejection of invalid grids.
-Run with pytest or as a script.
 """
 
 import itertools
-import sys
 import warnings
 
 import casadi as ca
 import numpy as np
+import pytest
 
 from acados_template import AcadosModel, AcadosOcp
 from acados_template.acados_miocp_solver import DwellTime, reformulate_ocp_with_dwell_times
-
-try:
-    import pytest
-except ImportError:  # the script mode does not need pytest
-    pytest = None
 
 
 def make_ocp(time_steps, nb: int = 1) -> AcadosOcp:
@@ -145,12 +139,11 @@ def _case_id(case) -> str:
     return f"{ts}-{spec}"
 
 
-def check_exhaustive(time_steps, spec: DwellTime, dt0: float = 1.0) -> int:
-    """Compare rows and definition for all histories and all binary sequences. Returns the number of cases."""
+def check_exhaustive(time_steps, spec: DwellTime, dt0: float = 1.0) -> None:
+    """Compare rows and definition for all histories and all binary sequences."""
     ocp, info = reformulate(dt0 * np.asarray(time_steps, dtype=float), {1: spec})
     H, N = info.N_u_history, len(time_steps)
     assert H == spec.history_length
-    n_cases = 0
     for hist in itertools.product([0, 1], repeat=H):
         for b in itertools.product([0, 1], repeat=N):
             got = rows_feasible(info, ocp, [list(hist)], [list(b)])
@@ -158,10 +151,10 @@ def check_exhaustive(time_steps, spec: DwellTime, dt0: float = 1.0) -> int:
             assert got == expected, (
                 f"time steps {time_steps}, {spec}, history {hist}, b {b}: rows say {got}, definition says {expected}"
             )
-            n_cases += 1
-    return n_cases
 
 
+# one pytest case per grid and dwell time, so that a failure names the configuration
+@pytest.mark.parametrize("case", CASES, ids=_case_id)
 def test_exhaustive_single_input(case):
     time_steps, spec = case
     check_exhaustive(time_steps, spec)
@@ -225,28 +218,3 @@ def test_invalid_grids_are_rejected():
     spec = {1: DwellTime(min_uptime=3)}
     _expect_error(lambda: reformulate([1.0, 1.5, 2.0], spec))  # not an integer multiple of dt0
     _expect_error(lambda: reformulate([2, 1, 1], spec))  # decreasing time steps
-
-
-if pytest is not None:
-    # one pytest case per grid and dwell time, so that a failure names the configuration
-    test_exhaustive_single_input = pytest.mark.parametrize("case", CASES, ids=_case_id)(test_exhaustive_single_input)
-
-
-def main() -> int:
-    n_cases = 0
-    for time_steps, spec in CASES:
-        n = check_exhaustive(time_steps, spec)
-        n_cases += n
-        print(f"ok  time steps {time_steps}  {spec}  ({n} sequences)")
-    print(f"exhaustive single-input checks: {n_cases} cases")
-    for test in (test_dt0_is_not_one, test_non_uniform_grid_needs_several_max_windows,
-                 test_two_binary_inputs_random, test_history_only_for_inputs_with_requirements,
-                 test_invalid_grids_are_rejected):
-        test()
-        print(f"ok  {test.__name__}")
-    print("all dwell-time constraint tests passed")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

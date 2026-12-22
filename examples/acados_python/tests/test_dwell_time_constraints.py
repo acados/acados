@@ -29,13 +29,13 @@ Checks:
      step (force_full_step) with any globalization, which stays active in the other solves,
   7. l1 switching penalty w_lin |b_{k-1} - b_k| via soft linear constraints: slack layout next to soft constraints of
      the user, slacks equal |b_{k-1} - b_k|, MIQP solution == brute force including the penalty.
-Run with pytest or as a script.
 """
 
 import itertools
 
 import casadi as ca
 import numpy as np
+import pytest
 
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
 from acados_template import AcadosMixedIntegerOcpSolver, DwellTime, SwitchingPenalty
@@ -527,86 +527,64 @@ def test_l1_switching_penalty(reference: AcadosOcpSolver):
     print("l1 switching penalty ok")
 
 
-try:  # pytest fixtures; the script mode below does not need pytest
-    import pytest
-
-    @pytest.fixture(scope="module")
-    def solvers():
-        return make_solvers()
-
-    @pytest.fixture
-    def mi(solvers):
-        solvers[0].reset()
-        return solvers[0]
-
-    @pytest.fixture
-    def reference(solvers):
-        return solvers[1]
-
-    @pytest.fixture(scope="module")
-    def sqp_solvers():
-        return make_sqp_solvers()
-
-    @pytest.fixture
-    def merit(sqp_solvers):
-        sqp_solvers[0].reset()
-        return sqp_solvers[0]
-
-    @pytest.fixture
-    def half_step(sqp_solvers):
-        sqp_solvers[1].reset()
-        return sqp_solvers[1]
-
-    def test_sqp_merit_against_brute_force(merit, reference):
-        test_against_brute_force(merit, reference)
-
-    def test_sqp_merit_fixed_binaries(merit, reference):
-        test_fixed_binaries(merit, reference)
-
-    @pytest.fixture(scope="module", params=[False, True], ids=["no_switching", "switching"])
-    def multiphase_solvers(request):
-        return (*make_multiphase_solvers(request.param), request.param)
-
-    @pytest.fixture
-    def switching_penalty(multiphase_solvers):
-        return multiphase_solvers[2]
-
-    @pytest.fixture
-    def single(multiphase_solvers):
-        multiphase_solvers[0].reset()
-        return multiphase_solvers[0]
-
-    @pytest.fixture
-    def multi(multiphase_solvers):
-        multiphase_solvers[1].reset()
-        return multiphase_solvers[1]
-except ImportError:
-    pass
+@pytest.fixture(scope="module")
+def solvers():
+    return make_solvers()
 
 
-def main():
-    mi_solver, ref_solver = make_solvers()
-    test_structure(mi_solver)
-    test_against_brute_force(mi_solver, ref_solver)
-    test_fixed_binaries(mi_solver, ref_solver)
-    mi_solver.reset()
-    test_closed_loop(mi_solver)
-    test_solver_option_checks(mi_solver)
-    merit, half_step = make_sqp_solvers()
-    test_against_brute_force(merit, ref_solver)
-    merit.reset()
-    test_fixed_binaries(merit, ref_solver)
-    test_force_full_step(half_step)
-    test_l1_switching_penalty(ref_solver)
-    for switching_penalty in [False, True]:
-        single, multi = make_multiphase_solvers(switching_penalty)
-        test_multiphase_structure(multi, switching_penalty)
-        test_multiphase_matches_single_phase(single, multi)
-        single.reset()
-        multi.reset()
-        test_multiphase_closed_loop(single, multi)
-    print("all tests passed")
+@pytest.fixture
+def mi(solvers):
+    solvers[0].reset()
+    return solvers[0]
 
 
-if __name__ == "__main__":
-    main()
+@pytest.fixture
+def reference(solvers):
+    return solvers[1]
+
+
+@pytest.fixture(scope="module")
+def sqp_solvers():
+    return make_sqp_solvers()
+
+
+@pytest.fixture
+def merit(sqp_solvers):
+    sqp_solvers[0].reset()
+    return sqp_solvers[0]
+
+
+@pytest.fixture
+def half_step(sqp_solvers):
+    sqp_solvers[1].reset()
+    return sqp_solvers[1]
+
+
+def test_sqp_merit_against_brute_force(merit, reference):
+    test_against_brute_force(merit, reference)
+
+
+def test_sqp_merit_fixed_binaries(merit, reference):
+    test_fixed_binaries(merit, reference)
+
+
+@pytest.fixture(scope="module", params=[False, True], ids=["no_switching", "switching"])
+def multiphase_solvers(request):
+    return (*make_multiphase_solvers(request.param), request.param)
+
+
+@pytest.fixture
+def switching_penalty(multiphase_solvers):
+    return multiphase_solvers[2]
+
+
+@pytest.fixture
+def single(multiphase_solvers):
+    multiphase_solvers[0].reset()
+    return multiphase_solvers[0]
+
+
+@pytest.fixture
+def multi(multiphase_solvers):
+    multiphase_solvers[1].reset()
+    return multiphase_solvers[1]
