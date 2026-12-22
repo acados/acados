@@ -61,7 +61,7 @@ class AcadosOcpQpSolver:
         self.opts_double_fields = opts._double_fields
 
         # check compatibility of qp and opts
-        if 'HPIPM' not in opts.qp_solver:
+        if opts.qp_solver not in ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM', 'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_DAQP']:
             if qp.has_idxs_rev_not_idxs():
                 raise ValueError(f"Solver {opts.qp_solver} does not support idxs_rev formulations that idxs. Please convert idxs_rev to idxs in the QP formulation.")
         if opts.qp_solver in ['PARTIAL_CONDENSING_HPMPC', 'PARTIAL_CONDENSING_QPDUNES']:
