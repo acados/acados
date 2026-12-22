@@ -111,7 +111,7 @@ ocp_solver.print_statistics()
 iteration = 2
 print(f"primal iterate at iteration {iteration}:")
 iterate = ocp_solver.get_iterate(iteration)
-print(iterate.x_traj)
+print(iterate.x)
 # get all iterates
 iterates = ocp_solver.get_iterates()
 # print(iterates.iterate_traj[-1])
