@@ -42,7 +42,7 @@ typedef struct
     // slack penalty has the form z^T * s + .5 * s^T * Z * s
     external_function_generic *conl_cost_fun;
     external_function_generic *conl_cost_fun_jac_hess;
-    external_function_generic *conl_cost_fun_jac;  // optional: as conl_cost_fun_jac_hess, without the outer Hessian
+    external_function_generic *conl_cost_fun_grad;  // optional: cost value and gradient wrt (u, x, z)
     struct blasfeo_dvec y_ref;
     ocp_nlp_cost_common_model *common;  ///< fields shared across cost modules
     double t; // time (always zero) to match signature of external function wrt cost integration
@@ -107,6 +107,7 @@ typedef struct
     struct blasfeo_dvec tmp_ny;
     struct blasfeo_dvec tmp_ny2;
     struct blasfeo_dvec tmp_2ns;
+    struct blasfeo_dvec tmp_nunxnz;    // cost gradient wrt (u, x, z)
 } ocp_nlp_cost_conl_workspace;
 
 //

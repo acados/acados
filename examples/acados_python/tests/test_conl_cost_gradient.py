@@ -8,11 +8,11 @@
 # Checks the gradient of the CONVEX_OVER_NONLINEAR cost, see https://github.com/acados/acados/issues/2069
 #
 # The gradient of a CONVEX_OVER_NONLINEAR cost is evaluated with the generated function
-# conl_cost_fun_jac, which does not evaluate the outer Hessian.
+# conl_cost_fun_grad, which evaluates neither the inner Jacobians nor the outer Hessian.
 # AS-RTI level C updates the cost gradient without updating the Hessian, so it uses this function.
 # (Level D performs full SQP iterations, which use conl_cost_fun_jac_hess.) A CONVEX_OVER_NONLINEAR cost
 # psi(r) = 0.5 * r^T W r must give the same closed loop as the equivalent EXTERNAL cost.
-# As y = (x, u) is linear, the exact Hessian of the EXTERNAL cost equals the Gauss-Newton Hessian.
+# As y = (x, u) or y = (x, u, z) is linear, the exact Hessian of the EXTERNAL cost equals the Gauss-Newton Hessian.
 
 from test_paths import add_example_paths
 
@@ -35,10 +35,10 @@ AS_RTI_LEVEL = 2  # level C
 AS_RTI_ITER = 3
 
 
-def create_solver(cost_type: str, as_rti_level: int) -> AcadosOcpSolver:
+def create_solver(cost_type: str, as_rti_level: int, with_z: bool) -> AcadosOcpSolver:
     ocp = AcadosOcp()
     model = export_pendulum_ode_model()
-    model.name = f'conl_grad_{cost_type.lower()}_level_{as_rti_level}'
+    model.name = f'conl_grad_{cost_type.lower()}_level_{as_rti_level}_z_{int(with_z)}'
     ocp.model = model
     nx, nu = 4, 1
 
@@ -50,6 +50,14 @@ def create_solver(cost_type: str, as_rti_level: int) -> AcadosOcpSolver:
     y = ca.vertcat(model.x, model.u)
     y_e = model.x
 
+    if with_z:
+        # algebraic variable that depends nonlinearly on x and on u, penalized in the cost
+        model.z = ca.SX.sym('z')
+        theta, dtheta = model.x[1], model.x[3]
+        model.f_impl_expr = ca.vertcat(model.f_impl_expr, model.z - (dtheta * ca.cos(theta) + 0.1 * model.u))
+        y = ca.vertcat(y, model.z)
+        W = np.diag(np.append(np.diag(W), 10.0))
+
     if cost_type == 'CONVEX_OVER_NONLINEAR':
         ocp.cost.cost_type = 'NONLINEAR_LS'
         ocp.cost.cost_type_e = 'NONLINEAR_LS'
@@ -57,7 +65,7 @@ def create_solver(cost_type: str, as_rti_level: int) -> AcadosOcpSolver:
         model.cost_y_expr_e = y_e
         ocp.cost.W = W
         ocp.cost.W_e = W_e
-        ocp.cost.yref = np.zeros(nx + nu)
+        ocp.cost.yref = np.zeros(y.shape[0])
         ocp.cost.yref_e = np.zeros(nx)
         ocp.translate_nls_cost_to_conl()
     elif cost_type == 'EXTERNAL':
@@ -88,9 +96,9 @@ def create_solver(cost_type: str, as_rti_level: int) -> AcadosOcpSolver:
     solver = AcadosOcpSolver(ocp, verbose=False)
 
     if cost_type == 'CONVEX_OVER_NONLINEAR':
-        # the gradient function without the outer Hessian is generated for all stages
+        # the gradient function is generated for all stages
         cost_dir = os.path.join(ocp.code_gen_options.code_export_directory, f'{model.name}_cost')
-        for suffix in ['_conl_cost_0_fun_jac', '_conl_cost_fun_jac', '_conl_cost_e_fun_jac']:
+        for suffix in ['_conl_cost_0_fun_grad', '_conl_cost_fun_grad', '_conl_cost_e_fun_grad']:
             path = os.path.join(cost_dir, f'{model.name}{suffix}.c')
             assert os.path.isfile(path), f'{path} was not generated'
 
@@ -111,8 +119,8 @@ def plant() -> AcadosSimSolver:
     return AcadosSimSolver(sim, verbose=False)
 
 
-def closed_loop(cost_type: str, as_rti_level: int, plant: AcadosSimSolver) -> np.ndarray:
-    solver = create_solver(cost_type, as_rti_level)
+def closed_loop(cost_type: str, as_rti_level: int, plant: AcadosSimSolver, with_z: bool) -> np.ndarray:
+    solver = create_solver(cost_type, as_rti_level, with_z)
     x = np.array([0.0, np.pi, 0.0, 0.0])
     u_traj = np.zeros(N_SIM)
     for k in range(N_SIM):
@@ -132,9 +140,10 @@ def closed_loop(cost_type: str, as_rti_level: int, plant: AcadosSimSolver) -> np
     return u_traj
 
 
-def test_conl_matches_external(plant):
-    u_ext = closed_loop('EXTERNAL', AS_RTI_LEVEL, plant)
-    u_conl = closed_loop('CONVEX_OVER_NONLINEAR', AS_RTI_LEVEL, plant)
+@pytest.mark.parametrize("with_z", [False, True])
+def test_conl_matches_external(with_z, plant):
+    u_ext = closed_loop('EXTERNAL', AS_RTI_LEVEL, plant, with_z)
+    u_conl = closed_loop('CONVEX_OVER_NONLINEAR', AS_RTI_LEVEL, plant, with_z)
     assert np.allclose(u_ext, u_conl, rtol=1e-6, atol=1e-6), \
         f'CONVEX_OVER_NONLINEAR and EXTERNAL differ:\n{u_conl}\n{u_ext}'
 

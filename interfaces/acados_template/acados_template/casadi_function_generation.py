@@ -703,7 +703,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_e_fun'
         suffix_name_fun_jac_hess = '_conl_cost_e_fun_jac_hess'
-        suffix_name_fun_jac = '_conl_cost_e_fun_jac'
+        suffix_name_fun_grad = '_conl_cost_e_fun_grad'
 
         # create dummy u, z
         u = symbol("u", 0, 1)
@@ -719,7 +719,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_0_fun'
         suffix_name_fun_jac_hess = '_conl_cost_0_fun_jac_hess'
-        suffix_name_fun_jac = '_conl_cost_0_fun_jac'
+        suffix_name_fun_grad = '_conl_cost_0_fun_grad'
 
     elif stage_type == 'path':
 
@@ -731,12 +731,12 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_fun'
         suffix_name_fun_jac_hess = '_conl_cost_fun_jac_hess'
-        suffix_name_fun_jac = '_conl_cost_fun_jac'
+        suffix_name_fun_grad = '_conl_cost_fun_grad'
 
     # set up function names
     fun_name_cost_fun = model.name + suffix_name_fun
     fun_name_cost_fun_jac_hess = model.name + suffix_name_fun_jac_hess
-    fun_name_cost_fun_jac = model.name + suffix_name_fun_jac
+    fun_name_cost_fun_grad = model.name + suffix_name_fun_grad
 
     # set up functions to be exported
     outer_loss_fun = ca.Function('psi', [res_expr, t, p, p_global], [outer_expr])
@@ -776,11 +776,13 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
         cost_dir, 'cost'
     )
 
-    # same as fun_jac_hess without the outer Hessian, used to compute the gradient only
+    # cost value and gradient only: adjoint derivative, avoids inner Jacobians and outer Hessian
+    outer_grad_expr = outer_loss_grad_fun(inner_expr, t, p, p_global)
+    grad_uxz_expr = ca.jtimes(inner_expr, ca.vertcat(u, x, z), outer_grad_expr, True)
     context.add_function_definition(
-        fun_name_cost_fun_jac,
+        fun_name_cost_fun_grad,
         [x, u, z, yref, t, p],
-        [cost_expr, outer_loss_grad_fun(inner_expr, t, p, p_global), Jt_ux_expr, Jt_z_expr],
+        [cost_expr, grad_uxz_expr],
         cost_dir, 'cost'
     )
 

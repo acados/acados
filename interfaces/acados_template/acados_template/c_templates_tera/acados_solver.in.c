@@ -581,7 +581,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         // convex-over-nonlinear cost
         MAP_CASADI_FNC(conl_cost_0_fun, {{ model.name }}_conl_cost_0_fun);
         MAP_CASADI_FNC(conl_cost_0_fun_jac_hess, {{ model.name }}_conl_cost_0_fun_jac_hess);
-        MAP_CASADI_FNC(conl_cost_0_fun_jac, {{ model.name }}_conl_cost_0_fun_jac);
+        MAP_CASADI_FNC(conl_cost_0_fun_grad, {{ model.name }}_conl_cost_0_fun_grad);
 
     {%- elif cost.cost_type_0 == "EXTERNAL" %}
         // external cost
@@ -859,11 +859,11 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
             MAP_CASADI_FNC(conl_cost_fun[i], {{ model.name }}_conl_cost_fun);
         }
         capsule->conl_cost_fun_jac_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
-        capsule->conl_cost_fun_jac = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
+        capsule->conl_cost_fun_grad = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++)
         {
             MAP_CASADI_FNC(conl_cost_fun_jac_hess[i], {{ model.name }}_conl_cost_fun_jac_hess);
-            MAP_CASADI_FNC(conl_cost_fun_jac[i], {{ model.name }}_conl_cost_fun_jac);
+            MAP_CASADI_FNC(conl_cost_fun_grad[i], {{ model.name }}_conl_cost_fun_grad);
         }
 
     {%- elif cost.cost_type == "EXTERNAL" %}
@@ -995,7 +995,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     // convex-over-nonlinear cost
     MAP_CASADI_FNC(conl_cost_e_fun, {{ model.name }}_conl_cost_e_fun);
     MAP_CASADI_FNC(conl_cost_e_fun_jac_hess, {{ model.name }}_conl_cost_e_fun_jac_hess);
-    MAP_CASADI_FNC(conl_cost_e_fun_jac, {{ model.name }}_conl_cost_e_fun_jac);
+    MAP_CASADI_FNC(conl_cost_e_fun_grad, {{ model.name }}_conl_cost_e_fun_grad);
 
 {%- elif cost.cost_type_e == "EXTERNAL" %}
     // external cost - function
@@ -2335,7 +2335,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun", &capsule->conl_cost_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun_jac_hess", &capsule->conl_cost_0_fun_jac_hess);
-    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun_jac", &capsule->conl_cost_0_fun_jac);
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun_grad", &capsule->conl_cost_0_fun_grad);
 {%- elif cost.cost_type_0 == "EXTERNAL" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun", &capsule->ext_cost_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun_jac", &capsule->ext_cost_0_fun_jac);
@@ -2377,7 +2377,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
     {
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun", &capsule->conl_cost_fun[i-1]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun_jac_hess", &capsule->conl_cost_fun_jac_hess[i-1]);
-        ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun_jac", &capsule->conl_cost_fun_jac[i-1]);
+        ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun_grad", &capsule->conl_cost_fun_grad[i-1]);
     }
 {%- elif cost.cost_type == "EXTERNAL" %}
     for (int i = 1; i < N; i++)
@@ -2432,7 +2432,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, c
 {%- elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun", &capsule->conl_cost_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun_jac_hess", &capsule->conl_cost_e_fun_jac_hess);
-    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun_jac", &capsule->conl_cost_e_fun_jac);
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun_grad", &capsule->conl_cost_e_fun_grad);
 
 {%- elif cost.cost_type_e == "EXTERNAL" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun", &capsule->ext_cost_e_fun);
@@ -3616,7 +3616,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- elif cost.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi_free(&capsule->conl_cost_0_fun);
     external_function_external_param_casadi_free(&capsule->conl_cost_0_fun_jac_hess);
-    external_function_external_param_casadi_free(&capsule->conl_cost_0_fun_jac);
+    external_function_external_param_casadi_free(&capsule->conl_cost_0_fun_grad);
 {%- elif cost.cost_type_0 == "EXTERNAL" %}
     external_function_external_param_{{ cost.cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun);
     external_function_external_param_{{ cost.cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun_jac);
@@ -3662,11 +3662,11 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->conl_cost_fun[i]);
         external_function_external_param_casadi_free(&capsule->conl_cost_fun_jac_hess[i]);
-        external_function_external_param_casadi_free(&capsule->conl_cost_fun_jac[i]);
+        external_function_external_param_casadi_free(&capsule->conl_cost_fun_grad[i]);
     }
     free(capsule->conl_cost_fun);
     free(capsule->conl_cost_fun_jac_hess);
-    free(capsule->conl_cost_fun_jac);
+    free(capsule->conl_cost_fun_grad);
 {%- elif cost.cost_type == "EXTERNAL" %}
     for (int i = 0; i < N - 1; i++)
     {
@@ -3727,7 +3727,7 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- elif cost.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi_free(&capsule->conl_cost_e_fun);
     external_function_external_param_casadi_free(&capsule->conl_cost_e_fun_jac_hess);
-    external_function_external_param_casadi_free(&capsule->conl_cost_e_fun_jac);
+    external_function_external_param_casadi_free(&capsule->conl_cost_e_fun_grad);
 {%- elif cost.cost_type_e == "EXTERNAL" %}
     external_function_external_param_{{ cost.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun);
     external_function_external_param_{{ cost.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun_jac);
