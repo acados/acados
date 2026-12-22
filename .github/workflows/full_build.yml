@@ -58,56 +58,59 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_dense_qp.py
-        python test_qp_masks.py
-        python test_qp_sparsity.py
-        python test_hpipm_factorization_stats.py
-        python test_simplex_feas_detect.py
-        python test_ext_qp_res_sqp.py
-        python test_hpipm_shared_slack.py
-        python test_qp_problem_collection.py
+        pytest test_dense_qp.py
+        pytest test_qp_masks.py
+        pytest test_qp_sparsity.py
+        pytest test_hpipm_factorization_stats.py
+        pytest test_simplex_feas_detect.py
+        pytest test_ext_qp_res_sqp.py
+        pytest test_hpipm_shared_slack.py
+        pytest test_qp_problem_collection.py
 
     - name: tests
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python reset_test.py
-        python test_reset_internal_memory.py
-        python test_closed_loop_daqp.py
-        python test_force_full_step.py
-        python static_lib_test.py
-        python test_cython_ctypes.py
-        python main_test.py
-        python test_detect_constraints.py
-        python test_cost_integration_euler.py
-        python test_cost_integration_value.py
-        python armijo_test.py
-        python pcond_getters_test.py
-        python test_nan_globalization.py
-        python test_sens_forw_p.py
-        python test_dump_json.py
-        python test_collocation_types.py
-        python test_exact_hess_flags_codegen.py
+        pytest test_reset.py
+        pytest test_reset_internal_memory.py
+        pytest test_closed_loop_daqp.py
+        pytest test_force_full_step.py
+        pytest test_static_lib.py
+        pytest test_cython_ctypes.py
+        pytest test_ocp_formulations.py
+        pytest test_detect_constraints.py
+        pytest test_cost_integration_euler.py
+        pytest test_cost_integration_value.py
+        pytest test_ggn_cost_integration.py
+        pytest test_armijo.py
+        pytest test_pcond_getters.py
+        pytest test_nan_globalization.py
+        pytest test_sens_forw_p.py
+        pytest test_ocp_sens_p.py
+        pytest test_custom_dynamics_sensitivities.py
+        pytest test_dump_json.py
+        pytest test_collocation_types.py
+        pytest test_exact_hess_flags_codegen.py
 
     - name: tests pt. 2
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python soft_constraint_test.py
-        python test_binary_constraints.py
-        python test_binary_soft_constraints.py
-        python test_parametric_nonlinear_constraint_h.py
-        python test_sim_dae.py
-        python test_irk_jac_reuse_refresh.py
-        python test_gnsf_regression.py
-        python test_dae_external_hess.py
-        python sparse_param_test.py
-        python regularization_test.py
-        python one_sided_constraints_test.py
-        python test_globalization_one_sided_constraints.py
-        python test_qpoases_max_dims.py
+        pytest test_soft_constraint.py
+        pytest test_binary_constraints.py
+        pytest test_binary_soft_constraints.py
+        pytest test_parametric_nonlinear_constraint_h.py
+        pytest test_sim_dae.py
+        pytest test_irk_jac_reuse_refresh.py
+        pytest test_gnsf_regression.py
+        pytest test_dae_external_hess.py
+        pytest test_sparse_param.py
+        pytest test_regularization.py
+        pytest test_one_sided_constraints.py
+        pytest test_globalization_one_sided_constraints.py
+        pytest test_qpoases_max_dims.py
 
     - name: time varying examples
       working-directory: ${{ github.workspace }}/examples/acados_python/time_varying
@@ -225,7 +228,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_cond_N_tuning.py
+        pytest test_cond_N_tuning.py
 
     - name: param_manager
       working-directory: ${{ github.workspace }}/examples/acados_python/parametric_qp
@@ -239,7 +242,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_mixed_dynamics.py
+        pytest test_mixed_dynamics.py
 
     - name: mixed-integer examples
       working-directory: ${{ github.workspace }}/examples/acados_python/minmpc
@@ -554,7 +557,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py -k PARTIAL_CONDENSING_OSQP
+        pytest test_qp_solver.py -k PARTIAL_CONDENSING_OSQP
 
     - name: python_CLARABEL_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -562,7 +565,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py -k PARTIAL_CONDENSING_CLARABEL
+        pytest test_qp_solver.py -k PARTIAL_CONDENSING_CLARABEL
 
     - name: python_load_ocp_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -570,7 +573,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py -k PARTIAL_CONDENSING_HPIPM
+        pytest test_qp_solver.py -k PARTIAL_CONDENSING_HPIPM
         python load_ocp.py
 
   python_octave_transfer:
@@ -724,8 +727,8 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         cd ${{ github.workspace }}/examples/acados_python/tests
-        python test_rti_sqp_residuals.py
-        python test_serialize.py
+        pytest test_rti_sqp_residuals.py
+        pytest test_serialize.py
         cd ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/ocp
         python test_casadi_formulation.py
 
@@ -743,7 +746,7 @@ jobs:
         python test_solution_sens_and_exact_hess.py --parametric-x0 --no-show
         python forw_vs_adj_param_sens.py
         python smooth_policy_gradients.py
-        python test_daqp_solution_sens.py
+        pytest test_daqp_solution_sens.py
         cd ${{ github.workspace }}/examples/acados_python/solution_sensitivities_convex_example
         python value_gradient_example_linear.py
         python batch_adjoint_solution_sensitivity_example.py
@@ -773,7 +776,7 @@ jobs:
         cd ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/sim
         python minimal_example_batch_sim_solver.py
         cd ${{ github.workspace }}/examples/acados_python/tests
-        python test_batch_solvers.py
+        pytest test_batch_solvers.py
 
 
     - name: Python evaluator test

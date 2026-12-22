@@ -143,7 +143,3 @@ def test_external_cost_custom_hessian_wrong_shape():
     ocp.constraints.x0 = np.array([0.7])
     with pytest.raises(ValueError, match="should have shape"):
         AcadosOcpSolver(ocp, verbose=False)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

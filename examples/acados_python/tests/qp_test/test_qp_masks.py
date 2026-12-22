@@ -162,7 +162,3 @@ def test_qp_masks(qp_solver, warm_start, case, reference_solution):
         run_flip_case(qp_solver, warm_start, reference_solution)
     else:
         run_soft_case(qp_solver, warm_start)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

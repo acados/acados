@@ -37,7 +37,7 @@ def gradients(nominal, sens_solvers, x0: np.ndarray, p: float):
     return nominal.get(0, 'u').item(), grads
 
 
-def main():
+def test_daqp_solution_sens():
     DAQP, HPIPM = 'PARTIAL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_HPIPM'
     daqp = create_solver(DAQP, 'GAUSS_NEWTON'), [create_solver(DAQP, 'EXACT'), create_solver(DAQP, 'EXACT', TAU_MIN)]
     hpipm = create_solver(HPIPM, 'GAUSS_NEWTON'), [create_solver(HPIPM, 'EXACT')]
@@ -57,7 +57,3 @@ def main():
             assert abs(g - g_h) <= 1e-5*(1 + abs(g_h))
             assert abs(g_smooth - g) <= 2e-2*(1 + abs(g))
     assert 0 < saturated < 10
-
-
-if __name__ == "__main__":
-    main()

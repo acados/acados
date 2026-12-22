@@ -84,7 +84,3 @@ def test_jac_reuse_refresh(integrator):
     # the simplified iteration cycles: the state is wrong, with status 0
     assert abs(x_reuse - x_ref) > 1.0
     assert abs(x_refresh - x_ref) < 1e-4
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

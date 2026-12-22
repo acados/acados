@@ -128,7 +128,3 @@ def test_forward_parameter_sensitivities(integrator_type):
     print(f"Max Error S_p (FD vs Analytic) for {integrator_type}: {error_abs_Sp:.2e}")
 
     assert error_abs_Sp <= 1e-6
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

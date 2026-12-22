@@ -100,7 +100,3 @@ def test_exact_without_contributions_matches_gauss_newton():
     assert len(cost_hess) == 0 and len(constr_hess) == 0
     assert iterate_ex.allclose(iterate_gn, atol=1e-6), \
         'EXACT without Hessian contributions should match GAUSS_NEWTON'
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

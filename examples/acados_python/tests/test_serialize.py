@@ -110,7 +110,3 @@ def test_serialize(cost_type, integrator_type):
     ocp.model = model_from_dict
 
     solver = AcadosOcpSolver(ocp)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

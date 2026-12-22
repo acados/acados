@@ -242,7 +242,3 @@ def test_binary_options():
     status, cost_reset, _ = solve(solver, 'u', x0, *bounds)
     assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and abs(cost_reset - cost_relaxed) <= 1e-8, \
         f'reset: {cost_reset} != {cost_relaxed}'
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
