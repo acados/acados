@@ -1,3 +1,10 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 # Test for cond_N_tuning: measured choice of qp_solver_cond_N.
 # Run from examples/acados_python/tests, like the other tests here:
 #     python test_cond_N_tuning.py
