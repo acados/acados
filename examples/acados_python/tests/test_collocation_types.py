@@ -154,7 +154,3 @@ def test_pendulum_model(pendulum_case, hessian, jac_reuse, collocation_type, ns)
     np.testing.assert_allclose(sens_adj, sens_adj_true, rtol=0.0, atol=1e-8)
     if hessian:
         np.testing.assert_allclose(hess, hess_true, rtol=0.0, atol=1e-8)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

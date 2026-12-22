@@ -235,7 +235,3 @@ def test_qp_sparsity_preserves_solution(qp_solver, n_mass, soft, cond_N):
 @pytest.mark.parametrize("qp_solver", SOLVERS)
 def test_qp_sparsity_ignores_entry_outside_pattern(qp_solver):
     run_entry_outside_pattern_case(qp_solver)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

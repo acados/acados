@@ -103,7 +103,3 @@ def test_not_supported(nlp_solver_type: str, globalization: str):
     solver.options_set('force_full_step', False)
     solve(solver, X0_MILD)
     assert solver.status == 0, f"got status {solver.status}"
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

@@ -570,7 +570,3 @@ def test_double_integrator_control_history(hess_approx):
         assert iterate_ref.allclose(iterate), f"{name} with {hess_approx} Hessian does not match reference solution."
         for k, v_ref in qp_ref.items():
             np.testing.assert_allclose(qp[k], v_ref, rtol=1e-5, atol=1e-8, err_msg=f"{name}: QP field {k} differs")
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

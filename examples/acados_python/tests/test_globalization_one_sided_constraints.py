@@ -112,7 +112,3 @@ def test_masked_and_inactive_bounds_match(nlp_solver_type, globalization):
     # the multipliers of the masked bounds are zero, those of the inactive bounds are numerically zero
     assert np.allclose(np.concatenate(iterate_masked.x), np.concatenate(iterate_finite.x), atol=1e-8)
     assert np.allclose(np.concatenate(iterate_masked.u), np.concatenate(iterate_finite.u), atol=1e-8)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

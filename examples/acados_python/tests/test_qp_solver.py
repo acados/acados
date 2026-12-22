@@ -11,7 +11,6 @@ add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver
 from pendulum_model import export_pendulum_ode_model
-import sys
 import numpy as np
 import pytest
 import scipy.linalg
@@ -107,8 +106,3 @@ def test_qp_solver(qp_solver):
     print("cost function value", ocp_solver.get_cost())
 
     # plot_pendulum(np.linspace(0, Tf, N+1), Fmax, simU, simX, latexify=False)
-
-
-if __name__ == "__main__":
-    # additional arguments are passed to pytest, e.g. -k PARTIAL_CONDENSING_OSQP to test a single solver
-    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

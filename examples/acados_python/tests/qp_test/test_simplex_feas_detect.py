@@ -163,7 +163,3 @@ def test_simplex_stats():
     solver.solve()
     with pytest.raises(ValueError):
         solver.get_stats('simplex_status')
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
