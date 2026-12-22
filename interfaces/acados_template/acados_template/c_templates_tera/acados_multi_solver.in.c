@@ -565,6 +565,10 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     capsule->ext_cost_0_fun_jac_hess.fun = &{{ cost[0].cost_function_ext_cost_0 }};
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_create(&capsule->ext_cost_0_fun_jac_hess, &ext_fun_opts);
     {%- endif %}
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    MAP_CASADI_FNC(ext_cost_0_grad_p, {{ model[0].name }}_cost_ext_cost_0_grad_p);
+    {%- endif %}
 {%- endif %}
 
 {%- if model[0].has_slack_cost_expr.initial %}
@@ -742,6 +746,14 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         {%- endif %}
     }
 
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    capsule->discr_dyn_phi_adj_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_path);
+    for (int i = 0; i < n_path; i++)
+    {
+        MAP_CASADI_FNC(discr_dyn_phi_adj_p_{{ jj }}[i], {{ model[jj].name }}_dyn_disc_phi_adj_p);
+    }
+    {%- endif %}
+
   {%- if solver_options.hessian_approx == "EXACT" %}
     capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }} = (external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model[jj].dyn_ext_fun_type }})*n_path);
     for (int i = 0; i < n_path; i++)
@@ -827,6 +839,14 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_create(&capsule->ext_cost_fun_jac_hess_{{ jj }}[i], &ext_fun_opts);
         {%- endif %}
     }
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    capsule->ext_cost_grad_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    for (int i = 0; i < n_cost_path; i++)
+    {
+        MAP_CASADI_FNC(ext_cost_grad_p_{{ jj }}[i], {{ model[jj].name }}_cost_ext_cost_grad_p);
+    }
+    {%- endif %}
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
     capsule->slack_penalty_fun_zZ_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
@@ -893,6 +913,10 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     {%- else %}
     capsule->ext_cost_e_fun_jac_hess.fun = &{{ cost_e.cost_function_ext_cost_e }};
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_create(&capsule->ext_cost_e_fun_jac_hess, &ext_fun_opts);
+    {%- endif %}
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    MAP_CASADI_FNC(ext_cost_e_grad_p, {{ model_e.name }}_cost_ext_cost_e_grad_p);
     {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
@@ -2208,6 +2232,9 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun", &capsule->ext_cost_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun_jac", &capsule->ext_cost_0_fun_jac);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun_jac_hess", &capsule->ext_cost_0_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_grad_p", &capsule->ext_cost_0_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model[0].has_slack_cost_expr.initial %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "slack_penalty_fun_zZ", &capsule->slack_penalty_fun_zZ_0);
@@ -2287,6 +2314,10 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }}[i_fun]);
+        {%- if code_gen_options.with_value_sens_wrt_params %}
+        ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_adj_p",
+                                   &capsule->discr_dyn_phi_adj_p_{{ jj }}[i_fun]);
+        {%- endif %}
         {%- if solver_options.hessian_approx == "EXACT" %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac_hess",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }}[i_fun]);
@@ -2321,6 +2352,9 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun", &capsule->ext_cost_fun_{{ jj }}[i_fun]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun_jac", &capsule->ext_cost_fun_jac_{{ jj }}[i_fun]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun_jac_hess", &capsule->ext_cost_fun_jac_hess_{{ jj }}[i_fun]);
+        {%- if code_gen_options.with_value_sens_wrt_params %}
+        ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_grad_p", &capsule->ext_cost_grad_p_{{ jj }}[i_fun]);
+        {%- endif %}
     }
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
@@ -2388,6 +2422,9 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun", &capsule->ext_cost_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun_jac", &capsule->ext_cost_e_fun_jac);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun_jac_hess", &capsule->ext_cost_e_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_grad_p", &capsule->ext_cost_e_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "slack_penalty_fun_zZ", &capsule->slack_penalty_fun_zZ_e);
@@ -2972,6 +3009,9 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun);
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun_jac);
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi_free(&capsule->ext_cost_0_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model[0].has_slack_cost_expr.initial %}
     external_function_external_param_casadi_free(&capsule->slack_penalty_fun_zZ_0);
@@ -3071,12 +3111,18 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }}[i_fun]);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+        external_function_external_param_casadi_free(&capsule->discr_dyn_phi_adj_p_{{ jj }}[i_fun]);
+    {%- endif %}
     {%- if solver_options.hessian_approx == "EXACT" %}
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }}[i_fun]);
     {%- endif %}
     }
     free(capsule->discr_dyn_phi_fun_{{ jj }});
     free(capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }});
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    free(capsule->discr_dyn_phi_adj_p_{{ jj }});
+    {%- endif %}
     {%- if solver_options.hessian_approx == "EXACT" %}
     free(capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }});
     {%- endif %}
@@ -3114,10 +3160,16 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_{{ jj }}[i_fun]);
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_jac_{{ jj }}[i_fun]);
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_jac_hess_{{ jj }}[i_fun]);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+        external_function_external_param_casadi_free(&capsule->ext_cost_grad_p_{{ jj }}[i_fun]);
+    {%- endif %}
     }
     free(capsule->ext_cost_fun_{{ jj }});
     free(capsule->ext_cost_fun_jac_{{ jj }});
     free(capsule->ext_cost_fun_jac_hess_{{ jj }});
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    free(capsule->ext_cost_grad_p_{{ jj }});
+    {%- endif %}
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - cost_start_idx[jj] }}; i_fun++)
@@ -3197,6 +3249,9 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun);
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun_jac);
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi_free(&capsule->ext_cost_e_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
     external_function_external_param_casadi_free(&capsule->slack_penalty_fun_zZ_e);
