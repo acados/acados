@@ -31,7 +31,7 @@ setup(name='acados_template',
     install_requires=[
        'numpy',
        'scipy',
-       'casadi<=3.8.1',
+       'casadi<=3.8.2',
        'matplotlib',
        'cython',
        'Deprecated',
