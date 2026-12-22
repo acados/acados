@@ -270,7 +270,6 @@ acados_size_t ocp_nlp_cost_conl_workspace_calculate_size(void *config_, void *di
     size += sizeof(ocp_nlp_cost_conl_workspace);
 
     size += 1 * blasfeo_memsize_dmat(ny, ny);            // W
-    size += 1 * blasfeo_memsize_dmat(ny, ny);            // W_chol
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // Jt_ux
     size += 1 * blasfeo_memsize_dmat(nz, ny);            // Jt_z
     size += 1 * blasfeo_memsize_dmat(nu + nx, ny);       // tmp_nv_ny
@@ -308,9 +307,6 @@ static void ocp_nlp_cost_conl_cast_workspace(void *config_, void *dims_, void *o
 
     // W
     assign_and_advance_blasfeo_dmat_mem(ny, ny, &work->W, &c_ptr);
-
-    // W_chol
-    assign_and_advance_blasfeo_dmat_mem(ny, ny, &work->W_chol, &c_ptr);
 
     // Jt_ux
     assign_and_advance_blasfeo_dmat_mem(nu + nx, ny, &work->Jt_ux, &c_ptr);
@@ -459,7 +455,8 @@ void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims_, void *mode
         }
         else
         {
-            blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W_chol, 0, 0);
+            // in place: W is overwritten by its lower triangular factor W_chol
+            blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W, 0, 0);
         }
 
         if (nz > 0)
@@ -481,8 +478,8 @@ void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims_, void *mode
         }
         else
         {
-            // tmp_nv_ny = Jt_ux * W_chol, where W_chol is lower triangular
-            blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W_chol, 0, 0,
+            // tmp_nv_ny = Jt_ux * W_chol, where W_chol is lower triangular and stored in W
+            blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W, 0, 0,
                                 &work->Jt_ux, 0, 0, &work->tmp_nv_ny, 0, 0);
         }
         // RSQrq += scaling * tmp_nv_ny * tmp_nv_ny^T
@@ -571,7 +568,8 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
     }
     else
     {
-        blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W_chol, 0, 0);
+        // in place: W is overwritten by its lower triangular factor W_chol
+        blasfeo_dpotrf_l(ny, &work->W, 0, 0, &work->W, 0, 0);
     }
     if (nz > 0) // TODO: test this!
     // TODO use diag hess also here
@@ -585,7 +583,7 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
         //                 1.0, &memory->common->grad, 0, &memory->common->grad, 0);
 
         // // tmp_nv_ny = Jt_ux_tilde * W_chol
-        // blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W_chol, 0, 0,
+        // blasfeo_dtrmm_rlnn(nu + nx, ny, 1.0, &work->W, 0, 0,
         //                 &work->Jt_ux_tilde, 0, 0, &work->tmp_nv_ny, 0, 0);
     }
     else
@@ -611,8 +609,8 @@ void ocp_nlp_cost_conl_add_integrator_stage_cost_grad_hess(void *cost_capsule,
         }
         else
         {
-            // tmp_nv_ny2 = J_y_tilde^T * W_chol ((nx+nu) * ny)
-            blasfeo_dtrmm_rlnn(nu+nx, ny, 1.0, &work->W_chol, 0, 0, &work->Jt_ux, 0, 0,
+            // tmp_nv_ny2 = J_y_tilde^T * W_chol ((nx+nu) * ny), W_chol is stored in W
+            blasfeo_dtrmm_rlnn(nu+nx, ny, 1.0, &work->W, 0, 0, &work->Jt_ux, 0, 0,
                             &work->tmp_nv_ny2, 0, 0);
         }
 

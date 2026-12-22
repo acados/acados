@@ -92,8 +92,7 @@ void *ocp_nlp_cost_conl_memory_get(void *memory_, const char *field);
 
 typedef struct
 {
-    struct blasfeo_dmat W;             // hessian of outer loss function
-    struct blasfeo_dmat W_chol;        // cholesky factor of hessian of outer loss function
+    struct blasfeo_dmat W;             // hessian of outer loss function, overwritten by its cholesky factor if not diagonal
     struct blasfeo_dvec W_chol_diag;   // cholesky factor of hessian of outer loss function if Hessian is diagonal
     double outer_hess_is_diag;         // flag set by conl_cost_fun_jac_hess
     struct blasfeo_dmat Jt_ux;         // jacobian of inner residual function
