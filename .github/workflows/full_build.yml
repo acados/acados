@@ -64,6 +64,7 @@ jobs:
         python test_hpipm_factorization_stats.py
         python test_simplex_feas_detect.py
         python test_ext_qp_res_sqp.py
+        python test_hpipm_shared_slack.py
         python test_qp_problem_collection.py
 
     - name: tests
