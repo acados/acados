@@ -748,6 +748,7 @@ jobs:
         python forw_vs_adj_param_sens.py
         python smooth_policy_gradients.py
         pytest test_daqp_solution_sens.py
+        pytest test_value_gradient_mocp.py
         cd ${{ github.workspace }}/examples/acados_python/solution_sensitivities_convex_example
         python value_gradient_example_linear.py
         python batch_adjoint_solution_sensitivity_example.py
