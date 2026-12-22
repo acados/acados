@@ -44,7 +44,3 @@ def test_dense_qp(solver_name):
     sol = solver.get_iterate()
     expected_solution = -0.001 * np.ones(nv)
     np.testing.assert_allclose(sol.x[0], expected_solution, atol=1e-6)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

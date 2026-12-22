@@ -117,7 +117,3 @@ def test_nonlinear_algebraic_output(exact_z_output):
         rtol=0.0,
         atol=1e-12,
     )
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

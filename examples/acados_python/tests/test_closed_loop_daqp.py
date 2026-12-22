@@ -88,7 +88,3 @@ def test_closed_loop_matches_hpipm(qp_solver, integrator, reference):
     diff_x, diff_u = np.max(np.abs(x_traj - x_ref)), np.max(np.abs(u_traj - u_ref))
     print(f"{qp_solver}: max difference to HPIPM: x {diff_x:.1e}, u {diff_u:.1e}")
     assert diff_x < TOL and diff_u < TOL * FMAX, f"closed loop with {qp_solver} differs from HPIPM"
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

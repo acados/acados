@@ -49,17 +49,10 @@ def create_parametric_nlp() -> AcadosOcp:
 
     return ocp
 
-def solve_and_compute_sens(p_test, tau, mode='adj'):
+def solve_and_compute_sens(ocp_solver, p_test, tau, mode='adj'):
     np_test = p_test.shape[0]
 
-    ocp = create_parametric_nlp()
-    ocp.solver_options.tau_min = tau
-    ocp.solver_options.qp_solver_t0_init = 0
-    ocp.solver_options.nlp_solver_ext_qp_res = 1
-    ocp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
-    ocp.name = f"non_ocp_{mode}"
-
-    ocp_solver = AcadosOcpSolver(ocp, verbose=False)
+    ocp_solver.options_set('tau_min', tau)
 
     sens_x = np.zeros(np_test)
     solution = np.zeros(np_test)
@@ -108,8 +101,15 @@ def main(mode='adj'):
     sol_list = []
     test_tol = 1e-3
     tau_vals = [1e-6, 1e-4, 1e-2]
+
+    ocp = create_parametric_nlp()
+    ocp.solver_options.qp_solver_t0_init = 0
+    ocp.solver_options.nlp_solver_max_iter = 2 # QP should converge in one iteration
+    ocp.name = f"non_ocp_{mode}"
+    ocp_solver = AcadosOcpSolver(ocp, verbose=False)
+
     for tau in tau_vals:
-        sol_tau, sens_x_tau = solve_and_compute_sens(p_test, tau, mode=mode)
+        sol_tau, sens_x_tau = solve_and_compute_sens(ocp_solver, p_test, tau, mode=mode)
 
         # Compare to numerical gradients; derivatives may differ at active-set changes.
         sens_x_fd = np.gradient(sol_tau, delta_p)

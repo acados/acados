@@ -204,7 +204,3 @@ def test_external_cost_integration_with_irk_rejected():
             num_stages=3,
             collocation_type="GAUSS_LEGENDRE",
         )
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

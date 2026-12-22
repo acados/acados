@@ -2629,6 +2629,10 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
     double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- if code_gen_options.with_solution_sens_wrt_params_forw or code_gen_options.with_solution_sens_wrt_params_adj %}
+    int qp_sensitivities = 1;  // memory for solution sensitivities
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_sensitivities", &qp_sensitivities);
+{%- endif %}
 {%- endif %}
 }
 

@@ -130,7 +130,3 @@ def test_nan_globalization(globalization_options: GlobalizationOptions):
     )
 
     print(f"Test passed: expected status {expected_status}, got {status} for setting {globalization_options}")
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

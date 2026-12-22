@@ -166,8 +166,3 @@ def solve_ocp(cost_variant, num_stages):
 @pytest.mark.parametrize("cost_variant", COST_VARIANTS)
 def test_cost_state_value(cost_variant, num_stages):
     solve_ocp(cost_variant, num_stages)
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
-

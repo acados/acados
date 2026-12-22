@@ -136,9 +136,3 @@ def test_cython_and_ctypes_iterates_match(tmp_path):
         iterate = iterates[interface_type]
         assert iterate.keys() == iterate_ctypes.keys()
         assert all(iterate[k] == iterate_ctypes[k] for k in iterate)
-
-
-if __name__ == "__main__":
-    import pytest
-
-    raise SystemExit(pytest.main([__file__]))

@@ -296,8 +296,3 @@ def test_sim_batch(sim_batch_case, i):
     x_next_ref = batch_integrator.sim_solvers[i].simulate(x=x_batch[i], u=u_batch[i])
     err = np.max(np.abs(x_next_ref - x_next_batch[i]))
     assert err < 1e-10, f"SimBatchSolver: error at index {i} {err:.2e} exceeds tolerance"
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
-

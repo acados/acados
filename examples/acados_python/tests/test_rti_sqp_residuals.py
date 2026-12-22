@@ -169,9 +169,3 @@ def test_rti_and_sqp_residuals_match():
             )
 
     print("SUCCESS: residuals of SQP and SQP_RTI coincide")
-
-
-if __name__ == "__main__":
-    import pytest
-
-    raise SystemExit(pytest.main([__file__]))

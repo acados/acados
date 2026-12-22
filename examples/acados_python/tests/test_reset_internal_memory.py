@@ -125,7 +125,3 @@ def test_reset_internal_memory(nlp_solver_type, globalization, with_adaptive_lm,
     np.testing.assert_array_equal(stats, stats_ref, err_msg="statistics after reset differ from fresh solver")
     assert iterate_ref.allclose(iterate), f"iterates don't match"
     print(f"success: status {status}, {solver.get_stats('nlp_iter')} iterations, identical results after reset.")
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

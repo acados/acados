@@ -9,7 +9,6 @@
 # see https://github.com/acados/acados/issues/2002
 
 import numpy as np
-import pytest
 
 from test_paths import add_example_paths, load_example_module
 
@@ -50,7 +49,3 @@ def test_qpoases_max_dims():
     status = solver.solve()
     assert status == ACADOS_QP_FAILURE, \
         f"expected status {ACADOS_QP_FAILURE} (QP failure) for nv > QPOASES_NVMAX, got {status}"
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))

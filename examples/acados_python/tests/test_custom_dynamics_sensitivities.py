@@ -201,7 +201,3 @@ def test_custom_dynamics_sensitivities():
 def test_unknown_variant_rejected():
     with pytest.raises(ValueError, match="Unknown variant"):
         create_ocp_solver("unknown")
-
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__]))
