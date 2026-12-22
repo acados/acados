@@ -600,7 +600,7 @@ jobs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install liboctave-dev -y --fix-missing
+        sudo apt-get install octave octave-dev -y --fix-missing
         octave --version
         ${{ github.workspace }}/.github/linux/install_casadi_octave.sh
 
@@ -698,7 +698,7 @@ jobs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install liboctave-dev -y --fix-missing
+        sudo apt-get install octave octave-dev -y --fix-missing
         octave --version
         ${{ github.workspace }}/.github/linux/install_casadi_octave.sh
 
@@ -1087,7 +1087,7 @@ jobs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install liboctave-dev -y --fix-missing
+        sudo apt-get install octave octave-dev -y --fix-missing
         octave --version
         ${{ github.workspace }}/.github/linux/install_casadi_octave.sh
 
