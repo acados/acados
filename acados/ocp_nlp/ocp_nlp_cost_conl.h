@@ -42,7 +42,7 @@ typedef struct
     // slack penalty has the form z^T * s + .5 * s^T * Z * s
     external_function_generic *conl_cost_fun;
     external_function_generic *conl_cost_fun_jac_hess;
-    external_function_generic *conl_cost_fun_grad;
+    external_function_generic *conl_cost_grad;
     struct blasfeo_dvec y_ref;
     ocp_nlp_cost_common_model *common;  ///< fields shared across cost modules
     double t; // time (always zero) to match signature of external function wrt cost integration
@@ -77,9 +77,6 @@ void ocp_nlp_cost_conl_opts_update(void *config, void *dims, void *opts);
 typedef struct
 {
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
-    struct blasfeo_dmat W_chol;          // cholesky factor of hessian of outer loss function
-    struct blasfeo_dvec W_chol_diag;     // cholesky factor of hessian of outer loss function if Hessian is diagonal
-    double outer_hess_is_diag;
 } ocp_nlp_cost_conl_memory;
 
 //
@@ -96,6 +93,9 @@ void *ocp_nlp_cost_conl_memory_get(void *memory_, const char *field);
 typedef struct
 {
     struct blasfeo_dmat W;             // hessian of outer loss function
+    struct blasfeo_dmat W_chol;        // cholesky factor of hessian of outer loss function
+    struct blasfeo_dvec W_chol_diag;   // cholesky factor of hessian of outer loss function if Hessian is diagonal
+    double outer_hess_is_diag;         // flag set by conl_cost_fun_jac_hess
     struct blasfeo_dmat Jt_ux;         // jacobian of inner residual function
     struct blasfeo_dmat Jt_z;          // jacobian of inner residual function wrt algebraic variables
     struct blasfeo_dmat tmp_nv_ny;
@@ -128,8 +128,6 @@ void ocp_nlp_cost_conl_initialize(void *config_, void *dims, void *model_, void 
 void ocp_nlp_cost_conl_update_qp_matrices(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_conl_update_qp_vectors(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
-//
-void ocp_nlp_cost_conl_compute_gradient_zero_order(void *config_, void *dims_, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_conl_compute_fun(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //

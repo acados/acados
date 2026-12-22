@@ -8,7 +8,7 @@
 # Checks the gradient of the CONVEX_OVER_NONLINEAR cost, see https://github.com/acados/acados/issues/2069
 #
 # The gradient of a CONVEX_OVER_NONLINEAR cost is evaluated with the generated function
-# conl_cost_fun_grad, which evaluates neither the inner Jacobians nor the outer Hessian.
+# conl_cost_grad, which evaluates neither the inner Jacobians nor the outer Hessian.
 # AS-RTI level C updates the cost gradient without updating the Hessian, so it uses this function.
 # (Level D performs full SQP iterations, which use conl_cost_fun_jac_hess.) A CONVEX_OVER_NONLINEAR cost
 # psi(r) = 0.5 * r^T W r must give the same closed loop as the equivalent EXTERNAL cost.
@@ -35,10 +35,10 @@ AS_RTI_LEVEL = 2  # level C
 AS_RTI_ITER = 3
 
 
-def create_solver(cost_type: str, as_rti_level: int, with_z: bool) -> AcadosOcpSolver:
+def create_solver(cost_type: str, with_z: bool) -> AcadosOcpSolver:
     ocp = AcadosOcp()
     model = export_pendulum_ode_model()
-    model.name = f'conl_grad_{cost_type.lower()}_level_{as_rti_level}_z_{int(with_z)}'
+    model.name = f'conl_grad_{cost_type.lower()}_z_{int(with_z)}'
     ocp.model = model
     nx = 4
 
@@ -88,7 +88,7 @@ def create_solver(cost_type: str, as_rti_level: int, with_z: bool) -> AcadosOcpS
     ocp.solver_options.sim_method_newton_iter = 10
     ocp.solver_options.qp_solver_cond_N = N_HORIZON
     ocp.solver_options.nlp_solver_type = 'SQP_RTI'
-    ocp.solver_options.as_rti_level = as_rti_level
+    ocp.solver_options.as_rti_level = AS_RTI_LEVEL
     ocp.solver_options.as_rti_iter = AS_RTI_ITER
 
     solver = AcadosOcpSolver(ocp, verbose=False)
@@ -109,31 +109,31 @@ def plant() -> AcadosSimSolver:
     return AcadosSimSolver(sim, verbose=False)
 
 
-def closed_loop(cost_type: str, as_rti_level: int, plant: AcadosSimSolver, with_z: bool) -> np.ndarray:
-    solver = create_solver(cost_type, as_rti_level, with_z)
+def closed_loop(cost_type: str, plant: AcadosSimSolver, with_z: bool) -> np.ndarray:
+    solver = create_solver(cost_type, with_z)
     x = np.array([0.0, np.pi, 0.0, 0.0])
     u_traj = np.zeros(N_SIM)
     for k in range(N_SIM):
         # preparation phase, which runs the AS-RTI iterations
         solver.options_set('rti_phase', 1)
         status = solver.solve()
-        assert status in [0, 2, 5], f'{cost_type}, AS-RTI level {as_rti_level}: preparation status {status} in step {k}'
+        assert status in [0, 2, 5], f'{cost_type}: preparation status {status} in step {k}'
         # feedback phase
         solver.set(0, 'lbx', x)
         solver.set(0, 'ubx', x)
         solver.options_set('rti_phase', 2)
         status = solver.solve()
-        assert status in [0, 2, 5], f'{cost_type}, AS-RTI level {as_rti_level}: feedback status {status} in step {k}'
+        assert status in [0, 2, 5], f'{cost_type}: feedback status {status} in step {k}'
         u_traj[k] = solver.get(0, 'u')[0]
         x = plant.simulate(x=x, u=solver.get(0, 'u'))
-    print(f'{cost_type}, AS-RTI level {as_rti_level}: u = {u_traj}')
+    print(f'{cost_type}: u = {u_traj}')
     return u_traj
 
 
 @pytest.mark.parametrize("with_z", [False, True])
 def test_conl_matches_external(with_z, plant):
-    u_ext = closed_loop('EXTERNAL', AS_RTI_LEVEL, plant, with_z)
-    u_conl = closed_loop('CONVEX_OVER_NONLINEAR', AS_RTI_LEVEL, plant, with_z)
+    u_ext = closed_loop('EXTERNAL', plant, with_z)
+    u_conl = closed_loop('CONVEX_OVER_NONLINEAR', plant, with_z)
     assert np.allclose(u_ext, u_conl, rtol=1e-6, atol=1e-6), \
         f'CONVEX_OVER_NONLINEAR and EXTERNAL differ:\n{u_conl}\n{u_ext}'
 

@@ -121,21 +121,21 @@ struct CountingExternalFunction
 
 using ExternalFunctionEvaluate = void (*)(void *, ext_fun_arg_t *, void **, ext_fun_arg_t *, void **);
 
-// Implements conl_cost_fun_grad, i.e. outputs [fun, gradient wrt (u, x, z)], given conl_cost_fun_jac_hess
+// Implements conl_cost_grad, i.e. outputs the gradient wrt (u, x, z), given conl_cost_fun_jac_hess
 template <ExternalFunctionEvaluate fun_jac_hess, int nv, int nz, int ny>
-void eval_conl_fun_grad(void *fun, ext_fun_arg_t *type_in, void **in, ext_fun_arg_t *, void **out)
+void eval_conl_grad(void *fun, ext_fun_arg_t *type_in, void **in, ext_fun_arg_t *, void **out)
 {
-    auto *grad = static_cast<struct blasfeo_dvec *>(out[1]);
+    auto *grad = static_cast<struct blasfeo_dvec *>(out[0]);
 
     struct blasfeo_dvec grad_outer;
     struct blasfeo_dmat Jt_ux, Jt_z, W;
-    double is_diag;
+    double cost, is_diag;
     blasfeo_allocate_dvec(ny, &grad_outer);
     blasfeo_allocate_dmat(nv, ny, &Jt_ux);
     blasfeo_allocate_dmat(nz > 0 ? nz : 1, ny, &Jt_z);
     blasfeo_allocate_dmat(ny, ny, &W);
 
-    void *jac_hess_out[6] = {out[0], &grad_outer, &Jt_ux, &Jt_z, &W, &is_diag};
+    void *jac_hess_out[6] = {&cost, &grad_outer, &Jt_ux, &Jt_z, &W, &is_diag};
     fun_jac_hess(fun, type_in, in, nullptr, jac_hess_out);
 
     for (int i = 0; i < nv + nz; i++)
@@ -293,8 +293,8 @@ struct RtiTestSolver
     external_function_generic nls_term_fun{};
     CountingExternalFunction conl_stage_fun{};
     CountingExternalFunction conl_term_fun{};
-    CountingExternalFunction conl_stage_fun_grad{};
-    CountingExternalFunction conl_term_fun_grad{};
+    CountingExternalFunction conl_stage_grad{};
+    CountingExternalFunction conl_term_grad{};
 
     RtiTestSolver(ocp_nlp_cost_t cost_type, ocp_qp_solver_t qp_solver, ocp_nlp_reg_t reg_type,
                   int qp_cond_N, bool with_slacks, bool eliminate_x0,
@@ -322,17 +322,17 @@ struct RtiTestSolver
         conl_term_fun.base.get_external_workspace_requirement = &zero_workspace_req;
         conl_term_fun.base.set_external_workspace = &noop_set_workspace;
 
-        conl_stage_fun_grad.base.evaluate =
-            conl_dense_hess ? &eval_conl_fun_grad<eval_conl_stage_dense_fun_jac_hess, kNu + kNx, 0, kNy>
-                            : &eval_conl_fun_grad<eval_conl_stage_fun_jac_hess, kNu + kNx, 0, kNy>;
-        conl_stage_fun_grad.base.get_external_workspace_requirement = &zero_workspace_req;
-        conl_stage_fun_grad.base.set_external_workspace = &noop_set_workspace;
+        conl_stage_grad.base.evaluate =
+            conl_dense_hess ? &eval_conl_grad<eval_conl_stage_dense_fun_jac_hess, kNu + kNx, 0, kNy>
+                            : &eval_conl_grad<eval_conl_stage_fun_jac_hess, kNu + kNx, 0, kNy>;
+        conl_stage_grad.base.get_external_workspace_requirement = &zero_workspace_req;
+        conl_stage_grad.base.set_external_workspace = &noop_set_workspace;
 
-        conl_term_fun_grad.base.evaluate =
-            conl_dense_hess ? &eval_conl_fun_grad<eval_conl_term_dense_fun_jac_hess, kNx, 0, kNyE>
-                            : &eval_conl_fun_grad<eval_conl_term_fun_jac_hess, kNx, 0, kNyE>;
-        conl_term_fun_grad.base.get_external_workspace_requirement = &zero_workspace_req;
-        conl_term_fun_grad.base.set_external_workspace = &noop_set_workspace;
+        conl_term_grad.base.evaluate =
+            conl_dense_hess ? &eval_conl_grad<eval_conl_term_dense_fun_jac_hess, kNx, 0, kNyE>
+                            : &eval_conl_grad<eval_conl_term_fun_jac_hess, kNx, 0, kNyE>;
+        conl_term_grad.base.get_external_workspace_requirement = &zero_workspace_req;
+        conl_term_grad.base.set_external_workspace = &noop_set_workspace;
 
         plan = ocp_nlp_plan_create(kN);
         plan->nlp_solver = SQP_RTI;
@@ -436,8 +436,8 @@ struct RtiTestSolver
             {
                 ocp_nlp_cost_model_set(config, dims, nlp_in, i, "conl_cost_fun_jac_hess",
                                        &conl_stage_fun.base);
-                ocp_nlp_cost_model_set(config, dims, nlp_in, i, "conl_cost_fun_grad",
-                                       &conl_stage_fun_grad.base);
+                ocp_nlp_cost_model_set(config, dims, nlp_in, i, "conl_cost_grad",
+                                       &conl_stage_grad.base);
             }
             if (ns[i] > 0)
             {
@@ -462,8 +462,8 @@ struct RtiTestSolver
         {
             ocp_nlp_cost_model_set(config, dims, nlp_in, kN, "conl_cost_fun_jac_hess",
                                    &conl_term_fun.base);
-            ocp_nlp_cost_model_set(config, dims, nlp_in, kN, "conl_cost_fun_grad",
-                                   &conl_term_fun_grad.base);
+            ocp_nlp_cost_model_set(config, dims, nlp_in, kN, "conl_cost_grad",
+                                   &conl_term_grad.base);
         }
         if (ns[kN] > 0)
         {
@@ -617,8 +617,8 @@ void compare_split_vs_combined(ocp_nlp_cost_t cost_type, ocp_qp_solver_t qp_solv
         // and nothing if y_ref is unchanged.
         CHECK(split_s.conl_stage_fun.calls == stage_calls_before_fb);
         CHECK(split_s.conl_term_fun.calls == term_calls_before_fb);
-        CHECK(split_s.conl_stage_fun_grad.calls == (update_yref ? kN : 0));
-        CHECK(split_s.conl_term_fun_grad.calls == (update_yref ? 1 : 0));
+        CHECK(split_s.conl_stage_grad.calls == (update_yref ? kN : 0));
+        CHECK(split_s.conl_term_grad.calls == (update_yref ? 1 : 0));
     }
 
     // Reference: combined preparation and feedback with updated values
@@ -982,8 +982,8 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices with algebraic vari
         conl_dae_fun.base.get_external_workspace_requirement = &zero_workspace_req;
         conl_dae_fun.base.set_external_workspace = &noop_set_workspace;
 
-        ConlDaeFun conl_dae_fun_grad = conl_dae_fun;
-        conl_dae_fun_grad.base.evaluate = &eval_conl_fun_grad<eval_conl_dae_fun_jac_hess, 2, 2, 2>;
+        ConlDaeFun conl_dae_grad = conl_dae_fun;
+        conl_dae_grad.base.evaluate = &eval_conl_grad<eval_conl_dae_fun_jac_hess, 2, 2, 2>;
 
         double W[4] = {3.0, 0.5, 0.5, 2.0};
         double scaling = 0.25;
@@ -1005,7 +1005,7 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices with algebraic vari
         else if (cost_type == CONVEX_OVER_NONLINEAR)
         {
             config.model_set(&config, dims, model, "conl_cost_fun_jac_hess", &conl_dae_fun.base);
-            config.model_set(&config, dims, model, "conl_cost_fun_grad", &conl_dae_fun_grad.base);
+            config.model_set(&config, dims, model, "conl_cost_grad", &conl_dae_grad.base);
         }
         else
         {
@@ -1053,7 +1053,7 @@ TEST_CASE("Cost update_qp_vectors matches update_qp_matrices with algebraic vari
         if (cost_type == CONVEX_OVER_NONLINEAR)
         {
             CHECK(conl_dae_fun.calls == calls_after_prep);
-            CHECK(conl_dae_fun_grad.calls == 1);
+            CHECK(conl_dae_grad.calls == 1);
         }
 
         auto *grad_vec = static_cast<struct blasfeo_dvec *>(config.memory_get(mem, "grad"));
@@ -1274,8 +1274,8 @@ TEST_CASE("CONL y_ref update is exact for non-quadratic outer loss",
     conl_dae_fun.base.get_external_workspace_requirement = &zero_workspace_req;
     conl_dae_fun.base.set_external_workspace = &noop_set_workspace;
 
-    ConlDaeFun conl_dae_fun_grad = conl_dae_fun;
-    conl_dae_fun_grad.base.evaluate = &eval_conl_fun_grad<eval_conl_dae_fun_jac_hess, 2, 2, 2>;
+    ConlDaeFun conl_dae_grad = conl_dae_fun;
+    conl_dae_grad.base.evaluate = &eval_conl_grad<eval_conl_dae_fun_jac_hess, 2, 2, 2>;
 
     double scaling = 0.25;
     double Z_slack[1] = {4.0};
@@ -1290,7 +1290,7 @@ TEST_CASE("CONL y_ref update is exact for non-quadratic outer loss",
     config.model_set(&config, dims, model, "zl", z_slack);
     config.model_set(&config, dims, model, "zu", z_slack);
     config.model_set(&config, dims, model, "conl_cost_fun_jac_hess", &conl_dae_fun.base);
-    config.model_set(&config, dims, model, "conl_cost_fun_grad", &conl_dae_fun_grad.base);
+    config.model_set(&config, dims, model, "conl_cost_grad", &conl_dae_grad.base);
 
     struct blasfeo_dvec ux, z_alg, Z_qp;
     struct blasfeo_dmat RSQrq, dzdux_tran;
@@ -1357,7 +1357,7 @@ TEST_CASE("CONL y_ref update is exact for non-quadratic outer loss",
     config.model_set(&config, dims, model, "y_ref", y_ref_0);
     config.update_qp_matrices(&config, dims, model, opts, mem, work_buf);
     REQUIRE(conl_dae_fun.calls == 1);
-    REQUIRE(conl_dae_fun_grad.calls == 0);
+    REQUIRE(conl_dae_grad.calls == 0);
     check_grad_at(y_ref_0);
     const auto *fun = static_cast<double *>(config.memory_get(mem, "fun"));
     const double fun_prep = *fun;
@@ -1371,14 +1371,14 @@ TEST_CASE("CONL y_ref update is exact for non-quadratic outer loss",
         config.update_qp_vectors(&config, dims, model, opts, mem, work_buf);
         expected_grad_calls++;
         CHECK(conl_dae_fun.calls == 1);
-        CHECK(conl_dae_fun_grad.calls == expected_grad_calls);
+        CHECK(conl_dae_grad.calls == expected_grad_calls);
         CHECK(*fun == fun_prep);
         check_grad_at(y_ref_new);
     }
 
     // Unchanged y_ref: no evaluation
     config.update_qp_vectors(&config, dims, model, opts, mem, work_buf);
-    CHECK(conl_dae_fun_grad.calls == expected_grad_calls);
+    CHECK(conl_dae_grad.calls == expected_grad_calls);
 
     blasfeo_free_dmat(&dzdux_tran);
     blasfeo_free_dmat(&RSQrq);

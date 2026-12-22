@@ -703,7 +703,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_e_fun'
         suffix_name_fun_jac_hess = '_conl_cost_e_fun_jac_hess'
-        suffix_name_fun_grad = '_conl_cost_e_fun_grad'
+        suffix_name_grad = '_conl_cost_e_grad'
 
         # create dummy u, z
         u = symbol("u", 0, 1)
@@ -719,7 +719,7 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_0_fun'
         suffix_name_fun_jac_hess = '_conl_cost_0_fun_jac_hess'
-        suffix_name_fun_grad = '_conl_cost_0_fun_grad'
+        suffix_name_grad = '_conl_cost_0_grad'
 
     elif stage_type == 'path':
 
@@ -731,12 +731,12 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
 
         suffix_name_fun = '_conl_cost_fun'
         suffix_name_fun_jac_hess = '_conl_cost_fun_jac_hess'
-        suffix_name_fun_grad = '_conl_cost_fun_grad'
+        suffix_name_grad = '_conl_cost_grad'
 
     # set up function names
     fun_name_cost_fun = model.name + suffix_name_fun
     fun_name_cost_fun_jac_hess = model.name + suffix_name_fun_jac_hess
-    fun_name_cost_fun_grad = model.name + suffix_name_fun_grad
+    fun_name_cost_grad = model.name + suffix_name_grad
 
     # set up functions to be exported
     outer_loss_fun = ca.Function('psi', [res_expr, t, p, p_global], [outer_expr])
@@ -776,13 +776,13 @@ def generate_c_code_conl_cost(context: GenerateContext, model: AcadosModel, stag
         cost_dir, 'cost'
     )
 
-    # cost value and gradient only: adjoint derivative, avoids inner Jacobians and outer Hessian
+    # gradient only: adjoint derivative, avoids inner Jacobians and outer Hessian
     outer_grad_expr = outer_loss_grad_fun(inner_expr, t, p, p_global)
     grad_uxz_expr = ca.jtimes(inner_expr, ca.vertcat(u, x, z), outer_grad_expr, True)
     context.add_function_definition(
-        fun_name_cost_fun_grad,
+        fun_name_cost_grad,
         [x, u, z, yref, t, p],
-        [cost_expr, grad_uxz_expr],
+        [grad_uxz_expr],
         cost_dir, 'cost'
     )
 
