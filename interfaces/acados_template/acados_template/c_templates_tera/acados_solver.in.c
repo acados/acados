@@ -854,14 +854,11 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     {%- elif cost.cost_type == "CONVEX_OVER_NONLINEAR" %}
         // convex-over-nonlinear cost
         capsule->conl_cost_fun = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
-        for (int i = 0; i < N-1; i++)
-        {
-            MAP_CASADI_FNC(conl_cost_fun[i], {{ model.name }}_conl_cost_fun);
-        }
         capsule->conl_cost_fun_jac_hess = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         capsule->conl_cost_grad = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*(N-1));
         for (int i = 0; i < N-1; i++)
         {
+            MAP_CASADI_FNC(conl_cost_fun[i], {{ model.name }}_conl_cost_fun);
             MAP_CASADI_FNC(conl_cost_fun_jac_hess[i], {{ model.name }}_conl_cost_fun_jac_hess);
             MAP_CASADI_FNC(conl_cost_grad[i], {{ model.name }}_conl_cost_grad);
         }
