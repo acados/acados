@@ -111,7 +111,7 @@ def main_daqp(mode='adj', one_sided=False):
     sens_list = []
     labels_list = []
     sol_list = []
-    test_tol = 1e-0 # TODO: improve
+    test_tols = [1e-2, 3e-1]
     tau_vals = [1e-4, 1e-2]
 
     ocp = create_parametric_nlp(mode, one_sided=one_sided)
@@ -124,7 +124,7 @@ def main_daqp(mode='adj', one_sided=False):
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_DAQP'
     sens_solver = AcadosOcpSolver(socp, verbose=False)
 
-    for tau in tau_vals:
+    for tau, test_tol in zip(tau_vals, test_tols):
         sol_tau, sens_x_tau = solve_and_compute_sens_daqp(ocp_solver, sens_solver, p_test, tau, mode=mode)
 
         # Compare to numerical gradients; derivatives may differ at active-set changes.
