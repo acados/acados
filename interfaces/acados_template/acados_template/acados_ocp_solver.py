@@ -1448,7 +1448,7 @@ class AcadosOcpSolver:
             print("stored current iterate in ", os.path.join(os.getcwd(), filename))
 
 
-    def qp_diagnostics(self, hessian_type: str = 'FULL_HESSIAN') -> AcadosOcpQpDiagnostics:
+    def qp_diagnostics(self, hessian_type: str = 'FULL_HESSIAN', with_barrier:bool=True) -> AcadosOcpQpDiagnostics:
         """
         Compute some diagnostic values for the last QP.
         result = ocp_solver.qp_diagnostics(hessian_type).
@@ -1488,25 +1488,63 @@ class AcadosOcpSolver:
         min_eigv_stage = []
         condition_number_stage = []
 
+        if hessian_type == "PROJECTED_HESSIAN" and not with_barrier:
+            P_mat_list = [None] * (N_horizon+1)
+            M_mat_list = [None] * N_horizon
+
+            P_mat = self.get_from_qp_in(N_horizon, 'Q')
+            P_mat_list[N_horizon] = P_mat
+            for i in reversed(range(N_horizon)):
+                # P_{i+1}
+                eigv = np.linalg.eigvalsh(P_mat)
+                min_eig_P_global = min(min_eig_P_global, np.min(eigv))
+                min_abs_eig_P_global = min(min_abs_eig_P_global, np.min(np.abs(eigv)))
+
+                A_mat = self.get_from_qp_in(i, 'A')
+                B_mat = self.get_from_qp_in(i, 'B')
+                Q_mat = self.get_from_qp_in(i, 'Q')
+                R_mat = self.get_from_qp_in(i, 'R')
+                S_mat = self.get_from_qp_in(i, 'S')
+                # from recursion
+                M_mat = R_mat + B_mat.T @ P_mat @ B_mat
+                M_mat_list[i] = M_mat
+                L_mat, D_mat, perm = scipy.linalg.ldl(M_mat, lower=True)
+                gamma_mat = S_mat + B_mat.T @ P_mat @ A_mat
+                W_mat = scipy.linalg.solve_triangular(L_mat[perm], gamma_mat[perm], lower=True)
+                P_mat = Q_mat + A_mat.T @ P_mat @ A_mat - W_mat.T @ np.linalg.solve(D_mat, W_mat)
+                P_mat = 0.5 * (P_mat + P_mat.T)
+                P_mat_list[i] = P_mat
+
         for i in range(N_horizon+1):
             if hessian_type == "FULL_HESSIAN":
                 hess_block = self.get_hessian_block(i)
 
             elif hessian_type == "PROJECTED_HESSIAN":
-                if i < N_horizon:
-                    P_mat = self.get_from_qp_in(i+1, 'P')
-                    B_mat = self.get_from_qp_in(i, 'B')
-                    # Lr: lower triangular decomposition of R within Riccati != R in qp_in!
-                    Lr = self.get_from_qp_in(i, 'Lr')
-                    R_ric = Lr @ Lr.T
-                    hess_block = R_ric + B_mat.T @ P_mat @ B_mat
+                if with_barrier:
+                    if i < N_horizon:
+                        # Lr: lower triangular decomposition of reduced Hessian with curvature contribution
+                        # Lr.T @ Lr = R + B.T @ P @ B + curvature contribution
+                        Lr = self.get_from_qp_in(i, 'Lr')
+                        hess_block = Lr.T @ Lr
 
-                    # P
-                    eigv = np.linalg.eigvals(P_mat)
-                    min_eig_P_global = min(min_eig_P_global, np.min(eigv))
-                    min_abs_eig_P_global = min(min_abs_eig_P_global, np.min(np.abs(eigv)))
+                        # P
+                        P_mat = self.get_from_qp_in(i+1, 'P')
+                        eigv = np.linalg.eigvals(P_mat)
+                        min_eig_P_global = min(min_eig_P_global, np.min(eigv))
+                        min_abs_eig_P_global = min(min_abs_eig_P_global, np.min(np.abs(eigv)))
+                    else:
+                        hess_block = None
                 else:
-                    hess_block = None
+                    if i < N_horizon:
+                        hess_block = M_mat_list[i]
+
+                        P_mat = P_mat_list[i+1]
+                        eigv = np.linalg.eigvals(P_mat)
+                        min_eig_P_global = min(min_eig_P_global, np.min(eigv))
+                        min_abs_eig_P_global = min(min_abs_eig_P_global, np.min(np.abs(eigv)))
+                    else:
+                        hess_block = None
+
             else:
                 raise ValueError("Wrong input given to function! Possible inputs are FULL_HESSIAN, PROJECTED_HESSIAN")
 
