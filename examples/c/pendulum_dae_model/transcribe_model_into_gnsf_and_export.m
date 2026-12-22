@@ -15,7 +15,7 @@
 % The expression and the variables should be provided as in the example
 % file, export_pendulum_dae_model;
 % It will create a struct "gnsf" containing all information needed to use
-% it with the gnsf integrator in acados and can generate the neccessary C
+% it with the gnsf integrator in acados and can generate the necessary C
 % functions.
 % Additionally it will create the struct "reordered_model" which contains
 % the permuted state vector and permuted f_impl, in which additionally some

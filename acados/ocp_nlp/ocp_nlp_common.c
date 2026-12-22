@@ -3260,7 +3260,8 @@ void ocp_nlp_approximate_qp_matrices(ocp_nlp_config *config, ocp_nlp_dims *dims,
 
 
 // update QP rhs for SQP (step prim var, abs dual var)
-// - use cost gradient and dynamics residual from memory
+// - update cost gradient wrt y_ref -> allows to update y_ref between preparation and feedback phase
+// - use dynamics residual from memory
 // - evaluate constraints wrt bounds -> allows to update all bounds between preparation and feedback phase.
 void ocp_nlp_approximate_qp_vectors_sqp(ocp_nlp_config *config,
     ocp_nlp_dims *dims, ocp_nlp_in *in, ocp_nlp_out *out, ocp_nlp_opts *opts,
@@ -3277,6 +3278,13 @@ void ocp_nlp_approximate_qp_vectors_sqp(ocp_nlp_config *config,
 #endif
     for (int i = 0; i <= N; i++)
     {
+        config->cost[i]->update_qp_vectors(config->cost[i], dims->cost[i],
+            in->cost[i], opts->cost[i], mem->cost[i], work->cost[i]);
+
+        // copy cost gradient into mem, then into QP
+        struct blasfeo_dvec *cost_grad = config->cost[i]->memory_get(mem->cost[i], "grad");
+        blasfeo_dveccp(nv[i], cost_grad, 0, mem->cost_grad + i, 0);
+
         // g
         blasfeo_dveccp(nv[i], mem->cost_grad + i, 0, mem->qp_in->rqz + i, 0);
 
@@ -4413,7 +4421,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
 
     /* evaluate constraints & dynamics at new step */
     // NOTE: setting up the new iterate and evaluating is not needed here,
-    //   since this evaluation was perfomed just before this call in the early terminated line search.
+    //   since this evaluation was performed just before this call in the early terminated line search.
 
     // NOTE: similar to ocp_nlp_evaluate_merit_fun
     // update QP rhs
@@ -4438,7 +4446,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
         // d -- constraints
         tmp_fun_vec = config->constraints[ii]->memory_get_fun_ptr(nlp_mem->constraints[ii]);
         /* SOC for bounds can be skipped (because linear) */
-        // NOTE: SOC can also be skipped for truely linear constraint, i.e. ng of nlp,
+        // NOTE: SOC can also be skipped for truly linear constraint, i.e. ng of nlp,
         //      now using ng of QP = (nh+ng)
 
         // upper & lower
@@ -4506,7 +4514,7 @@ int ocp_nlp_perform_second_order_correction(ocp_nlp_config *config, ocp_nlp_dims
     // if (nlp_mem->iter+1 < nlp_mem->stat_m)
     // {
     //     // mem->stat[mem->stat_n*(nlp_mem->iter+1)+4] = qp_status;
-    //     // add qp_iter; should maybe be in a seperate statistic
+    //     // add qp_iter; should maybe be in a separate statistic
     //     nlp_mem->stat[nlp_mem->stat_n*(nlp_mem->iter+1)+5] += qp_iter;
     // }
 

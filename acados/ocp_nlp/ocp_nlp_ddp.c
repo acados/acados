@@ -366,7 +366,7 @@ void ocp_nlp_ddp_compute_trial_iterate(void *config_, void *dims_,
         blasfeo_dgemv_n(nu[i], nx[i], 1.0, &ddp_mem->K_mat, 0, 0, &work->tmp_nv, nu[i], alpha, &work->tmp_nv, 0, &work->tmp_nv, 0);
         blasfeo_daxpby(nu[i], 1.0, out->ux+i, 0, 1.0, &work->tmp_nv, 0, out_destination->ux+i, 0);
 
-        // evalutate dynamics
+        // evaluate dynamics
         // x_{i+1} = f_dyn_i(x_i, u_i)
         config->dynamics[i]->memory_set(config->dynamics[i], dims->dynamics[i], mem->dynamics[i], "ux_ptr", out_destination->ux+i);
         config->dynamics[i]->compute_fun(config->dynamics[i], dims->dynamics[i],

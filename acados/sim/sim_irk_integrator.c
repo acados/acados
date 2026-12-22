@@ -692,7 +692,7 @@ static void *sim_irk_workspace_cast(void *config_, void *dims_, void *opts_, voi
         assign_and_advance_blasfeo_dmat_structs(1, &ws->S_forw_stage, &c_ptr);
     }
 
-    /* algin c_ptr to 64 blasfeo_dmat_mem has to be assigned directly after that  */
+    /* align c_ptr to 64 blasfeo_dmat_mem has to be assigned directly after that  */
     align_char_to(64, &c_ptr);
 
     if (opts->cost_computation)

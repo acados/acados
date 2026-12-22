@@ -24,6 +24,7 @@ detection on a model with nu = 0.
 
 import casadi as ca
 import numpy as np
+import pytest
 from acados_template import AcadosModel, AcadosSim, AcadosSimSolver
 
 K_GAIN, X0, T, NEWTON_ITER = 5.0, 2.5, 1.0, 10
@@ -67,23 +68,23 @@ def implicit_midpoint_step() -> float:
     return X0 + T * k
 
 
-def main():
+@pytest.mark.parametrize("integrator", ["IRK", "GNSF"])
+def test_jac_reuse_refresh(integrator):
     x_ref = implicit_midpoint_step()
-    print(f"implicit midpoint step: {x_ref:+.6f}")
-    for integrator in ["IRK", "GNSF"]:
-        x_full = integrate(integrator, jac_reuse=0, refresh_ratio=0.0)
-        x_reuse = integrate(integrator, jac_reuse=1, refresh_ratio=0.0)
-        x_refresh = integrate(integrator, jac_reuse=1, refresh_ratio=0.3)
-        print(f"{integrator}")
-        print(f"  full Newton:          {x_full:+.6f}")
-        print(f"  jacobian reused:      {x_reuse:+.6f}")
-        print(f"  reused, refreshed:    {x_refresh:+.6f}")
+    x_full = integrate(integrator, jac_reuse=0, refresh_ratio=0.0)
+    x_reuse = integrate(integrator, jac_reuse=1, refresh_ratio=0.0)
+    x_refresh = integrate(integrator, jac_reuse=1, refresh_ratio=0.3)
+    print(f"{integrator}")
+    print(f"  implicit midpoint:    {x_ref:+.6f}")
+    print(f"  full Newton:          {x_full:+.6f}")
+    print(f"  jacobian reused:      {x_reuse:+.6f}")
+    print(f"  reused, refreshed:    {x_refresh:+.6f}")
 
-        assert abs(x_full - x_ref) < 1e-10, integrator
-        # the simplified iteration cycles: the state is wrong, with status 0
-        assert abs(x_reuse - x_ref) > 1.0, integrator
-        assert abs(x_refresh - x_ref) < 1e-4, integrator
+    assert abs(x_full - x_ref) < 1e-10
+    # the simplified iteration cycles: the state is wrong, with status 0
+    assert abs(x_reuse - x_ref) > 1.0
+    assert abs(x_refresh - x_ref) < 1e-4
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(pytest.main([__file__]))

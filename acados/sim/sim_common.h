@@ -141,7 +141,7 @@ typedef struct
     // If this is true, reuse jacobian eval in SDIRK and ESDIRK methods
     bool exploit_singly_implicit;
 
-    double newton_tol; // optinally used in implicit integrators
+    double newton_tol; // optionally used in implicit integrators
 
     // workspace
     void *work;

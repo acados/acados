@@ -346,7 +346,7 @@ cdef class AcadosOcpSolverCython:
 
     def eval_param_sens(self, index, stage=0, field="ex"):
         """
-        Calculate the sensitivity of the curent solution with respect to the initial state component of index
+        Calculate the sensitivity of the current solution with respect to the initial state component of index
 
             :param index: integer corresponding to initial state index in range(nx)
         """
@@ -530,7 +530,7 @@ cdef class AcadosOcpSolverCython:
         Get the information of the last solver call.
 
             :param field: string in ['statistics', 'time_tot', 'time_lin', 'time_sim', 'time_sim_ad', 'time_sim_la', 'time_qp', 'time_qp_solver_call', 'time_reg', 'nlp_iter', 'sqp_iter']
-        Available fileds:
+        Available fields:
             - time_tot: total CPU time previous call
             - time_lin: CPU time for linearization
             - time_sim: CPU time for integrator

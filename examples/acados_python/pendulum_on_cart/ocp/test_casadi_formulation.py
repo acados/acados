@@ -76,7 +76,7 @@ def main(cost_version="LS", constraint_version='h', casadi_solver_name="ipopt", 
 
 
 if __name__ == "__main__":
-    # TODO: refactor to create acados solver only once fore each fomulation version.
+    # TODO: refactor to create acados solver only once fore each formulation version.
     main(cost_version="LS", constraint_version='bu')
     main(cost_version="LS", constraint_version='h', casadi_solver_name="ipopt", use_acados_hessian=True)
     main(cost_version="LS", constraint_version='h', casadi_solver_name="ipopt", use_acados_hessian=False)

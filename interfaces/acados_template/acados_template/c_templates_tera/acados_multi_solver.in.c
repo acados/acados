@@ -382,7 +382,7 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
         ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, i, "nbxe", &nbxe[i]);
     }
 
-{# set module depedent dimension -- INITIAL NODE #}
+{# set module dependent dimension -- INITIAL NODE #}
 {%- if cost[0].cost_type_0 == "NONLINEAR_LS" or cost[0].cost_type_0 == "LINEAR_LS" or cost[0].cost_type_0 == "CONVEX_OVER_NONLINEAR"%}
     ocp_nlp_dims_set_cost(nlp_config, nlp_dims, 0, "ny", &ny[0]);
 {%- endif %}
@@ -396,7 +396,7 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, 0, "nsphi", &nsphi[0]);
 {%- endif %}
 
-{# set module depedent dimension -- PATH #}
+{# set module dependent dimension -- PATH #}
 {%- for jj in range(end=n_phases) %}{# phases loop !#}
     for (int i = {{ cost_start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
     {
@@ -413,36 +413,40 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
       {%- endif %}
     }
 
-  {%- if mocp_opts.integrator_type[jj] is starting_with("GNSF") and phases_dims[jj].nx_cont > 0 -%}
-    // GNSF specific dimensions
-    int gnsf_nx1 = {{ model[jj].gnsf_model.dims.nx1 }};
-    int gnsf_nz1 = {{ model[jj].gnsf_model.dims.nz1 }};
-    int gnsf_nout = {{ model[jj].gnsf_model.dims.nout }};
-    int gnsf_ny = {{ model[jj].gnsf_model.dims.ny }};
-    int gnsf_nuhat = {{ model[jj].gnsf_model.dims.nuhat }};
-
-    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+  {%- if mocp_opts.integrator_type[jj] is starting_with("GNSF") and phases_dims[jj].nx_cont > 0 %}
     {
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nx1", &gnsf_nx1);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nz1", &gnsf_nz1);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nout", &gnsf_nout);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_ny", &gnsf_ny);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
+        // GNSF specific dimensions
+        int gnsf_nx1 = {{ model[jj].gnsf_model.dims.nx1 }};
+        int gnsf_nz1 = {{ model[jj].gnsf_model.dims.nz1 }};
+        int gnsf_nout = {{ model[jj].gnsf_model.dims.nout }};
+        int gnsf_ny = {{ model[jj].gnsf_model.dims.ny }};
+        int gnsf_nuhat = {{ model[jj].gnsf_model.dims.nuhat }};
+
+        for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        {
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nx1", &gnsf_nx1);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nz1", &gnsf_nz1);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nout", &gnsf_nout);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_ny", &gnsf_ny);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
+        }
     }
   {%- endif %}
-  {%- if mocp_opts.integrator_type[jj] in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] -%}
-    int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
-    int nu_cont = {{ phases_dims[jj].nu_cont }};
-    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+  {%- if mocp_opts.integrator_type[jj] in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] %}
     {
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+        int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
+        int nu_cont = {{ phases_dims[jj].nu_cont }};
+        for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        {
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+        }
     }
   {%- endif %}
 {%- endfor %}{# phases loop !#}
 
 
-{# set module depedent dimension -- TERMINAL #}
+{# set module dependent dimension -- TERMINAL #}
 {%- if constraints_e.constr_type_e == "BGH" %}
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, N, "nh", &nh[N]);
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, N, "nsh", &nsh[N]);
@@ -1282,7 +1286,7 @@ void {{ name }}_acados_create_setup_nlp_in_numerical_values({{ name }}_solver_ca
 {%- endif %}
 {%- endif %}{# idxs* formulation initial #}
 
-    /* Path related delarations */
+    /* Path related declarations */
     int i_fun;
 
     // cost
@@ -2232,7 +2236,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
                                   "nl_constr_phi_o_r_fun_phi_jac_ux_z_phi_hess_r_jac_ux", &capsule->phi_0_constraint_fun_jac_hess);
 {% endif %}
 
-    /* Path related delarations */
+    /* Path related declarations */
     int i_fun;
 
 {%- for jj in range(end=n_phases) %}{# phases loop !#}
@@ -2618,6 +2622,10 @@ static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
     double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- if code_gen_options.with_solution_sens_wrt_params_forw or code_gen_options.with_solution_sens_wrt_params_adj %}
+    int qp_sensitivities = 1;  // memory for solution sensitivities
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_sensitivities", &qp_sensitivities);
+{%- endif %}
 {%- endif %}
 }
 

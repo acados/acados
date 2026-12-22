@@ -6,14 +6,9 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-python3 --version;
+set -euo pipefail
 
-# install virtualenv
-sudo pip3 install virtualenv;
-# create virtualenv
-virtualenv --python=python3 acadosenv;
-# source virtualenv
-source acadosenv/bin/activate;
-which python;
+python3 --version
 
-pip install 'interfaces/acados_template[test]'
+python3 -m venv "${GITHUB_WORKSPACE}/acadosenv"
+"${GITHUB_WORKSPACE}/acadosenv/bin/python" -m pip install "${GITHUB_WORKSPACE}/interfaces/acados_template[test]"

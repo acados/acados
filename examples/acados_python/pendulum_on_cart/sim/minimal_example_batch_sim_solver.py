@@ -15,7 +15,7 @@ import time
 
 
 """
-This example shows how the AcadosSimBatchSolver can be used to parallelize mulitple integrators.
+This example shows how the AcadosSimBatchSolver can be used to parallelize multiple integrators.
 
 If you want to use the batch solver, make sure to compile acados with openmp and num_threads set to 1,
 i.e. with the flags -DACADOS_WITH_OPENMP=ON -DACADOS_NUM_THREADS=1

@@ -71,7 +71,7 @@ def formulate_ocp(using_soft_constraints=True):
         ocp.cost.zu_0 = np.ones((1,))
         ocp.cost.Zu_0 = np.ones((1,))
 
-        # intermidiate soft constraints on h
+        # intermediate soft constraints on h
         ocp.model.con_h_expr = ca.vertcat(x1, v1, u)
         ocp.constraints.lh = np.array([-xmax, -vmax, -Fmax])
         ocp.constraints.uh = np.array([+xmax, +vmax, +Fmax])

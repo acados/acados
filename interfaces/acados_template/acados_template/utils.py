@@ -422,7 +422,7 @@ def render_template(in_file, out_file, output_dir, json_path, template_glob=None
                   "To fix this. Run the following in a Python file:\n" \
                   "from acados_template import get_tera\n",
                   "get_tera()\n\n",
-                  "2) ROS templates are not compatibile with old tera version. Only relevant if you try generating a ROS node.")
+                  "2) ROS templates are not compatible with old tera version. Only relevant if you try generating a ROS node.")
             raise RuntimeError(f'Rendering of {in_file} failed!\n\nAttempted to execute OS command:\n{os_cmd}\n\n')
 
 

@@ -64,10 +64,10 @@ class AcadosOcpOptions:
         self.__qp_solver_tol_eq = None
         self.__qp_solver_tol_ineq = None
         self.__qp_solver_tol_comp = None
-        self.__qp_solver_iter_max = 50
+        self.__qp_solver_iter_max = None
         self.__qp_solver_cond_N = None
         self.__qp_solver_cond_block_size = None
-        self.__qp_solver_warm_start = 0
+        self.__qp_solver_warm_start = None
         self.__qp_solver_cond_ric_alg = 1
         self.__qp_solver_ric_alg = 1
         self.__qp_solver_mu0 = 0.0
@@ -1075,7 +1075,7 @@ class AcadosOcpOptions:
         - 0: cold
         - 1: warm
 
-        Default: 0
+        Default: None, which is 1 for active-set (DAQP, qpOASES) and 0 otherwise.
         """
         return self.__qp_solver_warm_start
 
@@ -1166,6 +1166,7 @@ class AcadosOcpOptions:
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
         When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
@@ -1178,10 +1179,10 @@ class AcadosOcpOptions:
 
     @qp_solver_t0_init.setter
     def qp_solver_t0_init(self, qp_solver_t0_init):
-        if qp_solver_t0_init in [0, 1, 2]:
+        if qp_solver_t0_init in [0, 1, 2, 3]:
             self.__qp_solver_t0_init = qp_solver_t0_init
         else:
-            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def tau_min(self):
@@ -1189,6 +1190,11 @@ class AcadosOcpOptions:
         Minimum value for the barrier parameter tau.
         Relevant if an interior point method is used as a (sub)solver, right now this is only HPIPM.
         If no interior point method is used, this is set to 0.
+        Exception: with PARTIAL_CONDENSING_DAQP, tau_min > 0 only smooths the solution sensitivities (the QP solutions
+        stay exact). Set it only on the solver used for the sensitivities: an SQP method with it might not converge.
+        HPIPM differentiates the solution of the barrier problem. DAQP instead differentiates at the exact solution, with
+        each active inequality constraint (multiplier lam) replaced by a quadratic penalty with weight lam^2/tau_min.
+        The sensitivities of, e.g., a saturated input are then nonzero. Inactive constraints are not smoothed.
 
         Default: 0
         """
@@ -1284,7 +1290,7 @@ class AcadosOcpOptions:
         """
         QP solver: maximum number of iterations.
         Type: int > 0
-        Default: 50
+        Default: None, which is set to 2000 for active-set and first-order methods (DAQP, qpOASES, OSQP) and 50 otherwise.
         """
         return self.__qp_solver_iter_max
 
@@ -1805,7 +1811,7 @@ class AcadosOcpOptions:
     @property
     def globalization_eps_sufficient_descent(self):
         """
-        Factor for sufficient descent (Armijo) conditon, see also globalization_line_search_use_sufficient_descent.
+        Factor for sufficient descent (Armijo) condition, see also globalization_line_search_use_sufficient_descent.
 
         Type: float,
         Default: None.
@@ -2821,6 +2827,9 @@ class AcadosOcpQpOptions:
             self.cond_N = N_horizon
         if self.cond_N > N_horizon:
             raise ValueError("cond_N > N_horizon is not supported.")
+        if (self.qp_solver.startswith('PARTIAL_CONDENSING_') and N_horizon > 0
+                and self.cond_N == 0 and self.cond_block_size is None):
+            raise ValueError("cond_N = 0 requires an explicit cond_block_size for a nonzero horizon.")
 
         if self.cond_block_size is not None:
             if sum(self.cond_block_size) != N_horizon:
@@ -2854,7 +2863,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     _fields = ['hpipm_mode'] + AcadosOcpQpOptions._fields + [
                'mu0', 't0_init', 'alpha_min', 'tol_dual_gap', 'reg_prim',
                'lam_min', 't_min', 'lam0_min', 't0_min', 'tau_min',
-               'm_safe', 'pred_corr', 'comp_res_exit', 'comp_res_pred', 'split_step',
+               'm_safe', 'pred_corr', 'mehr_prob', 'comp_res_exit', 'comp_res_pred', 'split_step',
                't_lam_min', 'update_fact_exit']
     _ocp_fields = ['ric_alg', 'comp_dual_sol_eq', 'var_init_scheme']
     _double_fields = AcadosOcpQpOptions._double_fields + [
@@ -2878,6 +2887,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         self.__tau_min = None
         self.__m_safe = None
         self.__pred_corr = None
+        self.__mehr_prob = None
         self.__comp_dual_sol_eq = None
         self.__comp_res_exit = None
         self.__comp_res_pred = None
@@ -2975,6 +2985,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
         When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
@@ -2987,10 +2998,10 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
     @t0_init.setter
     def t0_init(self, t0_init):
-        if t0_init in [0, 1, 2]:
+        if t0_init in [0, 1, 2, 3]:
             self.__t0_init = t0_init
         else:
-            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def alpha_min(self):
@@ -3163,6 +3174,27 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
             self.__pred_corr = pred_corr
         else:
             raise ValueError(f'Invalid pred_corr value. pred_corr must be in [0, 1], got {pred_corr}.')
+
+    @property
+    def mehr_prob(self):
+        """
+        HPIPM: use Mehrotra probing.
+        0: no probing,
+        1: only at iterations with regularized Hessian,
+        2: always,
+        3: heuristic, if at iterations with regularized Hessian, or if step size is short and either Hessian is ever regularized or iteration within 6.
+
+        Type: int in [0, 1, 2, 3]
+        Default: None
+        """
+        return self.__mehr_prob
+
+    @mehr_prob.setter
+    def mehr_prob(self, mehr_prob):
+        if mehr_prob in [0, 1, 2, 3]:
+            self.__mehr_prob = mehr_prob
+        else:
+            raise ValueError(f'Invalid mehr_prob value. mehr_prob must be in [1, 2, 3], got {mehr_prob}.')
 
     @property
     def comp_dual_sol_eq(self):

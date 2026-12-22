@@ -816,7 +816,7 @@ int ocp_nlp_globalization_merit_backtracking_find_acceptable_iterate_for_ddp(voi
     int linesearch_success = 1;
     // Do the globalization here: Either fixed step or Armijo line search
     // NOTE on timings: currently all within globalization is accounted for within time_glob.
-    //   QP solver times could be also attributed there alternatively. Cleanest would be to save them seperately.
+    //   QP solver times could be also attributed there alternatively. Cleanest would be to save them separately.
     // do backtracking line search on objective function
     linesearch_success = ocp_nlp_ddp_backtracking_line_search(nlp_config, nlp_dims, nlp_in, nlp_out,
                 nlp_mem, solver_mem, nlp_work, nlp_opts);

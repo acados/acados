@@ -29,7 +29,7 @@ GEN_trqActSt = xnoy(1);
 
 %% Differential State Variables 
 
-% Differntial States 
+% Differential States 
 dx = MX.sym('dx',6); 
 
 % Drivetrain angular acceleration ( rad/s^2 ) 

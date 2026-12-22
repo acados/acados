@@ -5,34 +5,33 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from setuptools import setup, find_packages
+from setuptools import setup, find_namespace_packages
 
 import sys
 print(sys.version_info)
 
-if sys.version_info < (3,8):
-    sys.exit('Python version 3.8 or later required. Exiting.')
+if sys.version_info < (3,11):
+    sys.exit('Python version 3.11 or later required. Exiting.')
 
 setup(name='acados_template',
-    version='0.5.1',
-    python_requires='>=3.8',
+    python_requires='>=3.11',
     description='A templating framework for acados',
     url='http://github.com/acados/acados',
     author='The acados authors.',
     maintainer="The acados authors.",
     license='BSD 2-Clause',
-    packages = find_packages(),
+    packages=find_namespace_packages(include=['acados_template*']),
     include_package_data = True,
     setup_requires=['setuptools_scm'],
     use_scm_version={
-      "fallback_version": "0.1-local",
+      "fallback_version": "0.1+local",
       "root": "../..",
       "relative_to": __file__
     },
     install_requires=[
        'numpy',
        'scipy',
-       'casadi<=3.8.1',
+       'casadi<=3.8.2',
        'matplotlib',
        'cython',
        'Deprecated',
