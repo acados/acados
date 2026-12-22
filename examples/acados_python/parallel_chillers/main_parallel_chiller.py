@@ -87,12 +87,8 @@ class ChillerConfig:
     def n_thermal(self):
         return self.M + 1
 
-    @property
-    def n_phys(self):
-        return self.n_thermal
-
     def initial_state(self):
-        return np.full(self.n_phys, INITIAL_TEMPERATURE)
+        return np.full(self.n_thermal, INITIAL_TEMPERATURE)
 
     def initial_switches(self):
         v = np.zeros(self.M)
@@ -108,6 +104,12 @@ def cooling(c: ChillerConfig, x, a):
     return c.eta_r * c.cp * a * (x[0] - x[1:c.n_thermal])
 
 
+def temperature_rhs(c: ChillerConfig, x, a, T_set, load):
+    """Eq. (1): time derivative of the return and supply temperatures."""
+    return ca.vertcat((load - ca.sum1(cooling(c, x, a))) / c.C_r,
+                      -c.eta_s * c.cp * a * (x[1:c.n_thermal] - T_set) / c.C_i)
+
+
 def power(c: ChillerConfig, q, a, v):
     """Eq. (3): chiller power q/COP(PLR) + rho*v and pump power gamma*a^3, per unit."""
     plr = q / c.capacity
@@ -120,15 +122,11 @@ def power(c: ChillerConfig, q, a, v):
 
 def create_plant(c: ChillerConfig) -> AcadosSimSolver:
     """Create the plant integrator."""
-    n = c.n_phys
+    n = c.n_thermal
     x = ca.SX.sym("x", n)
     u = ca.SX.sym("u", 2*c.M)
     load = ca.SX.sym("load")
     a, T_set = u[:c.M], u[c.M:]
-    q = cooling(c, x, a)
-    T = x[:c.n_thermal]
-    T_dot = ca.vertcat((load - ca.sum1(q)) / c.C_r,
-                       -c.eta_s * c.cp * a * (T[1:] - T_set) / c.C_i)
 
     model = AcadosModel()
     model.name = "chiller_plant"
@@ -136,7 +134,7 @@ def create_plant(c: ChillerConfig) -> AcadosSimSolver:
     model.xdot = ca.SX.sym("xdot", n)
     model.u = u
     model.p = load
-    model.f_expl_expr = T_dot
+    model.f_expl_expr = temperature_rhs(c, x, a, T_set, load)
 
     sim = AcadosSim()
     sim.model = model
@@ -149,7 +147,7 @@ def create_plant(c: ChillerConfig) -> AcadosSimSolver:
 
 
 def create_model(c: ChillerConfig, name="chiller") -> AcadosModel:
-    M, n = c.M, c.n_phys
+    M, n = c.M, c.n_thermal
     x = ca.SX.sym("x", n)
     u = ca.SX.sym("u", 2*M)                  # [a, T_set]
     v = ca.SX.sym("v", M)                    # binary switches
@@ -158,8 +156,6 @@ def create_model(c: ChillerConfig, name="chiller") -> AcadosModel:
 
     a, T_set = u[:M], u[M:2*M]
     q = cooling(c, x, a)
-    T_dot = ca.vertcat((load - ca.sum1(q)) / c.C_r,
-                       -c.eta_s * c.cp * a * (x[1:c.n_thermal] - T_set) / c.C_i)
     chiller, pump = power(c, q, u[:M], v)
 
     # power + demand tracking. Switching penalties are added by the MI solver.
@@ -170,7 +166,7 @@ def create_model(c: ChillerConfig, name="chiller") -> AcadosModel:
     model.x = x
     model.u = ca.vertcat(u, v)
     model.p = p
-    model.f_expl_expr = T_dot
+    model.f_expl_expr = temperature_rhs(c, x, a, T_set, load)
     model.reformulate_with_discrete_dynamics(c.dt, num_steps=c.N_int, num_stages=4)
     model.f_expl_expr = []
     model.cost_expr_ext_cost = cost
@@ -187,26 +183,32 @@ def create_model(c: ChillerConfig, name="chiller") -> AcadosModel:
 # ------------------------------------------------------------------------------------------------------------------
 # OCP and solver
 # ------------------------------------------------------------------------------------------------------------------
+def input_bounds(c: ChillerConfig):
+    """a in [0, flow_max], T_set in [Tmin, Tmax], v in [0, 1] (v = 1 for the permanently-on unit)."""
+    M = c.M
+    lbu = np.r_[np.zeros(M), np.full(M, c.temperature_min), np.zeros(M)]
+    ubu = np.r_[np.full(M, c.flow_max), np.full(M, c.temperature_max), np.ones(M)]
+    if c.permanent_on_unit is not None:
+        lbu[2*M + c.permanent_on_unit] = 1.0
+    return lbu, ubu
+
+
 def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
-    M, n, nu = c.M, c.n_phys, 3 * c.M
+    M, n, nu = c.M, c.n_thermal, 3 * c.M
     ocp = AcadosOcp()
     ocp.model = create_model(c)
     ocp.parameter_values = np.zeros(2)
 
     ocp.cost.cost_type = ocp.cost.cost_type_0 = ocp.cost.cost_type_e = "EXTERNAL"
 
-    # box constraints on controls: a in [0, flow_max], T_set in [Tmin, Tmax], v in [v_min, 1] and binary
-    v_min = np.zeros(M)
-    if c.permanent_on_unit is not None:
-        v_min[c.permanent_on_unit] = 1.0
+    # box constraints on controls, v is binary
     ocp.constraints.idxbu = np.arange(nu)
-    ocp.constraints.lbu = np.r_[np.zeros(M), np.full(M, c.temperature_min), v_min]
-    ocp.constraints.ubu = np.r_[np.full(M, c.flow_max), np.full(M, c.temperature_max), np.ones(M)]
+    ocp.constraints.lbu, ocp.constraints.ubu = input_bounds(c)
     ocp.constraints.idxbinu = np.arange(2*M, 3*M)
 
     # box constraints on the physical states (stages 1..N)
-    xmin = np.r_[np.full(c.n_thermal, c.temperature_min), np.zeros(n - c.n_thermal)]
-    xmax = np.r_[c.return_max, np.full(M, c.temperature_max), np.full(n - c.n_thermal, c.capacity)]
+    xmin = np.full(n, c.temperature_min)
+    xmax = np.r_[c.return_max, np.full(M, c.temperature_max)]
     ocp.constraints.idxbx, ocp.constraints.lbx, ocp.constraints.ubx = np.arange(n), xmin, xmax
     ocp.constraints.idxbx_e, ocp.constraints.lbx_e, ocp.constraints.ubx_e = np.arange(n), xmin, xmax
     ocp.constraints.x0 = c.initial_state()
@@ -227,9 +229,7 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     lh, uh = np.zeros(M), np.ones(M)
     ocp.constraints.lh, ocp.constraints.uh = lh, uh
     # stage 0: the state is fixed, so q_0 >= 0 is enforced through bounds on the controls, see first_stage_bounds()
-    lh_0 = lh.copy()
-    lh_0[:M] = -ACADOS_INFTY
-    ocp.constraints.lh_0, ocp.constraints.uh_0 = lh_0, uh.copy()
+    ocp.constraints.lh_0, ocp.constraints.uh_0 = np.full(M, -ACADOS_INFTY), uh.copy()
 
     # solver options
     opts = ocp.solver_options
@@ -299,13 +299,6 @@ def recorded_demand(c: ChillerConfig, count: int, path: Path):
     return raw[idx], filtered[idx]
 
 
-def demand_profile(c: ChillerConfig, count: int):
-    if DEMAND_CSV.exists():
-        return recorded_demand(c, count, DEMAND_CSV)
-    else:
-        raise FileNotFoundError(f"File {DEMAND_CSV} not found.")
-
-
 # ------------------------------------------------------------------------------------------------------------------
 # Closed-loop helpers
 # ------------------------------------------------------------------------------------------------------------------
@@ -319,10 +312,7 @@ def first_stage_bounds(c: ChillerConfig, x_phys):
     (slightly negative cooling for one interval).
     """
     M = c.M
-    lbu = np.r_[np.zeros(M), np.full(M, c.temperature_min), np.zeros(M)]
-    ubu = np.r_[np.full(M, c.flow_max), np.full(M, c.temperature_max), np.ones(M)]
-    if c.permanent_on_unit is not None:
-        lbu[2*M + c.permanent_on_unit] = 1.0
+    lbu, ubu = input_bounds(c)
     lbx1 = np.full(c.n_thermal, c.temperature_min)
     for i, diff in enumerate(x_phys[0] - x_phys[1:c.n_thermal]):
         if diff < 0 and i != c.permanent_on_unit:
@@ -346,7 +336,7 @@ def nominal_guess(c: ChillerConfig, plant: AcadosSimSolver):
 
 def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
     plant = create_plant(c)
-    raw, filtered = demand_profile(c, N_SIM + N)
+    raw, filtered = recorded_demand(c, N_SIM + N, DEMAND_CSV)
     q_fun, power_f = cooling_fun(c), power_fun(c)
 
     x_phys = c.initial_state()
@@ -426,12 +416,12 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
 
 
 def cooling_fun(c):
-    x, a = ca.SX.sym("x", c.n_phys), ca.SX.sym("a", c.M)
+    x, a = ca.SX.sym("x", c.n_thermal), ca.SX.sym("a", c.M)
     return ca.Function("cooling", [x, a], [cooling(c, x, a)])
 
 
 def power_fun(c):
-    x, a, v = ca.SX.sym("x", c.n_phys), ca.SX.sym("a", c.M), ca.SX.sym("v", c.M)
+    x, a, v = ca.SX.sym("x", c.n_thermal), ca.SX.sym("a", c.M), ca.SX.sym("v", c.M)
     return ca.Function("power", [x, a, v], list(power(c, cooling(c, x, a), a, v)))
 
 

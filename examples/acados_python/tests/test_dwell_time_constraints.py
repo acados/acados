@@ -143,6 +143,31 @@ def solve_fixed_binary(reference: AcadosOcpSolver, x0, s_seq):
     return status, reference.get_cost()
 
 
+def n_switches(hist_newest_first, s_seq) -> int:
+    seq = [hist_newest_first[0]] + list(s_seq)  # b_{-1}, b_0, ..., b_{N-1}
+    return int(np.sum(np.abs(np.diff(seq))))
+
+
+def brute_force(reference: AcadosOcpSolver, x0, hist, w_lin: float = 0.0):
+    """Best cost, including the l1 switching penalty, and sequence among all that satisfy the dwell times."""
+    best, best_seq = np.inf, None
+    for s_seq in itertools.product([0, 1], repeat=N):
+        if not dwell_ok(hist, s_seq):
+            continue
+        status, cost = solve_fixed_binary(reference, x0, s_seq)
+        cost += w_lin * n_switches(hist, s_seq)
+        if status == 0 and cost < best:
+            best, best_seq = cost, s_seq
+    return best, best_seq
+
+
+def binary_sequence(solver: AcadosMixedIntegerOcpSolver, n: int = N) -> np.ndarray:
+    """Heater signal at the first n stages, checked to be binary."""
+    s = np.array([solver.get(k, "u")[1] for k in range(n)])
+    assert np.all(np.minimum(np.abs(s), np.abs(s - 1)) < 1e-8), f"not binary: {s}"
+    return np.round(s).astype(int)
+
+
 def test_structure(mi: AcadosMixedIntegerOcpSolver):
     assert list(mi.history_inputs) == [1], "history only for the binary input"
     assert mi.N_u_history == max(MIN_UP, MIN_DOWN)
@@ -167,20 +192,12 @@ def test_against_brute_force(mi: AcadosMixedIntegerOcpSolver, reference: AcadosO
     for x0, hist in cases:
         u_history = np.array(hist, dtype=float).reshape(3, 1)  # row i = u_{k-1-i}[binary inputs]
         mi.solve_for_x0(x0, u_history=u_history)
-        s_mi = np.array([mi.get(k, "u")[1] for k in range(N)])
+        s_mi = binary_sequence(mi)
         cost_mi = mi.get_cost()
-        assert np.all(np.minimum(np.abs(s_mi), np.abs(s_mi - 1)) < 1e-8), f"{x0}, {hist}: not binary: {s_mi}"
-        s_mi = np.round(s_mi).astype(int)
         assert dwell_ok(hist, s_mi), f"{x0}, {hist}: dwell times violated by {s_mi}"
         assert np.allclose(mi.get_u_history(0), u_history)  # history at stage 0 is what we passed
 
-        best, best_seq = np.inf, None
-        for s_seq in itertools.product([0, 1], repeat=N):
-            if not dwell_ok(hist, s_seq):
-                continue
-            status, cost = solve_fixed_binary(reference, x0, s_seq)
-            if status == 0 and cost < best:
-                best, best_seq = cost, s_seq
+        best, best_seq = brute_force(reference, x0, hist)
         assert abs(cost_mi - best) <= 1e-6 * max(1.0, abs(best)), \
             f"{x0}, {hist}: MIQP cost {cost_mi} (s = {s_mi}) vs brute force {best} (s = {best_seq})"
         print(f"x0 = {x0}, hist = {hist}: s = {s_mi}, cost = {cost_mi:.6f} == brute force {best:.6f}")
@@ -192,9 +209,7 @@ def test_against_brute_force(mi: AcadosMixedIntegerOcpSolver, reference: AcadosO
 
         # binary horizon: binary + dwell constraints at the first stages only
         mi.solve_for_x0(x0, u_history=u_history, N_horizon_binary=3)
-        s_h = np.array([mi.get(k, "u")[1] for k in range(3)])
-        assert np.all(np.minimum(np.abs(s_h), np.abs(s_h - 1)) < 1e-8)
-        assert dwell_ok(hist, np.round(s_h).astype(int))
+        assert dwell_ok(hist, binary_sequence(mi, 3))
         assert cost_relaxed - 1e-8 <= mi.get_cost() <= cost_mi + 1e-8  # between relaxed and fully binary
     print("brute force comparison ok")
 
@@ -237,12 +252,8 @@ def test_fixed_binaries(mi: AcadosMixedIntegerOcpSolver, reference: AcadosOcpSol
 
     # a trajectory that violates the binary constraints cannot be fixed; no bounds are changed
     mi.set(N // 2, "u", np.array([0.0, 0.5]))
-    try:
+    with pytest.raises(ValueError, match=f"stage {N // 2}"):
         mi.solve_fixed_binaries()
-    except ValueError as err:
-        assert f"stage {N // 2}" in str(err)
-    else:
-        raise AssertionError("expected a ValueError for a non-binary trajectory")
     check_bounds_restored()
     print("fixed binaries ok")
 
@@ -276,15 +287,6 @@ def test_closed_loop(mi: AcadosMixedIntegerOcpSolver, n_steps: int = 50):
     print("closed loop ok; max T1 =", max(t[0] for t in traj))
 
 
-def expect_value_error(fun, match: str):
-    try:
-        fun()
-    except ValueError as err:
-        assert match in str(err), str(err)
-    else:
-        raise AssertionError(f"expected a ValueError containing '{match}'")
-
-
 def test_solver_option_checks(mi: AcadosMixedIntegerOcpSolver):
     """DDP is not supported. SQP_RTI does not support force_full_step: only FIXED_STEP globalization with step
     length 1 is allowed."""
@@ -295,10 +297,10 @@ def test_solver_option_checks(mi: AcadosMixedIntegerOcpSolver):
         ("mi_rti_half_step", dict(fixed_step_length=0.5), "globalization_fixed_step_length"),
     ]
     for name, options, match in invalid:
-        expect_value_error(lambda: AcadosMixedIntegerOcpSolver(create_ocp(name, True, **options),
-                                                               dwell_times=DWELL_TIMES), match)
-    expect_value_error(lambda: mi.options_set("globalization_fixed_step_length", 0.5),
-                       "globalization_fixed_step_length")
+        with pytest.raises(ValueError, match=match):
+            AcadosMixedIntegerOcpSolver(create_ocp(name, True, **options), dwell_times=DWELL_TIMES)
+    with pytest.raises(ValueError, match="globalization_fixed_step_length"):
+        mi.options_set("globalization_fixed_step_length", 0.5)
     print("solver option checks ok")
 
 
@@ -322,9 +324,8 @@ def test_force_full_step(half_step: AcadosMixedIntegerOcpSolver):
         half_step.options_set("force_full_step", user_force_full_step)
         half_step.reset()
         half_step.solve_for_x0(x0, u_history=u_history)
-        s = np.array([half_step.get(k, "u")[1] for k in range(N)])
-        assert np.all(np.minimum(np.abs(s), np.abs(s - 1)) < 1e-8), f"not binary: {s}"
-        assert dwell_ok(u_history[:, 0], np.round(s).astype(int)), f"dwell times violated by {s}"
+        s = binary_sequence(half_step)
+        assert dwell_ok(u_history[:, 0], s), f"dwell times violated by {s}"
 
         # relaxed solve from scratch: the user setting of force_full_step applies again
         half_step.reset()
@@ -355,7 +356,7 @@ def test_multiphase_structure(multi: AcadosMixedIntegerOcpSolver, switching_pena
     # extra transition stage N_BIN without inputs: the solver has N + 1 stages
     assert multi.is_multiphase and multi.N_horizon_binary == N_BIN and multi.N == N + 1
     assert multi.N_horizon_original == N and multi.transition_stage == N_BIN
-    assert multi._dwell.N_list == [N_BIN, 1, N - N_BIN]
+    assert multi.ocp.N_list == [N_BIN, 1, N - N_BIN]
     assert multi.ocp.mocp_opts.integrator_type == ["DISCRETE"] * 3
     assert [multi.stage_index(k) for k in range(N + 1)] == list(range(N_BIN)) + list(range(N_BIN + 1, N + 2))
     assert [multi.n_history_at(k) for k in range(N + 2)] == [3] * (N_BIN + 1) + [n_tail] * (N + 1 - N_BIN)
@@ -365,13 +366,11 @@ def test_multiphase_structure(multi: AcadosMixedIntegerOcpSolver, switching_pena
         assert multi.get(k, "x", full_iterate=True).shape == (2 + multi.n_history_at(k),)
     assert multi.get_flat("x").shape == (2 * (N + 2),)
     assert multi.get_u_history(N_BIN).shape == (3, 1)
-    for call in (lambda: multi.get_u_history(N_BIN + 1), lambda: multi.solve(N_horizon_binary=N_BIN + 1)):
-        try:
-            call()
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("expected a ValueError beyond the binary horizon")
+    # beyond the binary horizon
+    with pytest.raises(ValueError):
+        multi.get_u_history(N_BIN + 1)
+    with pytest.raises(ValueError):
+        multi.solve(N_horizon_binary=N_BIN + 1)
     print(f"multiphase structure ok (switching penalty: {switching_penalty})")
 
 
@@ -391,9 +390,7 @@ def test_multiphase_matches_single_phase(single: AcadosMixedIntegerOcpSolver, mu
             assert np.allclose(single.get_flat("x"), x_multi, atol=1e-7)
             # the transition only drops the history: nodes N_BIN and N_BIN + 1 hold the same original state
             assert np.allclose(multi.get(N_BIN, "x"), multi.get(N_BIN + 1, "x"), atol=1e-10)
-            s = np.array([multi.get(k, "u")[1] for k in range(N_bin)])
-            assert np.all(np.minimum(np.abs(s), np.abs(s - 1)) < 1e-8)
-            assert dwell_ok(hist, np.round(s).astype(int))
+            assert dwell_ok(hist, binary_sequence(multi, N_bin))
 
         # relaxed and fixed-binaries solves
         single.solve_for_x0_relaxed(x0, u_history=u_history)
@@ -461,19 +458,10 @@ def create_ocp_with_user_slacks(name: str) -> AcadosOcp:
     return ocp
 
 
-def n_switches(hist_newest_first, s_seq) -> int:
-    seq = [hist_newest_first[0]] + list(s_seq)  # b_{-1}, b_0, ..., b_{N-1}
-    return int(np.sum(np.abs(np.diff(seq))))
-
-
 def test_l1_switching_penalty(reference: AcadosOcpSolver):
     for bad in (dict(w_lin=-1.0), dict(w_quad=-1.0), dict(), dict(w_lin=0.0, w_quad=0.0)):
-        try:
+        with pytest.raises(ValueError):
             SwitchingPenalty(**bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"expected a ValueError for {bad}")
 
     # LINEAR_LS cost with w_quad = 0: the l1 term needs no least-squares residual
     mi = AcadosMixedIntegerOcpSolver(create_ocp_with_user_slacks("mi_l1"), dwell_times=DWELL_TIMES,
@@ -493,9 +481,7 @@ def test_l1_switching_penalty(reference: AcadosOcpSolver):
         u_history = np.array(hist, dtype=float).reshape(3, 1)
         mi.reset()
         mi.solve_for_x0(x0, u_history=u_history)
-        s_mi = np.array([mi.get(k, "u")[1] for k in range(N)])
-        assert np.all(np.minimum(np.abs(s_mi), np.abs(s_mi - 1)) < 1e-8), f"{x0}, {hist}: not binary: {s_mi}"
-        s_mi = np.round(s_mi).astype(int)
+        s_mi = binary_sequence(mi)
         assert dwell_ok(hist, s_mi)
 
         # the slacks of the l1 rows are |b_{k-1} - b_k| (stage 0: after the soft g row of the user, else after
@@ -508,14 +494,7 @@ def test_l1_switching_penalty(reference: AcadosOcpSolver):
             assert np.all(np.abs(np.delete(sl + su, j)) < 1e-7)
         cost_mi = mi.get_cost()
 
-        best, best_seq = np.inf, None
-        for s_seq in itertools.product([0, 1], repeat=N):
-            if not dwell_ok(hist, s_seq):
-                continue
-            status, cost = solve_fixed_binary(reference, x0, s_seq)
-            cost += W_L1 * n_switches(hist, s_seq)
-            if status == 0 and cost < best:
-                best, best_seq = cost, s_seq
+        best, best_seq = brute_force(reference, x0, hist, W_L1)
         assert abs(cost_mi - best) <= 1e-6 * max(1.0, abs(best)), \
             f"{x0}, {hist}: MIQP cost {cost_mi} (s = {s_mi}) vs brute force {best} (s = {best_seq})"
         print(f"x0 = {x0}, hist = {hist}: s = {s_mi}, {n_switches(hist, s_mi)} switches, "

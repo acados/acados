@@ -20,7 +20,7 @@ import casadi as ca
 import numpy as np
 import pytest
 
-from acados_template import AcadosModel, AcadosOcp
+from acados_template import ACADOS_INFTY, AcadosModel, AcadosOcp
 from acados_template.acados_miocp_solver import DwellTime, reformulate_ocp_with_dwell_times
 
 
@@ -173,6 +173,24 @@ def test_non_uniform_grid_needs_several_max_windows():
     assert len(info_non_uniform.dwell_idx) > 1
 
 
+@pytest.mark.parametrize("time_steps", [UNIFORM, NON_UNIFORM], ids=["uniform", "non_uniform"])
+def test_registered_bounds(time_steps):
+    """Direct use of formulate_up_down_time_constraints: rows with the same bounds at all stages are active without
+    any further call, rows with varying bounds are registered inactive."""
+    ocp = make_ocp(time_steps)
+    _, u_blocks = ocp.reformulate_with_history(N_u_history=4, idxu=np.array([1]))
+    idx, lg, ug = ocp.formulate_up_down_time_constraints(
+        ocp.model.u[1], [block[0] for block in u_blocks], min_uptime=2, min_downtime=3, max_uptime=3, max_downtime=4)
+    con = ocp.constraints
+    assert lg.shape == ug.shape == (len(time_steps), len(idx))
+    constant = np.all((lg == lg[0]) & (ug == ug[0]), axis=0)
+    assert np.all(constant) == (time_steps is UNIFORM) and np.any(constant)
+    assert np.array_equal(con.lg[idx], np.where(constant, lg[0], -ACADOS_INFTY))
+    assert np.array_equal(con.ug[idx], np.where(constant, ug[0], ACADOS_INFTY))
+    assert np.all((np.abs(con.lg[idx]) < ACADOS_INFTY) | (np.abs(con.ug[idx]) < ACADOS_INFTY) == constant)
+    assert con.lg[0] == -3.0 and con.ug[0] == 3.0  # row of the user
+
+
 def test_two_binary_inputs_random():
     """Two binary inputs with different dwell times on a non-uniform grid, next to a continuous input."""
     rng = np.random.default_rng(1)
@@ -181,7 +199,7 @@ def test_two_binary_inputs_random():
     ocp, info = reformulate(ts, specs)
     assert list(info.history_inputs) == [1, 2] and info.N_u_history == 4
     n_feasible = 0
-    n_samples = 20000
+    n_samples = 2000  # the rows of each input are covered exhaustively above
     for _ in range(n_samples):
         hist = [list(rng.integers(0, 2, info.N_u_history)) for _ in range(2)]
         b = []
@@ -206,15 +224,9 @@ def test_history_only_for_inputs_with_requirements():
     assert np.all(ocp.constraints.idxbx == 1 + 3) and ocp.constraints.C.shape[1] == 5  # lifted
 
 
-def _expect_error(fun, error=ValueError):
-    try:
-        fun()
-    except error:
-        return
-    raise AssertionError(f"{error.__name__} expected")
-
-
 def test_invalid_grids_are_rejected():
     spec = {1: DwellTime(min_uptime=3)}
-    _expect_error(lambda: reformulate([1.0, 1.5, 2.0], spec))  # not an integer multiple of dt0
-    _expect_error(lambda: reformulate([2, 1, 1], spec))  # decreasing time steps
+    with pytest.raises(ValueError, match="integer multiple"):
+        reformulate([1.0, 1.5, 2.0], spec)
+    with pytest.raises(ValueError, match="non-decreasing"):
+        reformulate([2, 1, 1], spec)

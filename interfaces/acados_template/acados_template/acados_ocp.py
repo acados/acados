@@ -2237,8 +2237,7 @@ class AcadosOcp:
         Add a linear constraint of the form lg <= C * x + D * u <= ug to the OCP.
         :return: indices of the added constraints within the linear constraints vector g
         """
-        # NOTE: numpy only. The previous version used ca.vertcat for the second and later calls, which turns the
-        # data into casadi DM objects and breaks the setters for several constraint blocks.
+        # numpy only: the constraint setters do not accept casadi DM
         C = np.asarray(C, dtype=float)
         D = np.asarray(D, dtype=float)
         lg = np.asarray(lg, dtype=float).reshape(-1)
@@ -2265,7 +2264,6 @@ class AcadosOcp:
             constraints.ug = np.concatenate((constraints.ug, ug))
 
         return np.arange(ng_current, ng_current + n_new)
-
 
 
     def translate_to_feasibility_problem(self,
@@ -3006,8 +3004,10 @@ class AcadosOcp:
         Formulate minimum/maximum uptime/downtime constraints for ONE binary signal b as linear path constraints
         on a (possibly non-uniform) time grid. Call it once per binary signal to get individual dwell times.
 
-        The rows are appended to constraints.C, D, lg, ug (via add_linear_constraint). They are registered with
-        inactive bounds (+-ACADOS_INFTY); the actual bounds vary along the horizon and are returned stagewise.
+        The rows are appended to constraints.C, D, lg, ug (via add_linear_constraint). Rows whose
+        bounds are the same at all stages (always the case on a uniform grid) are registered with these bounds.
+        Rows whose bounds vary along the horizon are registered with inactive bounds (+-ACADOS_INFTY): their bounds,
+        which are returned stagewise, have to be set in the solver, see AcadosOcpSolver.constraints_set.
 
         Requires a model augmented with the history of b, see reformulate_with_history. The expressions must be
         scalar and affine in model.x and model.u. With b_hist[i] = b_{k-1-i}, the constraints at stage k are
@@ -3034,8 +3034,8 @@ class AcadosOcp:
         :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
         :param time_steps: optional time steps with respect to which the constraints should be formulated. If None, self.time_steps is used. This is needed to formulated MOCP problems.
 
-        :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and lists of length N
-                 holding, for every stage, the lower/upper bounds of these rows.
+        :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and arrays of
+                 shape (N, number of rows) with the lower/upper bounds of these rows at every stage.
         """
         min_uptime, min_downtime, max_uptime, max_downtime = check_up_down_times(
             min_uptime, min_downtime, max_uptime, max_downtime)
@@ -3061,10 +3061,6 @@ class AcadosOcp:
 
         N = len(q)
 
-        def dur(i: int) -> int:
-            """Duration of node i in units of dt0; samples before the horizon are spaced by dt0."""
-            return int(q[i]) if i >= 0 else int(q[0])
-
         # history length: min up/down L reads b_{k-L}, max up/down L reads b_{k-L}
         n_required = up_down_time_history_length(min_uptime, min_downtime, max_uptime, max_downtime)
 
@@ -3072,42 +3068,38 @@ class AcadosOcp:
             raise ValueError(f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
                 "Increase N_u_history in reformulate_with_history.")
 
-        def window(k: int, L: int) -> int:
-            """Smallest m >= 0 such that nodes k-m, ..., k together last longer than L (m <= L since dur >= 1)."""
-            total, m = dur(k), 0
-            while total <= L:
-                m += 1
-                total += dur(k - m)
-            return m
+        # start times of the nodes -n_required, ..., N in units of dt0; samples before the horizon are spaced by dt0
+        t = np.concatenate((np.arange(-n_required, 0), np.cumsum(np.concatenate(([0], q)))))
+
+        def start_times(shift: int) -> np.ndarray:
+            """Start times of the nodes k + shift for k = 0, ..., N-1."""
+            return t[n_required + shift:n_required + shift + N]
 
         rows = []  # (expression, lg over stages, ug over stages)
 
         def new_bounds():
             return np.full(N, -ACADOS_INFTY), np.full(N, ACADOS_INFTY)
 
-        # minimum uptime: a switch-on at node k-j forces b_k = 1 as long as less than L has elapsed
-        for j in range(1, min_uptime):
-            lg, ug = new_bounds()
-            for k in range(N):
-                if sum(dur(i) for i in range(k - j, k)) < min_uptime:
-                    lg[k] = 0.0
-            if np.any(lg > -ACADOS_INFTY):
-                rows.append((b_k - b_hist[j - 1] + b_hist[j], lg, ug))
-
-        # minimum downtime: a switch-off at node k-j forces b_k = 0 as long as less than L has elapsed
-        for j in range(1, min_downtime):
-            lg, ug = new_bounds()
-            for k in range(N):
-                if sum(dur(i) for i in range(k - j, k)) < min_downtime:
-                    ug[k] = 1.0
-            if np.any(ug < ACADOS_INFTY):
-                rows.append((b_k + b_hist[j] - b_hist[j - 1], lg, ug))
+        # minimum uptime / downtime: a switch at node k-j forces b_k to keep its value as long as less than L has elapsed
+        for L, is_up in [(min_uptime, True), (min_downtime, False)]:
+            for j in range(1, L):
+                active = start_times(0) - start_times(-j) < L
+                if not np.any(active):
+                    continue
+                lg, ug = new_bounds()
+                if is_up:
+                    lg[active] = 0.0
+                    rows.append((b_k - b_hist[j - 1] + b_hist[j], lg, ug))
+                else:
+                    ug[active] = 1.0
+                    rows.append((b_k + b_hist[j] - b_hist[j - 1], lg, ug))
 
         # maximum uptime / downtime: one row per window length that occurs along the horizon
         for L, is_up in [(max_uptime, True), (max_downtime, False)]:
             if L is None:
                 continue
-            windows = np.array([window(k, L) for k in range(N)])
+            # smallest m >= 0 such that the nodes k-m, ..., k together last longer than L (m <= L as steps are >= dt0)
+            windows = np.argmax([start_times(1) - start_times(-m) > L for m in range(L + 1)], axis=0)
             for m in sorted(set(windows.tolist())):
                 lg, ug = new_bounds()
                 active = windows == m
@@ -3118,7 +3110,7 @@ class AcadosOcp:
                 rows.append((b_k + sum(b_hist[:m]), lg, ug))
 
         if len(rows) == 0:
-            return np.array([], dtype=int), [], []
+            return np.array([], dtype=int), np.zeros((N, 0)), np.zeros((N, 0))
 
         # affine coefficients: g = C x + D u + offset
         x, u = self.model.x, self.model.u
@@ -3143,10 +3135,10 @@ class AcadosOcp:
         lg_all = np.stack([shift(r[1], i) for i, r in enumerate(rows)], axis=1)  # (N, n_rows)
         ug_all = np.stack([shift(r[2], i) for i, r in enumerate(rows)], axis=1)
 
-        n_rows = len(rows)
-        indices = self.add_linear_constraint(C, D, np.full(n_rows, -ACADOS_INFTY), np.full(n_rows, ACADOS_INFTY))
-        return indices, lg_all.tolist(), ug_all.tolist()
-
+        constant = np.all((lg_all == lg_all[0]) & (ug_all == ug_all[0]), axis=0)
+        indices = self.add_linear_constraint(C, D, np.where(constant, lg_all[0], -ACADOS_INFTY),
+                                             np.where(constant, ug_all[0], ACADOS_INFTY))
+        return indices, lg_all, ug_all
 
     @classmethod
     def from_dict(cls, dict: dict) -> 'AcadosOcp':

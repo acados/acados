@@ -8,16 +8,17 @@
 import copy
 import warnings
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Optional, Tuple, Union
+from typing import Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 import casadi as ca
 import numpy as np
+from scipy.linalg import block_diag
 
 from .acados_ocp import AcadosOcp
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedIterate, AcadosOcpIterate, AcadosOcpIterates
 from .acados_ocp_solver import AcadosOcpSolver
-from .utils import ACADOS_INFTY, check_up_down_times, status_to_str, up_down_time_history_length, casadi_length
+from .utils import ACADOS_INFTY, check_up_down_times, up_down_time_history_length, casadi_length
 
 
 # Dwell-time specification
@@ -94,8 +95,6 @@ class DwellTimeReformulation:
     dwell_ug: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise upper bounds when the constraints are active
     switching_penalties: Dict[int, SwitchingPenalty] = field(default_factory=dict)  # penalty per penalized binary input
     switching_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # inputs with a switching penalty
-    # Reference entries appended to yref for the quadratic switching residuals of LINEAR_LS / NONLINEAR_LS stages
-    switching_yref: np.ndarray = field(default_factory=lambda: np.array([], dtype=float))
     # rows of g (soft, idxsg) of the l1 switching penalty, one per input with w_lin > 0 (same in every phase)
     switching_l1_idx: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
     idxbu: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # constraints.idxbu of the original OCP
@@ -103,16 +102,21 @@ class DwellTimeReformulation:
     # Binary and dwell-time constraints are formulated at the stages 0, ..., N_horizon_binary - 1 (N_horizon: all)
     N_horizon_binary: int = 0
 
-
     # Multiphase formulation:
     # phase 0 has the full history and the dwell-time constraints,
     # the transition phase has the full history and drops it in its dynamics,
-    # the third phase only keep the previous value of the inputs with switching penalty (tail_history_inputs).
+    # the third phase only keep the previous value of the inputs with switching penalty (switching_inputs).
     is_multiphase: bool = False
 
-    N_list: List[int] = field(default_factory=list)  # phases of the multiphase OCP
+    @property
+    def switching_yref(self) -> np.ndarray:
+        """Reference entries (zeros) appended to yref for the quadratic switching residuals."""
+        return np.zeros(sum(p.w_quad > 0.0 for p in self.switching_penalties.values()))
 
-    tail_history_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
+    @property
+    def switching_pos(self) -> np.ndarray:
+        """Positions of the switching_inputs within the (sorted) history_inputs."""
+        return np.searchsorted(self.history_inputs, self.switching_inputs)
 
     @property
     def n_history(self) -> int:
@@ -130,7 +134,7 @@ class DwellTimeReformulation:
 
     def n_history_at(self, stage: int) -> int:
         """Number of history states at ``stage``."""
-        return self.n_history if self.has_full_history(stage) else len(self.tail_history_inputs)
+        return self.n_history if self.has_full_history(stage) else len(self.switching_inputs)
 
 
 # Switching cost, for every cost type
@@ -186,25 +190,17 @@ def _append_linear_ls_rows(cost, suffix: str, Cx: np.ndarray, Cu: np.ndarray, nz
         setattr(cost, attr, _stack_rows(getattr(cost, attr), rows, ny_old, f"cost.{attr}"))
 
 
-def _append_ls_weights(cost, suffix: str, w_quad: np.ndarray, y_shift: np.ndarray, ny_old: int) -> None:
-    """
-    Append the switching residuals d to the least-squares cost 0.5 ||y - yref||_W^2, with W = diag(w_quad) and
-    the reference entries y_shift (zeros) for the new rows.
-    """
-    n = w_quad.size
-    W_old = np.asarray(getattr(cost, f"W{suffix}"), dtype=float)
-    W_new = np.zeros((ny_old + n, ny_old + n))
-    if ny_old > 0:
-        W_new[:ny_old, :ny_old] = W_old
-    W_new[ny_old:, ny_old:] = np.diag(w_quad)
-    setattr(cost, f"W{suffix}", W_new)
+def _append_ls_weights(cost, suffix: str, w_quad: np.ndarray, ny_old: int) -> None:
+    """Append residuals with weights w_quad and zero reference to the least-squares cost 0.5 ||y - yref||_W^2."""
+    W_old = np.asarray(getattr(cost, f"W{suffix}"), dtype=float).reshape(ny_old, ny_old)
+    setattr(cost, f"W{suffix}", block_diag(W_old, np.diag(w_quad)))
 
     yref_old = np.asarray(getattr(cost, f"yref{suffix}"), dtype=float).reshape(-1)
     if yref_old.size == 0:
         yref_old = np.zeros(ny_old)
     elif yref_old.size != ny_old:
         raise ValueError(f"cost.yref{suffix} must have length {ny_old}, got {yref_old.size}.")
-    setattr(cost, f"yref{suffix}", np.concatenate((yref_old, y_shift)))
+    setattr(cost, f"yref{suffix}", np.concatenate((yref_old, np.zeros(w_quad.size))))
 
 
 def _as_vector(value) -> np.ndarray:
@@ -212,14 +208,15 @@ def _as_vector(value) -> np.ndarray:
     return np.zeros(0) if value is None else np.asarray(value, dtype=float).reshape(-1)
 
 
-def _insert_slack_penalties(cost, suffix: str, ns_old: int, pos: int, w_lin: np.ndarray,
-                            base: Optional[Tuple[np.ndarray, ...]] = None) -> None:
+_SLACK_PENALTIES = ("zl", "zu", "Zl", "Zu")
+
+
+def _insert_slack_penalties(cost, suffix: str, ns_old: int, pos: int, w_lin: np.ndarray) -> None:
     """Insert the slack penalties zl = zu = w_lin, Zl = Zu = 0 of new soft constraints at position ``pos``."""
-    names = [f"{name}{suffix}" for name in ("zl", "zu", "Zl", "Zu")]
-    values = base if base is not None else tuple(_as_vector(getattr(cost, name)) for name in names)
-    n = w_lin.size
-    for name, value, new in zip(names, values, (w_lin, w_lin, np.zeros(n), np.zeros(n))):
-        value = _as_vector(value)
+    zeros = np.zeros(w_lin.size)
+    for field_name, new in zip(_SLACK_PENALTIES, (w_lin, w_lin, zeros, zeros)):
+        name = f"{field_name}{suffix}"
+        value = _as_vector(getattr(cost, name))
         if value.size != ns_old:
             raise ValueError(f"cost.{name} must have length {ns_old} (number of slacks), got {value.size}.")
         setattr(cost, name, np.insert(value, pos, new))
@@ -243,15 +240,12 @@ def _add_l1_switching_rows(ocp: AcadosOcp, Cx: np.ndarray, Cu: np.ndarray, w_lin
     n = w_lin.size
 
     # initial-stage slack penalties: acados uses the path ones if none are given and ns_0 == ns
-    base_0 = None
-    if initial:
-        values_0 = tuple(_as_vector(getattr(cost, f"{name}_0")) for name in ("zl", "zu", "Zl", "Zu"))
-        if not any(v.size for v in values_0) and ns_0 > 0:
-            if ns_0 != ns:
-                raise ValueError(f"At the initial stage, detected {ns_0} slack variables but no slack penalties "
-                                 "(cost.zl_0, zu_0, Zl_0, Zu_0) are defined.")
-            values_0 = tuple(_as_vector(getattr(cost, name)) for name in ("zl", "zu", "Zl", "Zu"))
-        base_0 = values_0
+    if initial and ns_0 > 0 and not any(_as_vector(getattr(cost, f"{name}_0")).size for name in _SLACK_PENALTIES):
+        if ns_0 != ns:
+            raise ValueError(f"At the initial stage, detected {ns_0} slack variables but no slack penalties "
+                             "(cost.zl_0, zu_0, Zl_0, Zu_0) are defined.")
+        for name in _SLACK_PENALTIES:
+            setattr(cost, f"{name}_0", _as_vector(getattr(cost, name)))
 
     idx = ocp.add_linear_constraint(Cx, Cu, np.zeros(n), np.zeros(n))
     constraints.idxsg = np.concatenate((np.asarray(constraints.idxsg, dtype=int).reshape(-1), idx))
@@ -262,7 +256,7 @@ def _add_l1_switching_rows(ocp: AcadosOcp, Cx: np.ndarray, Cu: np.ndarray, w_lin
 
     _insert_slack_penalties(cost, "", ns, nsbu + nsbx + nsg, w_lin)
     if initial:
-        _insert_slack_penalties(cost, "_0", ns_0, nsbu + nsg, w_lin, base=base_0)
+        _insert_slack_penalties(cost, "_0", ns_0, nsbu + nsg, w_lin)
     return idx
 
 
@@ -306,9 +300,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
 
     # --- quadratic term: in the cost
     quad_inputs = [i for i in inputs if info.switching_penalties[i].w_quad > 0.0]
-    n = len(quad_inputs)
-    info.switching_yref = np.zeros(n)
-    if n == 0:
+    if not quad_inputs:
         return
     w_quad = np.array([info.switching_penalties[i].w_quad for i in quad_inputs], dtype=float)
     d_sym, Cx, Cu = difference(quad_inputs)
@@ -319,7 +311,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
         if cost_type == "LINEAR_LS":
             ny_old = _ls_ny(cost, suffix)
             _append_linear_ls_rows(cost, suffix, Cx, Cu, nz, ny_old)
-            _append_ls_weights(cost, suffix, w_quad, info.switching_yref, ny_old)
+            _append_ls_weights(cost, suffix, w_quad, ny_old)
 
         elif cost_type == "NONLINEAR_LS":
             y_expr = getattr(model, f"cost_y_expr{suffix}")
@@ -327,7 +319,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                 raise ValueError(f"model.cost_y_expr{suffix} must be set for a NONLINEAR_LS cost.")
             ny_old = _ls_ny(cost, suffix)
             setattr(model, f"cost_y_expr{suffix}", ca.vertcat(y_expr, d_sym))
-            _append_ls_weights(cost, suffix, w_quad, info.switching_yref, ny_old)
+            _append_ls_weights(cost, suffix, w_quad, ny_old)
 
         elif cost_type == "CONVEX_OVER_NONLINEAR":
             # cost = psi(r), r = cost_y_expr(x, u, z, p), r symbolic in cost_r_in_psi_expr
@@ -339,11 +331,9 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                     f"model.cost_y_expr{suffix}, cost_r_in_psi_expr{suffix} and cost_psi_expr{suffix} "
                     "must be set for a CONVEX_OVER_NONLINEAR cost."
                 )
-            r_sw = type(model.x).sym(f"r_switching{suffix}", n)
-            wq = ca.DM(w_quad)
-            setattr(model, f"cost_y_expr{suffix}", ca.vertcat(y_expr, d_sym))
-            setattr(model, f"cost_r_in_psi_expr{suffix}", ca.vertcat(r_in_psi, r_sw))
-            setattr(model, f"cost_psi_expr{suffix}", psi + 0.5 * ca.dot(r_sw, wq * r_sw))
+            for i, w in zip(quad_inputs, w_quad):
+                d = u_blocks[0][pos[i]] - model.u[i]
+                ocp._add_L2_penalty_stage(d, d, float(w), f"r_switching{suffix}_{i}", suffix)
 
         else:  # EXTERNAL
             ext = getattr(model, f"cost_expr_ext_cost{suffix}")
@@ -351,6 +341,24 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                 raise ValueError(f"model.cost_expr_ext_cost{suffix} must be set for an EXTERNAL cost.")
             wq = ca.DM(w_quad)
             setattr(model, f"cost_expr_ext_cost{suffix}", ext + 0.5 * ca.dot(d_sym, wq * d_sym))
+
+
+def _collect_per_input(given: Optional[Mapping[int, Union[object, dict]]], cls, default, binary_inputs: np.ndarray,
+                       label: str) -> dict:
+    """Map input index -> ``cls`` instance: the ``given`` ones, ``default`` (if not None) for all other binary inputs."""
+    collected = {}
+    for key, spec in (given or {}).items():
+        i = int(key)
+        if i not in binary_inputs:
+            raise ValueError(
+                f"{label} given for input {i}, which is not a binary input. "
+                f"Binary inputs are declared via ocp.constraints.idxbinu (currently {binary_inputs.tolist()})."
+            )
+        collected[i] = spec if isinstance(spec, cls) else cls(**spec)
+    if default is not None:
+        for i in binary_inputs:
+            collected.setdefault(int(i), default)
+    return collected
 
 
 def _collect_specification(ocp: AcadosOcp,
@@ -366,35 +374,15 @@ def _collect_specification(ocp: AcadosOcp,
     nx_original = ocp.model.x.shape[0]
     binary_inputs = np.unique(np.asarray(constraints.idxbinu, dtype=int))
 
-    specs: Dict[int, DwellTime] = {}
-    for key, spec in (dwell_times or {}).items():
-        i = int(key)
-        if i not in binary_inputs:
-            raise ValueError(
-                f"Dwell time given for input {i}, which is not a binary input. "
-                f"Binary inputs are declared via ocp.constraints.idxbinu (currently {binary_inputs.tolist()})."
-            )
-        specs[i] = spec if isinstance(spec, DwellTime) else DwellTime(**spec)
     default = default if default is not None else DwellTime()
-    if binary_inputs.size == 0 and default.history_length > 0:
-        raise ValueError("Default dwell times given, but ocp.constraints.idxbinu is empty.")
-    for i in binary_inputs:
-        specs.setdefault(int(i), default)
-
-    penalties: Dict[int, SwitchingPenalty] = {}
-    for key, pen in (switching_penalties or {}).items():
-        i = int(key)
-        if i not in binary_inputs:
-            raise ValueError(
-                f"Switching penalty given for input {i}, which is not a binary input. "
-                f"Binary inputs are declared via ocp.constraints.idxbinu (currently {binary_inputs.tolist()})."
-            )
-        penalties[i] = pen if isinstance(pen, SwitchingPenalty) else SwitchingPenalty(**pen)
-    if default_switching_penalty is not None:
-        if binary_inputs.size == 0:
+    if binary_inputs.size == 0:
+        if default.history_length > 0:
+            raise ValueError("Default dwell times given, but ocp.constraints.idxbinu is empty.")
+        if default_switching_penalty is not None:
             raise ValueError("Default switching penalty given, but ocp.constraints.idxbinu is empty.")
-        for i in binary_inputs:
-            penalties.setdefault(int(i), default_switching_penalty)
+    specs = _collect_per_input(dwell_times, DwellTime, default, binary_inputs, "Dwell time")
+    penalties = _collect_per_input(switching_penalties, SwitchingPenalty, default_switching_penalty, binary_inputs,
+                                   "Switching penalty")
     switching_inputs = np.array(sorted(penalties), dtype=int)
 
     # a switching penalty needs at least the previous input b_{k-1}
@@ -409,8 +397,7 @@ def _collect_specification(ocp: AcadosOcp,
                                   has_x0=constraints.has_x0,
                                   switching_penalties=penalties, switching_inputs=switching_inputs,
                                   idxbu=np.asarray(constraints.idxbu, dtype=int).copy(),
-                                  N_horizon=N, N_horizon_binary=N,
-                                  tail_history_inputs=history_inputs)
+                                  N_horizon=N, N_horizon_binary=N)
 
 
 def _check_history_formulation(ocp: AcadosOcp, info: DwellTimeReformulation) -> None:
@@ -446,33 +433,32 @@ def _strip_x0_history(ocp: AcadosOcp, nx_original: int) -> None:
 
 
 def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_inputs: np.ndarray,
-                          N_u_history: int, with_dwell_times: bool, initial: bool) -> None:
+                          N_u_history: int, first_phase: bool) -> None:
     """
-    Augment the OCP with the history of ``history_inputs`` (N_u_history samples each), add the switching cost and,
-    if ``with_dwell_times``, the dwell-time rows (whose indices and bounds are stored in ``info``).
+    Augment the OCP with the history of ``history_inputs`` (N_u_history samples each) and add the switching cost.
 
-    :param initial: the OCP contains the initial stage: the size of constraints.x0 is checked and a history in x0 is
-        kept. Otherwise x0 is irrelevant and reduced to the original state.
+    :param first_phase: the OCP contains the initial stage and the binary horizon: the dwell-time rows are added (their
+        indices and bounds are stored in ``info``), the size of constraints.x0 is checked and a history in x0 is kept.
+        Otherwise x0 is irrelevant and reduced to the original state.
     """
     constraints = ocp.constraints
     nx_original = info.nx_original
     n_history = N_u_history * len(history_inputs)
-    if n_history == 0:
+    if not first_phase:
         _strip_x0_history(ocp, nx_original)
+    if n_history == 0:
         return
 
     # --- initial state: original size is padded with a zero history (all history inputs off)
     x0_augmented = None
-    if not initial:
-        _strip_x0_history(ocp, nx_original)
-    elif constraints.has_x0:
+    if first_phase and constraints.has_x0:
         x0 = np.asarray(constraints.x0, dtype=float).reshape(-1)
         if x0.size == nx_original + n_history:
             # reformulate_with_history expects the original state, the given history is restored afterwards
             x0_augmented = x0
             constraints.x0 = x0[n_history:]
         elif x0.size == nx_original:
-            if with_dwell_times and any(info.dwell_times[int(i)].max_downtime is not None for i in history_inputs):
+            if any(info.dwell_times[int(i)].max_downtime is not None for i in history_inputs):
                 warnings.warn(
                     "ocp.constraints.x0 has the original size, so the control history is initialized as 'off'. "
                     "With max_downtime this forces the input on at the first stages. Pass the history in x0 "
@@ -496,9 +482,9 @@ def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_
         constraints.x0 = x0_augmented
 
     # --- switching penalties in the cost (any cost type)
-    _add_switching_cost(ocp, info, u_blocks, history_inputs, initial)
+    _add_switching_cost(ocp, info, u_blocks, history_inputs, first_phase)
 
-    if not with_dwell_times:
+    if not first_phase:
         return
 
     # --- one set of rows per binary input; u_blocks[j][m] = u_{k-1-j}[history_inputs[m]]
@@ -514,9 +500,9 @@ def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_
             max_uptime=spec.max_uptime, max_downtime=spec.max_downtime,
         )
         if len(idx) > 0:
-            all_idx.append(np.asarray(idx, dtype=int))
-            all_lg.append(np.asarray(lg, dtype=float))
-            all_ug.append(np.asarray(ug, dtype=float))
+            all_idx.append(idx)
+            all_lg.append(lg)
+            all_ug.append(ug)
 
     if all_idx:
         info.dwell_idx = np.concatenate(all_idx)
@@ -540,29 +526,25 @@ def reformulate_ocp_with_dwell_times(ocp: AcadosOcp,
     Only binary inputs that need past values (dwell times, or a switching penalty) get history states, continuous inputs never do.
     The history has the length of the longest requirement among the inputs.
     """
-    info = _collect_specification(ocp, dwell_times, default, switching_penalties, default_switching_penalty)
-    if info.history_inputs.size == 0:
-        return info  # nothing to do
-    _check_history_formulation(ocp, info)
-    _augment_with_history(ocp, info, info.history_inputs, info.N_u_history, with_dwell_times=True, initial=True)
+    _, info = formulate_mixed_integer_problem(ocp, None, dwell_times, default, switching_penalties,
+                                              default_switching_penalty)
     return info
 
 
-def _insert_stage_value(value, N: int, stage: int, fill):
-    """Insert ``fill`` at ``stage`` into a per-stage option array of length N (scalars are kept)."""
-    if value is None or np.ndim(value) == 0 or np.size(value) != N:
+def _insert_stage_value(value, N: int, stage: int):
+    """Insert an entry at ``stage`` into a per-stage option array of length N (scalars are kept)."""
+    if np.ndim(value) == 0 or np.size(value) != N:
         return value
     arr = np.asarray(value).reshape(-1)
-    return np.insert(arr, stage, np.asarray(fill, dtype=arr.dtype))
+    return np.insert(arr, stage, arr[0])
 
 
 def _create_transition_phase(info: DwellTimeReformulation, x_aug, p_global, name: str) -> AcadosOcp:
     """
-    Transition stage without inputs, cost or constraints: keep the previous value of the tail history inputs, u_{k-1}[tail_history_inputs], and the original state, dropping all other history states.
+    Transition stage without inputs, cost or constraints: keep the previous value of the switching inputs, u_{k-1}[switching_inputs], and the original state, dropping all other history states.
     """
     n_full = info.n_history + info.nx_original
-    pos = {int(i): m for m, i in enumerate(info.history_inputs)}
-    columns = [pos[int(i)] for i in info.tail_history_inputs] + list(range(info.n_history, n_full))
+    columns = info.switching_pos.tolist() + list(range(info.n_history, n_full))
 
     sym = type(x_aug)
     transition = AcadosOcp()
@@ -612,9 +594,7 @@ def _assemble_multiphase_ocp(ocp: AcadosOcp, phases: List[Tuple[AcadosOcp, int]]
     opts.shooting_nodes = np.concatenate(([0.0], np.cumsum(opts.time_steps)))
     for field_name in ("sim_method_num_steps", "sim_method_num_stages", "sim_method_jac_reuse",
                        "sim_method_exploit_singly_implicit"):
-        value = getattr(opts, field_name)
-        setattr(opts, field_name, _insert_stage_value(value, N, N_bin, np.asarray(value).reshape(-1)[0]
-                                                      if np.size(value) else 0))
+        setattr(opts, field_name, _insert_stage_value(getattr(opts, field_name), N, N_bin))
     if opts.qp_solver_cond_N == N:  # binary constraints need qp_solver_cond_N == N_horizon
         opts.qp_solver_cond_N = N + 1
     mocp.solver_options = opts
@@ -662,23 +642,21 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
 
     info = _collect_specification(ocp, dwell_times, default, switching_penalties, default_switching_penalty)
     info.N_horizon_binary = N_bin
-    tail_history_inputs = info.switching_inputs
-    reduces_history = info.n_history > len(tail_history_inputs)
+    reduces_history = info.n_history > len(info.switching_inputs)
 
     if N_bin == 0 or N_bin >= N or not reduces_history:
         # single phase: the history is needed at all stages anyway, or there is no stage without binaries
         if info.history_inputs.size > 0:
             _check_history_formulation(ocp, info)
-            _augment_with_history(ocp, info, info.history_inputs, info.N_u_history, with_dwell_times=True, initial=True)
+            _augment_with_history(ocp, info, info.history_inputs, info.N_u_history, first_phase=True)
         return ocp, info
 
     _check_history_formulation(ocp, info)  # sets ocp.solver_options.time_steps
     info.is_multiphase = True
-    info.tail_history_inputs = tail_history_inputs
 
     # phase 0: full history, binary and dwell-time constraints
     phase_0 = copy.deepcopy(ocp)
-    _augment_with_history(phase_0, info, info.history_inputs, info.N_u_history, with_dwell_times=True, initial=True)
+    _augment_with_history(phase_0, info, info.history_inputs, info.N_u_history, first_phase=True)
     phase_0.model.name = f"{ocp.model.name}_binary"
 
     # transition: drops all history states but the previous switching inputs
@@ -687,13 +665,11 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
 
     # phase 2: history of the switching inputs only, integrator of the original OCP
     tail = copy.deepcopy(ocp)
-    _augment_with_history(tail, info, tail_history_inputs, 1 if tail_history_inputs.size else 0,
-                          with_dwell_times=False, initial=False)
+    _augment_with_history(tail, info, info.switching_inputs, 1, first_phase=False)
     tail.constraints.idxbinu = np.array([], dtype=int)
     tail.model.name = f"{ocp.model.name}_continuous"
 
     phases = [(phase_0, N_bin), (transition, 1), (tail, N - N_bin)]
-    info.N_list = [n for _, n in phases]
     return _assemble_multiphase_ocp(ocp, phases, N_bin), info
 
 
@@ -846,7 +822,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     @property
     def tail_history_inputs(self) -> np.ndarray:
         """Inputs whose previous value is part of the state after the transition stage (multiphase case)."""
-        return self._dwell.tail_history_inputs
+        return self.switching_inputs if self.is_multiphase else self.history_inputs
 
     def n_history_at(self, stage: int) -> int:
         """Number of history states in the augmented state at ``stage``."""
@@ -915,8 +891,11 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                     f"Expected an original state of length {self._nx_original}, got {value.size}. "
                     "Pass full_iterate=True to set the augmented state."
                 )
-            augmented = super().get(stage, "x")
-            augmented[n_history:] = value
+            if u_history is not None or n_history == 0:  # the history part is overwritten below or empty
+                augmented = np.concatenate((np.zeros(n_history), value))
+            else:
+                augmented = super().get(stage, "x")
+                augmented[n_history:] = value
         if u_history is not None:
             if not self._dwell.has_full_history(stage):
                 raise ValueError(f"u_history can only be set at the stages 0, ..., {self.N_horizon_binary}.")
@@ -928,53 +907,49 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         dwell = self._dwell
         if dwell.dwell_idx.size == 0 or self._dwell_applied_horizon == active_horizon:
             return
-        for stage in range(dwell.n_dwell_stages):
-            lg = self.constraints_get(stage, "lg")
-            ug = self.constraints_get(stage, "ug")
-            if stage < active_horizon:
-                lg[dwell.dwell_idx] = dwell.dwell_lg[stage]
-                ug[dwell.dwell_idx] = dwell.dwell_ug[stage]
-            else:
-                lg[dwell.dwell_idx] = -ACADOS_INFTY
-                ug[dwell.dwell_idx] = ACADOS_INFTY
-            self.constraints_set(stage, "lg", lg)
-            self.constraints_set(stage, "ug", ug)
+        # only the stages between the previous and the new horizon change
+        start, end = 0, dwell.n_dwell_stages
+        if self._dwell_applied_horizon is not None:
+            start, end = sorted((self._dwell_applied_horizon, active_horizon))
+        for name, active, inactive in (("lg", dwell.dwell_lg, -ACADOS_INFTY), ("ug", dwell.dwell_ug, ACADOS_INFTY)):
+            if np.all(active == inactive):
+                continue  # one-sided rows, e.g. minimum uptime only: this side never changes
+            for stage in range(start, min(end, dwell.n_dwell_stages)):
+                bound = self.constraints_get(stage, name)
+                bound[dwell.dwell_idx] = active[stage] if stage < active_horizon else inactive
+                self.constraints_set(stage, name, bound)
         self._dwell_applied_horizon = active_horizon
-
-    def _history_trajectory(self, u_history_0: np.ndarray, us: List[np.ndarray]) -> List[np.ndarray]:
-        """Histories at the stages 0, ..., N obtained from the history at stage 0 and the inputs u_0, ..., u_{N-1}."""
-        histories = [np.asarray(u_history_0, dtype=float).reshape(self.N_u_history, len(self.history_inputs))]
-        for u in us:
-            histories.append(self.update_u_history(histories[-1], u))
-        return histories
 
     def _history_states(self, stage: int, history: np.ndarray) -> np.ndarray:
         """History states at ``stage`` from the full history (N_u_history, len(history_inputs)) at that stage."""
         if self._dwell.has_full_history(stage):
             return history.reshape(-1)
-        pos = [int(np.flatnonzero(self.history_inputs == i)[0]) for i in self.tail_history_inputs]
-        return history[0, pos] if self.N_u_history > 0 else np.zeros(0)
+        return history[0, self._dwell.switching_pos] if self.N_u_history > 0 else np.zeros(0)
 
-    def shift_solution(self,):
+    def shift_solution(self) -> None:
         """Warm start: shift the previous solution by one stage of the original OCP and repeat the last one.
 
         The original states and the inputs are shifted in time (the transition stage takes no time), the history
         states are computed from the shifted inputs, starting with the history at stage 1 of the previous
         solution."""
         N = self.N_horizon_original
-        xs = [self.get(self.stage_index(k), "x") for k in range(N + 1)]  # original nodes
-        us = [super(AcadosMixedIntegerOcpSolver, self).get(self.stage_index(k), "u") for k in range(N)]
+        states = self._split_augmented_states(super().get_flat("x"))
+        xs = [states[self.stage_index(k)][-self._nx_original:] for k in range(N + 1)]  # original nodes
+        us = super().get_flat("u").reshape(N, -1)  # the transition stage has no inputs
         xs_shifted = xs[1:] + [xs[-1]]
-        us_shifted = us[1:] + [us[-1]]
+        us_shifted = np.vstack((us[1:], us[-1:]))
 
-        # full history at stage 1 of the previous solution: the history at stage 0 updated with u_0
-        histories = self._history_trajectory(self.update_u_history(self.get_u_history(0), us[0]), us_shifted)
+        # inputs in the history, oldest first: the history at stage 0 of the previous solution, u_0, shifted inputs.
+        # The full history at the original node k are the N_u_history samples before entry k + 1 + N_u_history.
+        n_hist = self.N_u_history
+        history_0 = states[0][:self._n_history].reshape(n_hist, len(self.history_inputs))
+        samples = np.vstack((history_0[::-1], us[:1, self.history_inputs], us_shifted[:, self.history_inputs]))
+        x_flat = []
         for stage in range(self.N + 1):
             k = self._original_node(stage)
-            augmented = np.concatenate((self._history_states(stage, histories[k]), xs_shifted[k]))
-            super().set(stage, "x", augmented)
-        for k in range(N):
-            super().set(self.stage_index(k), "u", us_shifted[k])
+            x_flat += [self._history_states(stage, samples[k + 1:k + 1 + n_hist][::-1]), xs_shifted[k]]
+        super().set_flat("x", np.concatenate(x_flat))
+        super().set_flat("u", us_shifted.reshape(-1))
 
     @staticmethod
     def _check_full_step(nlp_solver_type: str, globalization: str, fixed_step_length: float) -> None:
@@ -1044,23 +1019,24 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
 
         return self.status
 
-    def _fix_binary_inputs(self, active_horizon: int) -> Dict[int, Tuple[np.ndarray, np.ndarray]]:
+    def _fix_binary_inputs(self, active_horizon: int) -> List[Tuple[int, str, np.ndarray]]:
         """
         Fix every binary input to its value in the current u trajectory by setting lbu = ubu at the stages 0, ..., active_horizon - 1.
         Raise a ValueError, without changing any bounds, if the trajectory violates the binary constraints, i.e. a binary input is not at its lower or upper bound.
 
-        :return: the original bounds per stage, {stage: (lbu, ubu)}, to be restored with _restore_input_bounds.
+        :return: the changed bounds [(stage, field, original value)], to be restored with _restore_input_bounds.
         """
         binary_inputs = self._dwell.binary_inputs
         if binary_inputs.size == 0:
-            return {}
+            return []
         idxbu = self._dwell.idxbu
         pos = np.array([np.flatnonzero(idxbu == i)[0] for i in binary_inputs], dtype=int)  # positions in lbu, ubu
 
         # check the whole trajectory first, such that no bounds are changed if it is infeasible
-        original, fixed = {}, {}
+        original, fixed = [], []
+        us = super().get_flat("u").reshape(self.N_horizon_original, -1)  # the transition stage has no inputs
         for stage in range(active_horizon):
-            u_bin = np.asarray(self.get(stage, "u"), dtype=float).reshape(-1)[binary_inputs]
+            u_bin = us[stage, binary_inputs]
             lbu = np.asarray(self.constraints_get(stage, "lbu"), dtype=float).reshape(-1)
             ubu = np.asarray(self.constraints_get(stage, "ubu"), dtype=float).reshape(-1)
             at_lower = np.abs(u_bin - lbu[pos]) <= self.BINARY_TOL
@@ -1072,21 +1048,20 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                 raise ValueError(f"Cannot fix binary inputs: the current u trajectory violates the binary "
                                  f"constraints at stage {stage}: {details}.")
             value = np.where(at_lower, lbu[pos], ubu[pos])  # snap to the exact bound
-            lbu_fixed, ubu_fixed = lbu.copy(), ubu.copy()
-            lbu_fixed[pos] = value
-            ubu_fixed[pos] = value
-            original[stage] = (lbu, ubu)
-            fixed[stage] = (lbu_fixed, ubu_fixed)
+            for name, bound in (("lbu", lbu), ("ubu", ubu)):
+                if np.any(bound[pos] != value):
+                    bound_fixed = bound.copy()
+                    bound_fixed[pos] = value
+                    original.append((stage, name, bound))
+                    fixed.append((stage, name, bound_fixed))
 
-        for stage, (lbu_fixed, ubu_fixed) in fixed.items():
-            self.constraints_set(stage, "lbu", lbu_fixed)
-            self.constraints_set(stage, "ubu", ubu_fixed)
+        for stage, name, bound in fixed:
+            self.constraints_set(stage, name, bound)
         return original
 
-    def _restore_input_bounds(self, original: Dict[int, Tuple[np.ndarray, np.ndarray]]) -> None:
-        for stage, (lbu, ubu) in original.items():
-            self.constraints_set(stage, "lbu", lbu)
-            self.constraints_set(stage, "ubu", ubu)
+    def _restore_input_bounds(self, original: List[Tuple[int, str, np.ndarray]]) -> None:
+        for stage, name, bound in original:
+            self.constraints_set(stage, name, bound)
 
     def _disable_binary_constraints(self) -> None:
         """Disable binary and dwell-time constraints for the next solve."""
@@ -1118,42 +1093,31 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         finally:
             self._restore_input_bounds(original_bounds)
 
-    def _check_status(self, status: int, fail_on_nonzero_status: bool, print_stats_on_failure: bool) -> None:
-        if status == 0:
-            return
-        if print_stats_on_failure:
-            self.print_statistics()
-        message = f"AcadosOcpSolver returned status {status} ({status_to_str(status)})"
-        if fail_on_nonzero_status:
-            raise RuntimeError(message)
-        if print_stats_on_failure:
-            warnings.warn(message)
-
-    def _set_x0(self, x0_bar, full_iterate: bool, u_history) -> None:
+    def _solve_from_x0(self, solve: Callable[[], int], x0_bar, full_iterate: bool, u_history,
+                       fail_on_nonzero_status: bool, print_stats_on_failure: bool) -> np.ndarray:
+        """Set the initial state, call ``solve``, check the status and return u0."""
         if not self._dwell.has_x0:
             raise ValueError("solve_for_x0 requires an initial state constraint set via ocp.constraints.x0.")
         x0_bar = self._full_state(0, x0_bar, full_iterate, u_history)
         self.set(0, "lbx", x0_bar)
         self.set(0, "ubx", x0_bar)
+        self._check_status(solve(), fail_on_nonzero_status, print_stats_on_failure)
+        return self.get(0, "u")
 
     def solve_for_x0(self, x0_bar, fail_on_nonzero_status=True,
                      print_stats_on_failure=True, full_iterate: bool = False,
                      N_horizon_binary: Optional[int] = None,
                      u_history: Optional[np.ndarray] = None) -> np.ndarray:
         """Solve from x0_bar and return u0. ``u_history`` (newest first) overrides the stored control history."""
-        self._set_x0(x0_bar, full_iterate, u_history)
-        status = self.solve(N_horizon_binary)
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
-        return self.get(0, "u")
+        return self._solve_from_x0(lambda: self.solve(N_horizon_binary), x0_bar, full_iterate, u_history,
+                                   fail_on_nonzero_status, print_stats_on_failure)
 
     def solve_for_x0_relaxed(self, x0_bar, fail_on_nonzero_status=True,
                              print_stats_on_failure=True, full_iterate: bool = False,
                              u_history: Optional[np.ndarray] = None) -> np.ndarray:
         """Solve the relaxed problem from x0_bar and return u0."""
-        self._set_x0(x0_bar, full_iterate, u_history)
-        status = self.solve_relaxed()
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
-        return self.get(0, "u")
+        return self._solve_from_x0(self.solve_relaxed, x0_bar, full_iterate, u_history,
+                                   fail_on_nonzero_status, print_stats_on_failure)
 
     def solve_for_x0_fixed_binaries(self, x0_bar, fail_on_nonzero_status=True,
                                     print_stats_on_failure=True, full_iterate: bool = False,
@@ -1161,10 +1125,8 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                                     N_horizon_binary: Optional[int] = None) -> np.ndarray:
         """Solve from x0_bar with the binary inputs fixed to their values in the current u trajectory and return u0.
         See ``solve_fixed_binaries``."""
-        self._set_x0(x0_bar, full_iterate, u_history)
-        status = self.solve_fixed_binaries(N_horizon_binary)
-        self._check_status(status, fail_on_nonzero_status, print_stats_on_failure)
-        return self.get(0, "u")
+        return self._solve_from_x0(lambda: self.solve_fixed_binaries(N_horizon_binary), x0_bar, full_iterate, u_history,
+                                   fail_on_nonzero_status, print_stats_on_failure)
 
     def get(self, stage_: int, field_: str, full_iterate: bool = False):
         value = super().get(stage_, field_)
@@ -1212,41 +1174,20 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         return super().set_flat(field_, value_)
 
     def get_flat_iterate(self, full_iterate: bool = False) -> AcadosOcpFlattenedIterate:
-        return AcadosOcpFlattenedIterate(
-            x=self.get_flat("x", full_iterate),
-            u=self.get_flat("u", full_iterate),
-            z=self.get_flat("z", full_iterate),
-            sl=self.get_flat("sl", full_iterate),
-            su=self.get_flat("su", full_iterate),
-            pi=self.get_flat("pi", full_iterate),
-            lam=self.get_flat("lam", full_iterate),
-        )
+        iterate = super().get_flat_iterate()
+        if full_iterate:
+            iterate.x = self.get_flat("x", full_iterate=True)
+        return iterate
 
     def get_iterate(self, iteration: int = -1, full_iterate: bool = False) -> AcadosOcpIterate:
-        nlp_iter = self.get_stats("nlp_iter")
-        is_final_iterate = iteration == -1 or iteration == nlp_iter
-        if not is_final_iterate:
-            if iteration > nlp_iter or iteration < 0:
-                raise ValueError("get_iterate: iteration needs to be nonnegative and <= nlp_iter or -1.")
-            if not self.ocp.solver_options.store_iterates:
-                raise ValueError("get_iterate: the solver option store_iterates needs to be true in order to get intermediate iterates.")
-            if self.ocp.solver_options.nlp_solver_type == "SQP_RTI":
-                raise NotImplementedError("get_iterate: SQP_RTI not supported.")
-
-        result = {}
-        for field_name in ["x", "u", "z", "sl", "su", "pi", "lam"]:
-            n_stages = self.N if field_name in ("u", "pi", "z") else self.N + 1
-            trajectory = []
-            for stage in range(n_stages):
-                if is_final_iterate:
-                    value = self.get(stage, field_name, full_iterate=full_iterate)
-                else:
-                    value = self._AcadosOcpSolver__ocp_nlp_get_from_iterate(iteration, stage, field_name)
-                    if field_name == "x" and not full_iterate:
-                        value = value[self.n_history_at(stage):]
-                trajectory.append(value)
-            result[field_name] = trajectory
-        return AcadosOcpIterate(**result)
+        iterate = super().get_iterate(iteration)
+        # the base class returns original states for the final iterate (via self.get), augmented ones for stored iterates
+        is_final_iterate = iteration in (-1, self.get_stats("nlp_iter"))
+        if is_final_iterate and full_iterate:
+            iterate.x = [self.get(stage, "x", full_iterate=True) for stage in range(self.N + 1)]
+        elif not is_final_iterate and not full_iterate:
+            iterate.x = [x[self.n_history_at(stage):] for stage, x in enumerate(iterate.x)]
+        return iterate
 
     def get_iterates(self, full_iterate: bool = False) -> AcadosOcpIterates:
         return AcadosOcpIterates(
