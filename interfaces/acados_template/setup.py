@@ -24,7 +24,7 @@ setup(name='acados_template',
     include_package_data = True,
     setup_requires=['setuptools_scm'],
     use_scm_version={
-      "fallback_version": "0.1-local",
+      "fallback_version": "0.1+local",
       "root": "../..",
       "relative_to": __file__
     },
