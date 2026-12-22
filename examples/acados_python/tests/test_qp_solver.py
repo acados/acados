@@ -11,13 +11,18 @@ add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver
 from pendulum_model import export_pendulum_ode_model
-import argparse
+import sys
 import numpy as np
 import pytest
 import scipy.linalg
 
 
-def solve_ocp(qp_solver):
+@pytest.mark.parametrize("qp_solver", [
+    "PARTIAL_CONDENSING_HPIPM",
+    "PARTIAL_CONDENSING_OSQP",
+    "PARTIAL_CONDENSING_CLARABEL",
+])
+def test_qp_solver(qp_solver):
     print(f"Solving with {qp_solver}")
     ocp = AcadosOcp()
 
@@ -104,18 +109,6 @@ def solve_ocp(qp_solver):
     # plot_pendulum(np.linspace(0, Tf, N+1), Fmax, simU, simX, latexify=False)
 
 
-@pytest.mark.parametrize("qp_solver", [
-    "PARTIAL_CONDENSING_HPIPM",
-    "PARTIAL_CONDENSING_OSQP",
-    "PARTIAL_CONDENSING_CLARABEL",
-])
-def test_qp_solver(qp_solver):
-    solve_ocp(qp_solver)
-
-
 if __name__ == "__main__":
-    # NOTE: the CI selects a solver via the command line and load_ocp.py uses the json file created here.
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--qp_solver', type=str, default='PARTIAL_CONDENSING_OSQP', help='QP solver to use')
-    args = parser.parse_args()
-    solve_ocp(args.qp_solver)
+    # additional arguments are passed to pytest, e.g. -k PARTIAL_CONDENSING_OSQP to test a single solver
+    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))
