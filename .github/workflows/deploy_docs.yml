@@ -1,19 +1,18 @@
-name: Deploy Documentation
+name: Build and Deploy Documentation
 
 on:
   push:
-    branches:
-      - main
+  pull_request:
 
 # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
 # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
+# Other builds use a unique group so they do not block deployments or each other.
 concurrency:
-  group: "docs-deploy"
+  group: docs-${{ github.repository }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'deploy' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    if: github.repository == 'acados/acados'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -45,6 +44,7 @@ jobs:
           make html
 
       - name: Setup SSH key
+        if: github.repository == 'acados/acados' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.DOCS_DEPLOY_SSH_KEY }}
         run: |
@@ -60,6 +60,7 @@ jobs:
         # The key must be authorized on acados_website@syscop.de
 
       - name: Deploy to syscop.de
+        if: github.repository == 'acados/acados' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         working-directory: ${{ github.workspace }}/docs
         run: |
           # Test SSH connection first
