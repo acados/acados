@@ -9,9 +9,11 @@ from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
 
 import casadi as ca
 import numpy as np
+import pytest
 
 
-def test_external_cost_hessian_with_algebraic_variables(custom_hess: str = None):
+@pytest.mark.parametrize("custom_hess", [None, "ux", "uxz"])
+def test_external_cost_hessian_with_algebraic_variables(custom_hess):
     """
     custom_hess: None, 'ux' or 'uxz': use model.cost_expr_ext_cost_custom_hess wrt (u, x) or (u, x, z)
     """
@@ -139,16 +141,9 @@ def test_external_cost_custom_hessian_wrong_shape():
     ocp.model.cost_expr_ext_cost = 0.5 * (model.x**2 + model.u**2 + model.z**2)
     ocp.model.cost_expr_ext_cost_custom_hess = ca.SX.eye(4)
     ocp.constraints.x0 = np.array([0.7])
-    try:
+    with pytest.raises(ValueError, match="should have shape"):
         AcadosOcpSolver(ocp, verbose=False)
-    except ValueError as exc:
-        assert "should have shape" in str(exc), str(exc)
-    else:
-        raise AssertionError("custom Hessian of wrong shape was accepted")
-    print("test_external_cost_custom_hessian_wrong_shape: passed.")
 
 
 if __name__ == "__main__":
-    for custom_hess in [None, 'ux', 'uxz']:
-        test_external_cost_hessian_with_algebraic_variables(custom_hess)
-    test_external_cost_custom_hessian_wrong_shape()
+    raise SystemExit(pytest.main([__file__]))

@@ -58,7 +58,6 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_ocpqp_solver.py
         python test_dense_qp.py
         python test_qp_masks.py
         python test_qp_sparsity.py
@@ -66,6 +65,7 @@ jobs:
         python test_simplex_feas_detect.py
         python test_ext_qp_res_sqp.py
         python test_hpipm_shared_slack.py
+        python test_qp_problem_collection.py
 
     - name: tests
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
@@ -74,6 +74,7 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         python reset_test.py
         python test_reset_internal_memory.py
+        python test_closed_loop_daqp.py
         python test_force_full_step.py
         python static_lib_test.py
         python test_cython_ctypes.py
@@ -96,6 +97,7 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         python soft_constraint_test.py
         python test_binary_constraints.py
+        python test_binary_soft_constraints.py
         python test_parametric_nonlinear_constraint_h.py
         python test_sim_dae.py
         python test_irk_jac_reuse_refresh.py
@@ -552,7 +554,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_OSQP
+        python test_qp_solver.py -k PARTIAL_CONDENSING_OSQP
 
     - name: python_CLARABEL_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -560,7 +562,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_CLARABEL
+        python test_qp_solver.py -k PARTIAL_CONDENSING_CLARABEL
 
     - name: python_load_ocp_test
       if: env.ACADOS_WITH_CLARABEL == 'ON'
@@ -568,7 +570,7 @@ jobs:
       shell: bash
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
-        python test_qp_solver.py --qp_solver=PARTIAL_CONDENSING_HPIPM
+        python test_qp_solver.py -k PARTIAL_CONDENSING_HPIPM
         python load_ocp.py
 
   python_octave_transfer:

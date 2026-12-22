@@ -772,7 +772,7 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 
         /* globalization */
         // NOTE on timings: currently all within globalization is accounted for within time_glob.
-        //   QP solver times could be also attributed there alternatively. Cleanest would be to save them seperately.
+        //   QP solver times could be also attributed there alternatively. Cleanest would be to save them separately.
         acados_tic(&timer1);
         if (nlp_opts->force_full_step)
         {

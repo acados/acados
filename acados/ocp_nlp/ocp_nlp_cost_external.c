@@ -507,6 +507,13 @@ void ocp_nlp_cost_external_update_qp_matrices(void *config_, void *dims_, void *
 
 
 
+void ocp_nlp_cost_external_update_qp_vectors(void *config_, void *dims_, void *model_,
+                                             void *opts_, void *memory_, void *work_)
+{
+    return;
+}
+
+
 void ocp_nlp_cost_external_compute_gradient(void *config_, void *dims_, void *model_, void *opts_,
                                  void *memory_, void *work_)
 {
@@ -887,6 +894,7 @@ void ocp_nlp_cost_external_config_initialize_default(void *config_, int stage)
     config->set_external_fun_workspaces = &ocp_nlp_cost_external_set_external_fun_workspaces;
     config->initialize = &ocp_nlp_cost_external_initialize;
     config->update_qp_matrices = &ocp_nlp_cost_external_update_qp_matrices;
+    config->update_qp_vectors = &ocp_nlp_cost_external_update_qp_vectors;
     config->compute_fun = &ocp_nlp_cost_external_compute_fun;
     config->compute_jac_p = &ocp_nlp_cost_external_compute_jac_p;
     config->compute_adj_sol_sens_pdiff = &ocp_nlp_cost_external_compute_adj_sol_sens_pdiff;

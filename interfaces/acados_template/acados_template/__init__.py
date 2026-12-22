@@ -6,7 +6,7 @@
 # Licensed under the 2-Clause BSD License.
 
 from .acados_model import AcadosModel
-from .acados_dims import AcadosOcpDims, AcadosSimDims
+from .acados_dims import AcadosOcpDims, AcadosOcpQpDims, AcadosSimDims
 
 from .acados_ocp_qp import AcadosOcpQp
 from .acados_ocp_qp_solver import AcadosOcpQpSolver

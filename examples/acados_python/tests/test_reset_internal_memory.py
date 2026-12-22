@@ -6,13 +6,15 @@
 # Licensed under the 2-Clause BSD License.
 
 # Test that solver.reset() resets all internal memory that is carried between solver calls,
-# i.e. globalization memory, adaptive Levenberg-Marquardt parameters, oscillation detection memory and timeout heuristic memory.
+# i.e. globalization memory, adaptive Levenberg-Marquardt parameters, oscillation detection memory, timeout heuristic memory and QP solver memory.
 # After a reset, solving a problem has to give exactly the same result as with a freshly created solver.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
+from test_paths import add_example_paths
+
+add_example_paths()
 
 import numpy as np
+import pytest
 from casadi import vertcat
 from acados_template import AcadosOcp, AcadosOcpSolver
 from pendulum_model import export_pendulum_ode_model
@@ -75,9 +77,27 @@ def create_ocp(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool,
     return ocp
 
 
-def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, timeout_heuristic: str, with_oscillation_detection: bool = False):
-    print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}, oscillation detection {with_oscillation_detection}")
+@pytest.mark.parametrize(
+    ("nlp_solver_type", "globalization", "with_adaptive_lm", "timeout_heuristic", "with_oscillation_detection", "qp_solver"),
+    [
+        ('SQP', 'MERIT_BACKTRACKING', True, 'MAX_OVERALL', False, None),
+        ('SQP', 'FUNNEL_L1PEN_LINESEARCH', True, 'MAX_OVERALL', False, None),
+        ('SQP', 'FIXED_STEP', True, None, False, None),
+        ('SQP', 'FIXED_STEP', False, None, True, None),
+        ('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH', False, 'MAX_OVERALL', False, None),
+        ('DDP', 'MERIT_BACKTRACKING', True, None, False, None),
+        ('SQP', 'FIXED_STEP', False, None, False, 'PARTIAL_CONDENSING_DAQP'),
+        ('SQP', 'FIXED_STEP', False, None, False, 'FULL_CONDENSING_DAQP'),
+    ],
+)
+def test_reset_internal_memory(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic, with_oscillation_detection, qp_solver):
+    print(f"\ntesting reset of internal memory for {nlp_solver_type}, {globalization}, adaptive LM {with_adaptive_lm}, timeout heuristic {timeout_heuristic}, oscillation detection {with_oscillation_detection}, QP solver {qp_solver}")
     ocp = create_ocp(nlp_solver_type, globalization, with_adaptive_lm, timeout_heuristic, with_oscillation_detection)
+    if qp_solver is not None:
+        # warm start the first QP, such that the result depends on the QP solver memory
+        ocp.solver_options.qp_solver = qp_solver
+        ocp.solver_options.qp_solver_warm_start = 1
+        ocp.solver_options.nlp_solver_warm_start_first_qp = True
     solver = AcadosOcpSolver(ocp, verbose=False)
 
     # reference solve with fresh solver
@@ -107,10 +127,5 @@ def run_test(nlp_solver_type: str, globalization: str, with_adaptive_lm: bool, t
     print(f"success: status {status}, {solver.get_stats('nlp_iter')} iterations, identical results after reset.")
 
 
-if __name__ == '__main__':
-    run_test('SQP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
-    run_test('SQP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=True, timeout_heuristic='MAX_OVERALL')
-    run_test('SQP', 'FIXED_STEP', with_adaptive_lm=True, timeout_heuristic=None)
-    run_test('SQP', 'FIXED_STEP', with_adaptive_lm=False, timeout_heuristic=None, with_oscillation_detection=True)
-    run_test('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH', with_adaptive_lm=False, timeout_heuristic='MAX_OVERALL')
-    run_test('DDP', 'MERIT_BACKTRACKING', with_adaptive_lm=True, timeout_heuristic=None)
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))

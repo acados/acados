@@ -1266,7 +1266,7 @@ class AcadosOcp:
 
         if self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj:
             if dims.np_global == 0:
-                raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
+                raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got empty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
                 raise ValueError('with_solution_sens_wrt_params is only compatible with EXTERNAL and LINEAR_LS cost_type' + suffix)
             if opts.N_horizon > 0 and opts.integrator_type != "DISCRETE":
@@ -1279,7 +1279,7 @@ class AcadosOcp:
 
         if self.code_gen_options.with_value_sens_wrt_params:
             if dims.np_global == 0:
-                raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
+                raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got empty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
                 raise ValueError('with_value_sens_wrt_params is only compatible with EXTERNAL cost_type' + suffix)
             if opts.N_horizon > 0 and opts.integrator_type != "DISCRETE":
@@ -1319,6 +1319,14 @@ class AcadosOcp:
 
         if opts.with_simplex_feas_detect and opts.qp_solver != "FULL_CONDENSING_HPIPM":
             raise ValueError("with_simplex_feas_detect is only supported for FULL_CONDENSING_HPIPM.")
+
+        # QP solver defaults: the active-set solver DAQP needs more iterations than interior-point solvers and gains from warm starts
+        active_set = ('DAQP' in opts.qp_solver) or 'QPOASES' in opts.qp_solver
+        first_order = opts.qp_solver == 'PARTIAL_CONDENSING_OSQP'
+        if opts.qp_solver_iter_max is None:
+            opts.qp_solver_iter_max = 2000 if active_set or first_order else 50
+        if opts.qp_solver_warm_start is None:
+            opts.qp_solver_warm_start = 1 if active_set else 0
 
         # Set default parameters for globalization
         ddp_with_merit_or_funnel = opts.globalization == 'FUNNEL_L1PEN_LINESEARCH' or (opts.nlp_solver_type == "DDP" and opts.globalization == 'MERIT_BACKTRACKING')
@@ -2940,7 +2948,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.", UserWarning, stacklevel=2)
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -2951,13 +2959,14 @@ class AcadosOcp:
             new_labels = []
             for i in range(1, N_x_history + 1):
                 new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
-            new_labels += list(x_labels)
             u_labels = getattr(self.model, "u_labels", None)
             if u_labels is not None and len(u_labels) == nu:
                 for i in range(1, N_u_history + 1):
                     new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
             else:
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            # the original state comes last
+            new_labels += list(x_labels)
             self.model.x_labels = new_labels
 
         return (x_blocks, u_blocks)

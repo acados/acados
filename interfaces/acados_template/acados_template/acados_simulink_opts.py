@@ -59,7 +59,7 @@ class AcadosSimSimulinkOutputs:
             Shape: ``nx * (nx + nu)`` values, flattened in column-major order.
         S_adj: Adjoint sensitivities with respect to state and control.
             Shape: ``nx + nu``.
-        time_tot: Total compuation time for last solver call. Shape: 1.
+        time_tot: Total computation time for last solver call. Shape: 1.
     """
     x: int = 1
     z: int = 0

@@ -163,7 +163,7 @@ class AcadosCasadiOcpSolver:
 
         In CasADi,
         dual variables for soft box boundary constraints on x, u and general constraints are contained in lam_g,
-        dual variables for boundary on slack variables are contained in the lam_w similar to desicion variables \n
+        dual variables for boundary on slack variables are contained in the lam_w similar to decision variables \n
         In Acados,
         lbu, lbx ... are dual variables for hard or soft box constraints,
         lbg, lbh ... are dual variables for hard + soft constraints,

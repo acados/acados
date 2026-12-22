@@ -94,7 +94,7 @@ def main():
     np.testing.assert_allclose(sol_X_ddp, sol_X_sqp, atol=1e-8, err_msg="solution x of ddp and sqp do not coincide")
     np.testing.assert_allclose(sol_U_ddp, sol_U_sqp, atol=1e-8, err_msg="solution u of ddp and sqp do not coincide")
 
-    print("Experiment was succesful!")
+    print("Experiment was successful!")
 
 if __name__ == "__main__":
     main()

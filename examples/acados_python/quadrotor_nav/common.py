@@ -33,7 +33,7 @@ length = len(s_ref)
 pathlength = s_ref[-1]
 
 # CrazyFlie 2.1 physical parameters
-g0  = 9.80665       # [m.s^2] gravitational accerelation
+g0  = 9.80665       # [m.s^2] gravitational acceleration
 mq  = 31e-3         # [kg] total mass (with Lighthouse deck)
 Ix = 1.395e-5       # [kg.m^2] Inertial moment around x-axis
 Iy = 1.395e-5       # [kg.m^2] Inertial moment around y-axis
@@ -95,7 +95,7 @@ R = np.diag([1e-5, 1e-5, 1e-5, 1e-5])
 Tstart_offset = 0
 f_plot = 10
 refresh_ms = 10
-sphere_scale = 20000 #TODO make dependant on map size. (10000/ 20 obst)
+sphere_scale = 20000 #TODO make dependent on map size. (10000/ 20 obst)
 z_const = 0.1
 
 ''' Helper functions'''

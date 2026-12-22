@@ -8,7 +8,7 @@ extern "C" {
 #include "blasfeo_d_aux.h"    
 #include "blasfeo_d_aux_ext_dep.h"
 
-// auxilary function to compute discrete dynamics, see below
+// auxiliary function to compute discrete dynamics, see below
 static void mass_spring_system(double Ts, int nx, int nu, double *A, double *B, double *b)
 {
     int nx2 = nx * nx;

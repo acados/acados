@@ -1416,7 +1416,7 @@ int main() {
     ************************************************/
 
 #if COST==1
-	external_function_casadi ls_cost_jac_casadi[NN+1]; // XXX varible size array
+	external_function_casadi ls_cost_jac_casadi[NN+1]; // XXX variable size array
 
 	select_ls_cost_jac_casadi(NN, NMF, ls_cost_jac_casadi);
 
@@ -1455,7 +1455,7 @@ int main() {
 			ls_cost_hess_generic.evaluate = &ls_cost_hess_nm6;
 			break;
 		default:
-			printf("\nls cost hess not implemented for this numer of masses\n\n");
+			printf("\nls cost hess not implemented for this number of masses\n\n");
 			exit(1);
 	}
 #endif
@@ -1482,7 +1482,7 @@ int main() {
 			ext_cost_generic.evaluate = &ext_cost_nm6;
 			break;
 		default:
-			printf("\next cost not implemented for this numer of masses\n\n");
+			printf("\next cost not implemented for this number of masses\n\n");
 			exit(1);
 	}
 #endif
@@ -1512,7 +1512,7 @@ int main() {
 			nonlin_constr_generic.evaluate = &nonlin_constr_nm6;
 			break;
 		default:
-			printf("\nnonlin constr not implemented for this numer of masses\n\n");
+			printf("\nnonlin constr not implemented for this number of masses\n\n");
 			exit(1);
 	}
 #endif

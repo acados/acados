@@ -49,6 +49,7 @@ typedef struct
     double t; // time (always zero) to match signature of external function wrt cost integration
     double outer_hess_is_diag;    // flag indicating if outer_hess_is_diag; Note: double for compatibility with CONL cost
     int W_changed;                      ///< flag indicating whether W has changed and needs to be refactorized
+    int y_ref_changed;                  ///< flag indicating whether y_ref has changed since preparation phase
 } ocp_nlp_cost_nls_model;
 
 //
@@ -82,6 +83,7 @@ typedef struct
     struct blasfeo_dvec W_chol_diag;  // cholesky factor of weight matrix if the Hessian is diagonal
     struct blasfeo_dmat Jt;      // jacobian of nls fun
     struct blasfeo_dvec res;     // nls residual r(x)
+    struct blasfeo_dvec y_eval;  // cached nls evaluation y(x,u,z,t) without y_ref
     ocp_nlp_cost_common_memory *common;  ///< fields shared across cost modules
 } ocp_nlp_cost_nls_memory;
 
@@ -128,6 +130,8 @@ void ocp_nlp_cost_nls_config_initialize_default(void *config, int stage);
 void ocp_nlp_cost_nls_initialize(void *config_, void *dims, void *model_, void *opts_, void *mem_, void *work_);
 //
 void ocp_nlp_cost_nls_update_qp_matrices(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
+//
+void ocp_nlp_cost_nls_update_qp_vectors(void *config_, void *dims, void *model_, void *opts_, void *memory_, void *work_);
 //
 void ocp_nlp_cost_nls_compute_fun(void *config_, void *dims, void *model_, void *opts_,
                                   void *memory_, void *work_);

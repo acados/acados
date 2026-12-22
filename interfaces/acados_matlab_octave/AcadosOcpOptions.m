@@ -182,7 +182,8 @@ classdef AcadosOcpOptions < handle
             obj.qp_solver_tol_eq = [];
             obj.qp_solver_tol_ineq = [];
             obj.qp_solver_tol_comp = [];
-            obj.qp_solver_iter_max = 50;
+            obj.qp_solver_iter_max = [];
+            obj.qp_solver_warm_start = [];
             obj.qp_solver_cond_N = [];
             obj.qp_solver_cond_block_size = [];
             obj.qp_solver_cond_ric_alg = 1;

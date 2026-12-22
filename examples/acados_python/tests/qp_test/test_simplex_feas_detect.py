@@ -8,6 +8,7 @@
 # Tests of the simplex feasibility detection of FULL_CONDENSING_HPIPM (with_simplex_feas_detect = 1).
 
 import numpy as np
+import pytest
 from acados_template import AcadosOcpQp, AcadosOcpQpOptions, AcadosOcpQpSolver
 
 ACADOS_SUCCESS = 0
@@ -160,16 +161,9 @@ def test_simplex_stats():
     # simplex statistics are only available for FULL_CONDENSING_HPIPM
     solver = create_solver(qp, qp_solver='PARTIAL_CONDENSING_HPIPM')
     solver.solve()
-    try:
+    with pytest.raises(ValueError):
         solver.get_stats('simplex_status')
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("get_stats('simplex_status') should raise a ValueError for PARTIAL_CONDENSING_HPIPM")
 
 
 if __name__ == "__main__":
-    test_infeasible_qp()
-    test_feasible_qp()
-    test_simplex_iteration_limit()
-    test_simplex_stats()
+    raise SystemExit(pytest.main([__file__]))
