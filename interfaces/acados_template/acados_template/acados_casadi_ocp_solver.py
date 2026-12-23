@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, Optional, List
 from deprecated.sphinx import deprecated
 import casadi as ca
 import numpy as np
@@ -34,7 +33,7 @@ class AcadosCasadiOcpSolver:
 
 
     def __init__(self, ocp: AcadosOcp, solver: str = "ipopt", verbose=True,
-                 casadi_solver_opts: Optional[dict] = None,
+                 casadi_solver_opts: dict | None = None,
                  use_acados_hessian: bool = False,
                  use_single_shooting: bool = False,
                  with_casados: bool = False):
@@ -308,7 +307,7 @@ class AcadosCasadiOcpSolver:
                                          z = self.get_flat("z"))
 
 
-    def set_iterate(self, iterate: Union[AcadosOcpIterate, AcadosOcpFlattenedIterate]) -> None:
+    def set_iterate(self, iterate: AcadosOcpIterate | AcadosOcpFlattenedIterate) -> None:
         """
         Loads the provided iterate into the OCP solver.
         Note: The iterate object does not contain the parameters.
@@ -328,7 +327,7 @@ class AcadosCasadiOcpSolver:
                         self.set(n, field, val)
 
 
-    def get_stats(self, field_: str) -> Union[int, float, np.ndarray]:
+    def get_stats(self, field_: str) -> int | float | np.ndarray:
 
         if field_ == "nlp_iter":
             return self.nlp_iter
@@ -517,7 +516,7 @@ class AcadosCasadiOcpSolver:
                             self.bounds['ubg'][self.index_map['lam_gnl_in_lam_g'][stage]]).full().flatten()
         return lb, ub
 
-    def satisfies_strict_complementarity_stage_wise(self, stage: int, tol: Optional[float] = None) -> bool:
+    def satisfies_strict_complementarity_stage_wise(self, stage: int, tol: float | None = None) -> bool:
         if tol is None:
             tol = np.sqrt(self.ocp.solver_options.nlp_solver_tol_comp)
         if self.nlp_sol is None:
@@ -533,7 +532,7 @@ class AcadosCasadiOcpSolver:
         lam_ub = np.maximum(0, lambda_value[ineq])
         return bool(np.all(np.maximum(slack_lb, lam_lb) >= tol) and np.all(np.maximum(slack_ub, lam_ub) >= tol))
 
-    def satisfies_strict_complementarity_stages(self, tol: Optional[float] = None) -> List[bool]:
+    def satisfies_strict_complementarity_stages(self, tol: float | None = None) -> list[bool]:
         """
         Check if the solution satisfies strict complementarity conditions for each stages.
         """
@@ -543,13 +542,13 @@ class AcadosCasadiOcpSolver:
             complementarity.append(self.satisfies_strict_complementarity_stage_wise(stage, tol))
         return complementarity
 
-    def satisfies_strict_complementarity(self, tol: Optional[float] = None) -> bool:
+    def satisfies_strict_complementarity(self, tol: float | None = None) -> bool:
         """
         Check if the solution satisfies strict complementarity conditions for all stages.
         """
         return all(self.satisfies_strict_complementarity_stage_wise(stage, tol) for stage in range(self.ocp.dims.N + 1))
 
-    def satisfies_LICQ(self, tol: Optional[float] = None) -> bool:
+    def satisfies_LICQ(self, tol: float | None = None) -> bool:
         """
         Check if the solution satisfies the Linear Independence Constraint Qualification (LICQ)
         """

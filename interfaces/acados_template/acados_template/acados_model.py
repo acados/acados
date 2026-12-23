@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, Tuple, List
 import inspect, warnings
 
 import casadi as ca
@@ -1029,7 +1028,7 @@ class AcadosModel():
             raise ValueError(f"Jacobian of f_impl[nx:] with respect to xdot should be zero, got\n{jac_xdot}")
 
 
-    def make_consistent(self, dims: Union[AcadosOcpDims, AcadosSimDims], mixed_dynamics: bool = False) -> None:
+    def make_consistent(self, dims: AcadosOcpDims | AcadosSimDims, mixed_dynamics: bool = False) -> None:
 
         if self.name is None:
             raise ValueError("Please set AcadosModel.name, got None.")
@@ -1177,7 +1176,7 @@ class AcadosModel():
         return
 
 
-    def substitute(self, var: Union[ca.SX, ca.MX], expr_new: Union[ca.SX, ca.MX]) -> None:
+    def substitute(self, var: ca.SX | ca.MX, expr_new: ca.SX | ca.MX) -> None:
         """
         Substitutes the variables var with expr_new in all symbolic CasADi expressions within AcadosModel
         """
@@ -1270,7 +1269,7 @@ class AcadosModel():
         self.disc_dyn_expr = rk_fun(self.x, up, dt)
 
 
-    def serialize(self) -> Tuple[str, List[str]]:
+    def serialize(self) -> tuple[str, list[str]]:
         """
         Serialize the CasADi expressions.
         """

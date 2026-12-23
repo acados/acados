@@ -5,11 +5,10 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Optional, Tuple, Union
 import casadi as ca
 import numpy as np
 
-def huber_loss(var: ca.SX, delta: float, tau: float) -> Tuple[ca.SX, ca.SX, ca.SX, ca.SX]:
+def huber_loss(var: ca.SX, delta: float, tau: float) -> tuple[ca.SX, ca.SX, ca.SX, ca.SX]:
     """
     Huber loss function.
     Return the loss, gradient, hessian and the XGN Hessian
@@ -27,8 +26,8 @@ def huber_loss(var: ca.SX, delta: float, tau: float) -> Tuple[ca.SX, ca.SX, ca.S
 def one_sided_huber_penalty(
     u: ca.SX,
     delta: float,
-    tau: Optional[float] = None,
-    w: Optional[float] = None,
+    tau: float | None = None,
+    w: float | None = None,
     min_hess: float = 0.0,
 ):
     """
@@ -71,8 +70,8 @@ def one_sided_huber_penalty(
 def symmetric_huber_penalty(
     u: ca.SX,
     delta: float,
-    tau: Optional[float] = None,
-    w: Optional[float] = None,
+    tau: float | None = None,
+    w: float | None = None,
     min_hess: float = 0.0,
 ):
     """
@@ -126,7 +125,7 @@ def symmetric_huber_penalty(
     return penalty, penalty_grad, penalty_hess, penalty_hess_xgn
 
 
-def get_quadratic_penalty_expression(h_expr: Union[ca.SX, ca.MX], lh: np.ndarray, uh: np.ndarray, Z_l: np.ndarray, Z_u: np.ndarray):
+def get_quadratic_penalty_expression(h_expr: ca.SX | ca.MX, lh: np.ndarray, uh: np.ndarray, Z_l: np.ndarray, Z_u: np.ndarray):
     """
     Returns a CasADi expression corresponding to a quadratic penalty on the constraint violation with quadratic weight diag(Z_l) for lower bound violations and diag(Z_u) for upper bound violations..
     """

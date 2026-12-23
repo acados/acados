@@ -8,7 +8,7 @@
 from __future__ import annotations
 import os, json, hashlib, warnings
 import numpy as np
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
 from copy import deepcopy
 import casadi as ca
 from .acados_model import AcadosModel
@@ -324,7 +324,7 @@ class AcadosSim:
     code_gen_opts = RemovedAttribute("AcadosSim.code_gen_options")
 
     def __init__(self,
-            acados_lib_path: Optional[str] = None,
+            acados_lib_path: str | None = None,
             ):
 
 
@@ -346,7 +346,7 @@ class AcadosSim:
         self.__parameter_values = np.array([])
         self.__problem_class = 'SIM'
 
-        self.__ros_opts: Optional[AcadosSimRosOptions] = None
+        self.__ros_opts: AcadosSimRosOptions | None = None
 
         if acados_lib_path is not None:
             self.code_gen_options.acados_lib_path = acados_lib_path
@@ -385,7 +385,7 @@ class AcadosSim:
                             f'Expected numpy array, got {type(parameter_values)}.')
 
     @property
-    def ros_opts(self) -> Optional[AcadosSimRosOptions]:
+    def ros_opts(self) -> AcadosSimRosOptions | None:
         """Options to configure ROS 2 nodes and topics."""
         return self.__ros_opts
 

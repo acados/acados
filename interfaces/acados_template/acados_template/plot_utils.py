@@ -12,7 +12,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from matplotlib.colors import LinearSegmentedColormap
-from typing import Optional, List
 
 def latexify_plot() -> None:
     text_usetex = True if shutil.which('latex') else False
@@ -33,12 +32,12 @@ def latexify_plot() -> None:
 
 def plot_convergence(residuals: list,
                      list_labels: list,
-                     xlim: Optional[float] = None,
+                     xlim: float | None = None,
                      ylim: tuple = None,
                      figsize: tuple = (4.5, 3.0),
                      fig_filename: str = None,
                      title: str = None,
-                     linestyle_list: Optional[List[str]] = None,
+                     linestyle_list: list[str] | None = None,
                      show_plot: bool = True,
                      show_legend: bool = True,
                      show_y_label: bool = True,
@@ -99,10 +98,10 @@ def plot_contraction_rates(rates_list: list,
         plt.show()
 
 def plot_trajectories(
-    x_traj_list: List[np.array],
-    u_traj_list: List[np.array],
-    labels_list: List[str],
-    time_traj_list: List[np.array],
+    x_traj_list: list[np.array],
+    u_traj_list: list[np.array],
+    labels_list: list[str],
+    time_traj_list: list[np.array],
     x_labels=None,
     u_labels=None,
     idxbu=[],
@@ -130,7 +129,7 @@ def plot_trajectories(
     figsize=None,
     hide_y_tick_labels: bool = False,
     legend_loc="lower center",
-    idx_legend_subplot: Optional[int] = None,
+    idx_legend_subplot: int | None = None,
     show_plot: bool = True,
     latexify: bool = True,
 ):
