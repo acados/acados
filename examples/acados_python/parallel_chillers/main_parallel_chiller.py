@@ -6,8 +6,6 @@
 # Licensed under the 2-Clause BSD License.
 
 """
-Chiller plant staging with AcadosMixedIntegerOcpSolver
-
 Nonlinear parallel-chiller model and mixed-integer OCP of
 
     J. Boldocky, C. Faulkner, E. Michael, M. Gulan, A. Tuor, J. Drgona,
@@ -171,7 +169,7 @@ def create_model(c: ChillerConfig, name="chiller") -> AcadosModel:
     model.f_expl_expr = []
     model.cost_expr_ext_cost = cost
     model.cost_expr_ext_cost_0 = cost
-    model.cost_expr_ext_cost_e = ca.SX(0)                          # no terminal cost
+    model.cost_expr_ext_cost_e = ca.SX(0)
     model.con_h_expr = q / c.capacity
     model.con_h_expr_0 = model.con_h_expr
     model.x_labels = ["T_return"] + [f"T_supply_{i}" for i in range(M)]
@@ -198,6 +196,7 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     ocp = AcadosOcp()
     ocp.model = create_model(c)
     ocp.parameter_values = np.zeros(2)
+    ocp.name = ocp.model.name
 
     ocp.cost.cost_type = ocp.cost.cost_type_0 = ocp.cost.cost_type_e = "EXTERNAL"
 
@@ -241,7 +240,6 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     opts.qp_solver = "PARTIAL_CONDENSING_DAQP"     # required for binary inputs
     opts.regularize_method = "PROJECT"
     opts.reg_adaptive_eps = True
-    opts.globalization = "MERIT_BACKTRACKING"
     opts.cost_scaling = np.ones(N + 1)
     opts.nlp_solver_max_iter = 500
     opts.nlp_solver_tol_comp = 1e-5
@@ -252,9 +250,6 @@ def create_solver(c: ChillerConfig) -> AcadosMixedIntegerOcpSolver:
     opts.qp_solver_abs_subopt = 1e-3
     opts.qp_solver_rel_subopt = 1e-6
     opts.qp_solver_iter_max = 1000
-
-    ocp.code_gen_options.code_export_directory = "codegen_parallel_chillers"
-
 
     # optional dwell times (units that are always on cannot have them: their v is fixed to 1)
     dwell_times = {}
@@ -359,11 +354,13 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
             # stage_index skips the transition stage of the multiphase formulation (identity otherwise)
             solver.set(solver.stage_index(j), "p", np.array([raw[k + jj], filtered[k + jj]]))
 
-        # Preparation phase: solve NLP with binaries fixed to previous solution and using predicted state
-        if k > 0:
-            phase_start = perf_counter()
+        # Preparation phase: relaxed NLP at k = 0, then NLP with binaries fixed to previous solution at predicted state
+        phase_start = perf_counter()
+        if k == 0:
+            u0 = solver.solve_for_x0_relaxed(x_phys, u_history=u_history)
+        else:
             u0 = solver.solve_for_x0_fixed_binaries(x_predicted, u_history=u_history, N_horizon_binary=N_HORIZON_BINARY-1)
-            preparation_times.append(perf_counter() - phase_start)
+        preparation_times.append(perf_counter() - phase_start)
 
         # Feedback phase: set true state and solve MIQP
         phase_start = perf_counter()
@@ -404,12 +401,9 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
     print("\nSolver phase timing (wall-clock):")
     for phase_name, durations in (("Feedback", feedback_times), ("Preparation", preparation_times)):
         times = np.asarray(durations)
-        if times.size:
-            print(f"  {phase_name}: {times.size} calls, total={times.sum():.3f} s, "
-                  f"mean={times.mean() * 1e3:.2f} ms, median={np.median(times) * 1e3:.2f} ms, "
-                  f"min={times.min() * 1e3:.2f} ms, max={times.max() * 1e3:.2f} ms")
-        else:
-            print(f"  {phase_name}: no calls")
+        print(f"  {phase_name}: {times.size} calls, total={times.sum():.3f} s, "
+              f"mean={times.mean() * 1e3:.2f} ms, median={np.median(times) * 1e3:.2f} ms, "
+              f"min={times.min() * 1e3:.2f} ms, max={times.max() * 1e3:.2f} ms")
 
     return dict(X=np.array(X), U=np.array(U), V=np.array(V), Q=np.array(Q), P=np.array(P),
                 raw=raw[:N_SIM], filtered=filtered[:N_SIM], status=np.array(status_list))
@@ -447,6 +441,7 @@ def plot(c, res):
         ax[4].plot(t, res["X"][:N_SIM, 1 + i], label=f"supply {i}")
     ax[4].set_ylabel("T [°C]")
     ax[4].set_xlabel("time [min]")
+
     for a in ax:
         a.grid(alpha=0.3)
         a.legend()
