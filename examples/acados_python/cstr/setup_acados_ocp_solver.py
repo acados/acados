@@ -11,7 +11,6 @@ from acados_template import AcadosOcp, AcadosOcpSolver, AcadosCasadiOcpSolver
 from scipy.linalg import block_diag
 import numpy as np
 from casadi import vertcat
-from typing import Union
 
 class MpcCstrParameters:
     def __init__(self, xs: np.ndarray, us: np.ndarray, dt: float = 0.25, linear_mpc: bool = False, N: int = 16, Tf: float = 4.0):
@@ -36,7 +35,7 @@ def setup_acados_ocp_solver(
     cstr_params,
     reference_profile=None,
     solver_type: str = "SQP",
-) -> Union[AcadosOcpSolver, AcadosCasadiOcpSolver]:
+) -> AcadosOcpSolver | AcadosCasadiOcpSolver:
 
     # sanity checks
     if solver_type not in ["SQP", "SQP_RTI", "IPOPT"]:

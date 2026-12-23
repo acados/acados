@@ -6,7 +6,6 @@
 # Licensed under the 2-Clause BSD License.
 
 
-from typing import List, Union
 import numpy as np
 import casadi as ca
 from .utils import cast_to_2d_nparray
@@ -24,7 +23,7 @@ class AcadosParamManager:
     Class to manage acados parameters.
     """
 
-    def __init__(self, params: List[AcadosParam], N_horizon: int = 0, use_SX: bool = True):
+    def __init__(self, params: list[AcadosParam], N_horizon: int = 0, use_SX: bool = True):
         """
         Initialize the AcadosParamManager.
         :param params: List of parameters as (name, value) tuples.
@@ -137,7 +136,7 @@ class AcadosParamManager:
         return ca.vertcat(*[self.get_p_stagewise_values(stage) for stage in range(self._N_horizon + 1)]).full()
 
 
-    def get_p_stagewise_expression(self) -> Union[ca.SX, ca.MX]:
+    def get_p_stagewise_expression(self) -> ca.SX | ca.MX:
         """
         Get the stage-wise expression of a parameter by name.
 

@@ -9,13 +9,12 @@ import sys
 sys.path.insert(0, '../getting_started')
 import numpy as np
 import casadi as ca
-from typing import Union
 
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosCasadiOcpSolver
 from pendulum_model import export_pendulum_ode_model
 
 
-def get_x_u_traj(ocp_solver: Union[AcadosOcpSolver, AcadosCasadiOcpSolver], N_horizon: int):
+def get_x_u_traj(ocp_solver: AcadosOcpSolver | AcadosCasadiOcpSolver, N_horizon: int):
     ocp = ocp_solver.ocp
     iterate = ocp_solver.get_iterate()
     simX = np.array(iterate.x)

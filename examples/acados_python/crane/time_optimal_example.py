@@ -10,7 +10,6 @@ import matplotlib.pyplot as plt
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel, AcadosSimSolver, AcadosSim
 import numpy as np
 from casadi import SX, vertcat, diag
-from typing import Tuple
 import os
 
 def plot_crane_trajectories(ts, simX, simU):
@@ -36,7 +35,7 @@ def plot_crane_trajectories(ts, simX, simU):
     plt.show()
 
 
-def setup_solver_and_integrator(x0: np.ndarray, xf: np.ndarray, N: int, creation_mode: str) -> Tuple[AcadosOcpSolver, AcadosSimSolver]:
+def setup_solver_and_integrator(x0: np.ndarray, xf: np.ndarray, N: int, creation_mode: str) -> tuple[AcadosOcpSolver, AcadosSimSolver]:
 
     # (very) simple crane model
     beta = 0.001

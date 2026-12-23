@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Optional, Union
 import numpy as np
 
 from scipy.linalg import block_diag
@@ -65,7 +64,7 @@ class AcadosOcp:
     code_gen_opts = RemovedAttribute("AcadosOcp.code_gen_options")
 
     def __init__(self,
-            acados_lib_path: Optional[str] = None,
+            acados_lib_path: str | None = None,
             ):
 
         # problem description
@@ -83,14 +82,14 @@ class AcadosOcp:
         self.code_gen_options = AcadosCodeGenOptions()
         """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
 
-        self.zoro_description: Optional[ZoroDescription] = None
+        self.zoro_description: ZoroDescription | None = None
         """zoRO - zero order robust optimization - description: for advanced users."""
 
         self.__name = None
         self.__parameter_values = np.array([])
         self.__p_global_values = np.array([])
         self.__problem_class = 'OCP'
-        self.__ros_opts: Optional[AcadosOcpRosOptions] = None
+        self.__ros_opts: AcadosOcpRosOptions | None = None
 
         self.__simulink_opts = None
 
@@ -147,7 +146,7 @@ class AcadosOcp:
         self.__name = name
 
     @property
-    def ros_opts(self) -> Optional[AcadosOcpRosOptions]:
+    def ros_opts(self) -> AcadosOcpRosOptions | None:
         """Options to configure ROS 2 nodes and topics."""
         return self.__ros_opts
 
@@ -158,7 +157,7 @@ class AcadosOcp:
         self.__ros_opts = ros_opts
 
     @property
-    def simulink_opts(self) -> Optional[AcadosOcpSimulinkOptions]:
+    def simulink_opts(self) -> AcadosOcpSimulinkOptions | None:
         """Options to configure Simulink block inputs and outputs.
         Should be None or instance of AcadosOcpSimulinkOptions.
         """
@@ -174,7 +173,7 @@ class AcadosOcp:
             raise TypeError('Invalid simulink_opts value, expected AcadosOcpSimulinkOptions or None or empty list.\n')
 
     @property
-    def zoro_description(self) -> Optional[ZoroDescription]:
+    def zoro_description(self) -> ZoroDescription | None:
         """Options for zoRO algorithm."""
         return self.__zoro_description
 
@@ -1097,7 +1096,7 @@ class AcadosOcp:
         if opts.nlp_solver_type == "SQP_WITH_FEASIBLE_QP":
             raise ValueError('cost_discretization == INTEGRATOR is not compatible with SQP_WITH_FEASIBLE_QP yet.')
 
-    def make_consistent(self, mocp_info: Optional[dict]=None, verbose: bool=True) -> None:
+    def make_consistent(self, mocp_info: dict | None=None, verbose: bool=True) -> None:
         """
         Detect dimensions, perform sanity checks
         """
@@ -1632,7 +1631,7 @@ class AcadosOcp:
             json.dump(ocp_dict, f, default=make_object_json_dumpable, indent=4, sort_keys=True)
         return
 
-    def generate_external_functions(self, context: Optional[GenerateContext] = None) -> GenerateContext:
+    def generate_external_functions(self, context: GenerateContext | None = None) -> GenerateContext:
 
         if context is None:
             context = GenerateContext(self.model.p_global, self.name, self.code_gen_options)
@@ -1810,16 +1809,16 @@ class AcadosOcp:
 
 
     def translate_cost_to_external_cost(self,
-                                        p: Optional[Union[ca.SX, ca.MX]] = None,
-                                        p_values: Optional[np.ndarray] = None,
-                                        p_global: Optional[Union[ca.SX, ca.MX]] = None,
-                                        p_global_values: Optional[np.ndarray] = None,
-                                        yref_0: Optional[Union[ca.SX, ca.MX]] = None,
-                                        yref: Optional[Union[ca.SX, ca.MX]] = None,
-                                        yref_e: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W_0: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W_e: Optional[Union[ca.SX, ca.MX]] = None,
+                                        p: ca.SX | ca.MX | None = None,
+                                        p_values: np.ndarray | None = None,
+                                        p_global: ca.SX | ca.MX | None = None,
+                                        p_global_values: np.ndarray | None = None,
+                                        yref_0: ca.SX | ca.MX | None = None,
+                                        yref: ca.SX | ca.MX | None = None,
+                                        yref_e: ca.SX | ca.MX | None = None,
+                                        W_0: ca.SX | ca.MX | None = None,
+                                        W: ca.SX | ca.MX | None = None,
+                                        W_e: ca.SX | ca.MX | None = None,
                                         cost_hessian: str = 'EXACT',
                                         ):
         """
@@ -1870,18 +1869,18 @@ class AcadosOcp:
         self.translate_terminal_cost_term_to_external(yref_e, W_e, cost_hessian)
 
 
-    def translate_initial_cost_term_to_external(self, yref_0: Optional[Union[ca.SX, ca.MX]] = None, W_0: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_initial_cost_term_to_external(self, yref_0: ca.SX | ca.MX | None = None, W_0: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='initial', yref=yref_0, W=W_0, cost_hessian=cost_hessian)
 
 
-    def translate_intermediate_cost_term_to_external(self, yref: Optional[Union[ca.SX, ca.MX]] = None, W: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_intermediate_cost_term_to_external(self, yref: ca.SX | ca.MX | None = None, W: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='path', yref=yref, W=W, cost_hessian=cost_hessian)
 
 
-    def translate_terminal_cost_term_to_external(self, yref_e: Optional[Union[ca.SX, ca.MX]] = None, W_e: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_terminal_cost_term_to_external(self, yref_e: ca.SX | ca.MX | None = None, W_e: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='terminal', yref=yref_e, W=W_e, cost_hessian=cost_hessian)
 
-    def _translate_cost_term_to_external(self, stage_type: str, yref: Optional[Union[ca.SX, ca.MX]], W: Optional[Union[ca.SX, ca.MX]], cost_hessian: str):
+    def _translate_cost_term_to_external(self, stage_type: str, yref: ca.SX | ca.MX | None, W: ca.SX | ca.MX | None, cost_hessian: str):
         """Generic helper to translate a cost term (initial/path/terminal) to EXTERNAL.
 
         stage_type: one of 'initial', 'path', 'terminal'
@@ -2027,7 +2026,7 @@ class AcadosOcp:
         return inner_jac.T @ outer_hess @ inner_jac
 
 
-    def _add_L2_penalty_stage(self, constr_expr: Union[ca.SX, ca.MX], violation_expr: Union[ca.SX, ca.MX], weight: float, residual_name: str, suffix: str):
+    def _add_L2_penalty_stage(self, constr_expr: ca.SX | ca.MX, violation_expr: ca.SX | ca.MX, weight: float, residual_name: str, suffix: str):
         """Add L2 penalty to cost stage identified by suffix ('', '_0', '_e')."""
 
         yref_attr = f'yref{suffix}'
@@ -2081,10 +2080,10 @@ class AcadosOcp:
 
     def formulate_constraint_as_L2_penalty(
         self,
-        constr_expr: Union[ca.SX, ca.MX],
+        constr_expr: ca.SX | ca.MX,
         weight: float,
-        upper_bound: Optional[float],
-        lower_bound: Optional[float],
+        upper_bound: float | None,
+        lower_bound: float | None,
         residual_name: str = "new_residual",
         constraint_type: str = "path",
     ) -> None:
@@ -2118,10 +2117,10 @@ class AcadosOcp:
 
     def formulate_constraint_as_Huber_penalty(
         self,
-        constr_expr: Union[ca.SX, ca.MX],
+        constr_expr: ca.SX | ca.MX,
         weight: float,
-        upper_bound: Optional[float] = None,
-        lower_bound: Optional[float] = None,
+        upper_bound: float | None = None,
+        lower_bound: float | None = None,
         residual_name: str = "new_residual",
         huber_delta: float = 1.0,
         use_xgn: bool = True,
@@ -2153,8 +2152,8 @@ class AcadosOcp:
 
 
 
-    def _add_Huber_penalty_stage(self, constr_expr: Union[ca.SX, ca.MX], weight: float,
-                                 upper_bound: Optional[float], lower_bound: Optional[float],
+    def _add_Huber_penalty_stage(self, constr_expr: ca.SX | ca.MX, weight: float,
+                                 upper_bound: float | None, lower_bound: float | None,
                                  residual_name: str, huber_delta: float, use_xgn: bool, min_hess: float,
                                  suffix: str):
         """Generic Huber penalty addition for a stage identified by `suffix` ('', '_0', '_e')."""
@@ -2668,7 +2667,7 @@ class AcadosOcp:
         return constraint_expr, lower, upper
 
 
-    def _get_cost_expression(self, stage: str, yref: Optional[ca.SX] = None):
+    def _get_cost_expression(self, stage: str, yref: ca.SX | None = None):
         """
         Compute the cost expression for a given stage.
 
@@ -2717,15 +2716,15 @@ class AcadosOcp:
         return cost_dot
 
 
-    def get_initial_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_initial_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("initial", yref)
 
 
-    def get_path_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_path_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("path", yref)
 
 
-    def get_terminal_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_terminal_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("terminal", yref)
 
 
@@ -2821,7 +2820,7 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
-    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
+    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: np.ndarray | None = None, idxu: np.ndarray | None = None):
         """
         Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
         The arrays idxx and idxu can be used to select only a subset of the states and controls.
@@ -2980,8 +2979,8 @@ class AcadosOcp:
         b_hist: list,
         min_uptime: int = 0,
         min_downtime: int = 0,
-        max_uptime: Optional[int] = None,
-        max_downtime: Optional[int] = None,
+        max_uptime: int | None = None,
+        max_downtime: int | None = None,
     ) -> np.ndarray:
         """
         Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.

@@ -20,7 +20,6 @@ import os
 import shutil
 import subprocess
 import warnings
-from typing import Optional, Union
 
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
 from .acados_ocp import AcadosOcp
@@ -76,8 +75,8 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
     :param build: build the acados solver and the fatrop backend; other arguments as in `AcadosOcpSolver`
     """
 
-    def __init__(self, ocp: Union[AcadosOcp, AcadosMultiphaseOcp], fatrop_dir: Optional[str] = None,
-                 fatrop_options: Optional[dict] = None, build: bool = True, generate: bool = True,
+    def __init__(self, ocp: AcadosOcp | AcadosMultiphaseOcp, fatrop_dir: str | None = None,
+                 fatrop_options: dict | None = None, build: bool = True, generate: bool = True,
                  verbose: bool = True):
         if not isinstance(ocp, (AcadosOcp, AcadosMultiphaseOcp)):
             raise TypeError('ocp should be of type AcadosOcp or AcadosMultiphaseOcp.')
@@ -122,7 +121,7 @@ class AcadosFatropOcpSolver(AcadosOcpSolver):
                 warnings.warn(f'AcadosFatropOcpSolver: option {name} = {getattr(opts, name)!r} is ignored, '
                               'fatrop uses its own algorithm.', stacklevel=3)
 
-    def _build_fatrop(self, code_dir: str, fatrop_dir: Optional[str]):
+    def _build_fatrop(self, code_dir: str, fatrop_dir: str | None):
         """CMake build; the number of parallel jobs follows CMAKE_BUILD_PARALLEL_LEVEL."""
         os.makedirs(code_dir, exist_ok=True)
         for f in ('acados_fatrop_adapter.cpp', 'CMakeLists.txt'):

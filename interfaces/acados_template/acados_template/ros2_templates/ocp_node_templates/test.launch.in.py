@@ -7,7 +7,6 @@ import time
 import launch_testing
 import pytest
 
-from typing import Union
 from launch_ros.actions import Node
 from rclpy.parameter import Parameter, parameter_value_to_python
 from rcl_interfaces.srv import GetParameters, SetParameters
@@ -328,7 +327,7 @@ class GeneratedNodeTest(unittest.TestCase):
                 return True
         return False
 
-    def _check_parameter_get(self, param_name: str, expected_value: Union[list[float], float]):
+    def _check_parameter_get(self, param_name: str, expected_value: list[float] | float):
         """Verify parameter value via ROS2 GetParameters service."""
         if not self.param_client.wait_for_service(timeout_sec=2.0):
             self.fail(f"Parameter service for '{{ node_fqn }}' not available.")
@@ -351,7 +350,7 @@ class GeneratedNodeTest(unittest.TestCase):
                 actual_value, expected_value, 
                 f"Parameter {param_name} has the wrong value! Got {actual_value}")
 
-    def _check_parameter_set(self, param_name: str, new_value: Union[list[float], float]):
+    def _check_parameter_set(self, param_name: str, new_value: list[float] | float):
         """Set and verify parameter value via ROS2 SetParameters service."""
         if not self.param_client.wait_for_service(timeout_sec=2.0):
             self.fail(f"Parameter service for '{{ node_fqn }}' not available.")
