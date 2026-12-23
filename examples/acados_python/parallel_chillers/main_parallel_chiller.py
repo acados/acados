@@ -308,12 +308,11 @@ def first_stage_bounds(c: ChillerConfig, x_phys):
     """
     M = c.M
     lbu, ubu = input_bounds(c)
-    lbx1 = np.full(c.n_thermal, c.temperature_min)
     for i, diff in enumerate(x_phys[0] - x_phys[1:c.n_thermal]):
         if diff < 0 and i != c.permanent_on_unit:
             ubu[i] = 0.0
             ubu[2*M + i] = 0.0
-    return lbu, ubu, lbx1
+    return lbu, ubu
 
 
 def nominal_guess(c: ChillerConfig, plant: AcadosSimSolver):
@@ -356,18 +355,15 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, c: ChillerConfig):
 
         # Preparation phase: relaxed NLP at k = 0, then NLP with binaries fixed to previous solution at predicted state
         phase_start = perf_counter()
-        if k == 0:
-            u0 = solver.solve_for_x0_relaxed(x_phys, u_history=u_history)
-        else:
-            u0 = solver.solve_for_x0_fixed_binaries(x_predicted, u_history=u_history, N_horizon_binary=N_HORIZON_BINARY-1)
+        if k > 0:
+            solver.solve_for_x0_fixed_binaries(x_predicted, u_history=u_history, N_horizon_binary=N_HORIZON_BINARY-1)
         preparation_times.append(perf_counter() - phase_start)
 
         # Feedback phase: set true state and solve MIQP
         phase_start = perf_counter()
-        lbu, ubu, lbx1 = first_stage_bounds(c, x_phys)
+        lbu, ubu = first_stage_bounds(c, x_phys)
         solver.set(0, "lbu", lbu)
         solver.set(0, "ubu", ubu)
-        solver.set(1, "lbx", lbx1)
 
         u0 = solver.solve_for_x0(x_phys, N_horizon_binary=N_HORIZON_BINARY, u_history=u_history)
         feedback_times.append(perf_counter() - phase_start)

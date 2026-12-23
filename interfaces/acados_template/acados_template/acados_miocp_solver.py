@@ -139,13 +139,20 @@ class DwellTimeReformulation:
 # Switching cost, for every cost type
 _LS_COST_TYPES = ("LINEAR_LS", "NONLINEAR_LS")
 _SWITCHING_COST_TYPES = _LS_COST_TYPES + ("CONVEX_OVER_NONLINEAR", "EXTERNAL")
+_SLACK_PENALTIES = ("zl", "zu", "Zl", "Zu")
+
+
+def _cost_stages(cost):
+    """(suffix, cost_type) of the path cost and, if set, of the initial cost."""
+    yield "", cost.cost_type
+    if cost.cost_type_0 is not None:
+        yield "_0", cost.cost_type_0
 
 
 def _check_switching_cost_supported(ocp: AcadosOcp, penalties: Mapping[int, SwitchingPenalty]) -> None:
     """Fail early, before the OCP is modified."""
     cost, model = ocp.cost, ocp.model
-    for suffix in [""] if cost.cost_type_0 is None else ["", "_0"]:
-        cost_type = cost.cost_type_0 if suffix == "_0" else cost.cost_type
+    for suffix, cost_type in _cost_stages(cost):
         where = "initial cost (cost_type_0)" if suffix == "_0" else "path cost (cost_type)"
         if cost_type not in _SWITCHING_COST_TYPES:
             raise NotImplementedError(f"Switching penalties are not supported for the {where} of type {cost_type!r}.")
@@ -161,7 +168,7 @@ def _check_switching_cost_supported(ocp: AcadosOcp, penalties: Mapping[int, Swit
             )
     if any(p.w_lin > 0.0 for p in penalties.values()):
         for suffix in ("", "_0"):
-            if any(casadi_length(getattr(model, f"cost_{name}_expr{suffix}", None)) > 0 for name in ("zl", "zu", "Zl", "Zu")):
+            if any(casadi_length(getattr(model, f"cost_{name}_expr{suffix}", None)) > 0 for name in _SLACK_PENALTIES):
                 raise NotImplementedError(
                     f"The l1 switching penalty (w_lin > 0) adds soft constraints, which is not supported together "
                     f"with slack penalties given as expressions (model.cost_zl_expr{suffix}, ...). "
@@ -205,9 +212,6 @@ def _append_ls_weights(cost, suffix: str, w_quad: np.ndarray, ny_old: int) -> No
 def _as_vector(value) -> np.ndarray:
     """1D float array; None (default of e.g. cost.zl_0) is empty."""
     return np.zeros(0) if value is None else np.asarray(value, dtype=float).reshape(-1)
-
-
-_SLACK_PENALTIES = ("zl", "zu", "Zl", "Zu")
 
 
 def _insert_slack_penalties(cost, suffix: str, ns_old: int, pos: int, w_lin: np.ndarray) -> None:
@@ -304,8 +308,7 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
     w_quad = np.array([info.switching_penalties[i].w_quad for i in quad_inputs], dtype=float)
     d_sym, Cx, Cu = difference(quad_inputs)
 
-    for suffix in [""] if cost.cost_type_0 is None else ["", "_0"]:
-        cost_type = cost.cost_type_0 if suffix == "_0" else cost.cost_type
+    for suffix, cost_type in _cost_stages(cost):
 
         if cost_type == "LINEAR_LS":
             ny_old = _ls_ny(cost, suffix)
@@ -330,9 +333,8 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
                     f"model.cost_y_expr{suffix}, cost_r_in_psi_expr{suffix} and cost_psi_expr{suffix} "
                     "must be set for a CONVEX_OVER_NONLINEAR cost."
                 )
-            for i, w in zip(quad_inputs, w_quad):
-                d = u_blocks[0][pos[i]] - model.u[i]
-                ocp._add_L2_penalty_stage(d, d, float(w), f"r_switching{suffix}_{i}", suffix)
+            for r, (i, w) in enumerate(zip(quad_inputs, w_quad)):
+                ocp._add_L2_penalty_stage(d_sym[r], d_sym[r], float(w), f"r_switching{suffix}_{i}", suffix)
 
         else:  # EXTERNAL
             ext = getattr(model, f"cost_expr_ext_cost{suffix}")
@@ -758,6 +760,9 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
                                                                switching_penalties, default_switching_penalty)
         self._nx_original = self._dwell.nx_original
         self._n_history = self._dwell.n_history
+        # positions of the binary inputs in lbu, ubu
+        self._binary_bound_pos = np.array([np.flatnonzero(self._dwell.idxbu == i)[0]
+                                           for i in self._dwell.binary_inputs], dtype=int)
         self._dwell_applied_horizon = None  # binary horizon for which the dwell bounds are currently set
         super().__init__(problem, verbose=verbose, **solver_kwargs)
 
@@ -816,11 +821,6 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     def is_multiphase(self) -> bool:
         """True if the solver was created from the multiphase formulation, see ``N_horizon_binary``."""
         return self._dwell.is_multiphase
-
-    @property
-    def tail_history_inputs(self) -> np.ndarray:
-        """Inputs whose previous value is part of the state after the transition stage (multiphase case)."""
-        return self.switching_inputs if self.is_multiphase else self.history_inputs
 
     def n_history_at(self, stage: int) -> int:
         """Number of history states in the augmented state at ``stage``."""
@@ -1027,8 +1027,7 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         binary_inputs = self._dwell.binary_inputs
         if binary_inputs.size == 0:
             return []
-        idxbu = self._dwell.idxbu
-        pos = np.array([np.flatnonzero(idxbu == i)[0] for i in binary_inputs], dtype=int)  # positions in lbu, ubu
+        pos = self._binary_bound_pos
 
         # check the whole trajectory first, such that no bounds are changed if it is infeasible
         original, fixed = [], []

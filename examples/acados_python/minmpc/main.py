@@ -28,6 +28,8 @@ The solver augments the state with the history of this input only. The history i
 of shape (N_u_history, number of inputs with history), newest value first, and is updated with solver.update_u_history.
 """
 
+from itertools import groupby
+
 import numpy as np
 import casadi as ca
 import matplotlib.pyplot as plt
@@ -234,17 +236,10 @@ def run_closed_loop(solver: AcadosMixedIntegerOcpSolver, min_uptime: int = 2):
 def check_min_uptime(u_cl: np.ndarray, min_uptime: int):
     """Every completed run of ones in the closed-loop input has to last at least min_uptime samples."""
     u = np.round(u_cl.reshape(-1)).astype(int)
-    k = 0
-    while k < len(u):
-        if u[k] == 1 and (k == 0 or u[k - 1] == 0):
-            end = k
-            while end < len(u) and u[end] == 1:
-                end += 1
-            if end < len(u) and end - k < min_uptime:  # run ended inside the simulation
-                raise AssertionError(f"minimum uptime violated: run of ones of length {end - k} at step {k}")
-            k = end
-        else:
-            k += 1
+    runs = [(value, len(list(group))) for value, group in groupby(u)]
+    for value, length in runs[:-1]:  # the last run may continue after the simulation
+        if value == 1 and length < min_uptime:
+            raise AssertionError(f"minimum uptime violated: run of ones of length {length}")
 
 
 def main():

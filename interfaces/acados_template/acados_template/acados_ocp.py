@@ -2855,8 +2855,7 @@ class AcadosOcp:
             setattr(owner, name, value)
 
         def shift(idx) -> np.ndarray:
-            idx = np.asarray(idx)
-            return idx if idx.size == 0 else idx + n_history
+            return np.asarray(idx) + n_history
 
         # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently, the history is initialized with zeros
         if constraints.has_x0:
@@ -3017,7 +3016,7 @@ class AcadosOcp:
 
         Durations are measured in multiples of dt0 = solver_options.time_steps[0]. Every time step must be an
         integer multiple of dt0 and the time steps must be non-decreasing. Past samples are assumed to be spaced by dt0.
-        Requires solver_options.time_steps to be set.
+        If solver_options.time_steps is not set, it is computed from tf and N_horizon.
 
         :param b_k: scalar expression of the current binary signal, e.g. model.u[0].
         :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state.
@@ -3028,7 +3027,7 @@ class AcadosOcp:
         :param max_uptime: maximum number of dt0 the signal can stay 1 (None: no constraint).
         :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
         :param time_steps: optional time steps with respect to which the constraints should be formulated.
-            If None, self.time_steps is used. This is needed to formulate MOCP problems.
+            If None, self.solver_options.time_steps is used. This is needed to formulate MOCP problems.
 
         :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and arrays of
                  shape (N, number of rows) with the lower/upper bounds of these rows at every stage.
