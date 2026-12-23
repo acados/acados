@@ -381,6 +381,8 @@ class AcadosMultiphaseOcp:
             ocp.parameter_values = self.parameter_values[i]
             ocp.p_global_values = self.p_global_values
             ocp.solver_options = self.solver_options
+            # copy, since make_consistent sets phase-specific paths
+            ocp.code_gen_options = deepcopy(self.code_gen_options)
 
             # set phase dependent options
             ocp.solver_options.integrator_type = self.mocp_opts.integrator_type[i]
