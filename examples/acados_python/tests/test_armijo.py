@@ -8,7 +8,7 @@
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 import numpy as np
 import casadi as ca
-from itertools import product
+import pytest
 
 # tests different globalization settings on simple test problem
 #
@@ -20,27 +20,21 @@ from itertools import product
 # Settings
 TOL = 1e-6
 
-def main():
-    # run test cases
-    params = {'globalization': ['MERIT_BACKTRACKING', 'FIXED_STEP'],
-              'line_search_use_sufficient_descent' : [0, 1],
-              'globalization_use_SOC' : [0, 1] }
-
-    keys, values = zip(*params.items())
-    for combination in product(*values):
-        setting = dict(zip(keys, combination))
-        if setting['globalization'] == 'FIXED_STEP' and \
-          (setting['globalization_use_SOC'] or setting['line_search_use_sufficient_descent']):
-            # skip some equivalent settings
-            pass
-        else:
-            solve_armijo_problem_with_setting(setting)
+ARMIJO_SETTINGS = [
+    pytest.param(globalization, sufficient_descent, use_soc,
+                 id=f"{globalization}-descent_{sufficient_descent}-soc_{use_soc}")
+    for globalization in ("MERIT_BACKTRACKING", "FIXED_STEP")
+    for sufficient_descent in (0, 1)
+    for use_soc in (0, 1)
+    if globalization != "FIXED_STEP" or not (sufficient_descent or use_soc)
+]
 
 
-def solve_armijo_problem_with_setting(setting):
-    globalization = setting['globalization']
-    line_search_use_sufficient_descent = setting['line_search_use_sufficient_descent']
-    globalization_use_SOC = setting['globalization_use_SOC']
+@pytest.mark.parametrize(
+    "globalization,line_search_use_sufficient_descent,globalization_use_SOC",
+    ARMIJO_SETTINGS,
+)
+def test_armijo(globalization, line_search_use_sufficient_descent, globalization_use_SOC):
 
     # create ocp object to formulate the OCP
     ocp = AcadosOcp()
@@ -101,7 +95,7 @@ def solve_armijo_problem_with_setting(setting):
     # get stats
     status = ocp_solver.solve()
     ocp_solver.print_statistics()
-    iter = ocp_solver.get_stats('sqp_iter')
+    iterations = ocp_solver.get_stats('sqp_iter')
     alphas = ocp_solver.get_stats('alpha')[1:]
     qp_iters = ocp_solver.get_stats('qp_iter')
     print(f"acados ocp solver returned status {status}")
@@ -111,10 +105,9 @@ def solve_armijo_problem_with_setting(setting):
     print(f"found solution {solution}")
 
     # print summary
-    print(f"solved Armijo test problem with settings {setting}")
-    print(f"cost function value = {ocp_solver.get_cost()} after {iter} SQP iterations")
-    print(f"alphas: {alphas[:iter]}")
-    print(f"total number of QP iterations: {sum(qp_iters[:iter])}")
+    print(f"cost function value = {ocp_solver.get_cost()} after {iterations} SQP iterations")
+    print(f"alphas: {alphas[:iterations]}")
+    print(f"total number of QP iterations: {sum(qp_iters[:iterations])}")
 
     # compare to analytical solution
     exact_solution = np.array([0.0])
@@ -124,29 +117,15 @@ def solve_armijo_problem_with_setting(setting):
     # checks
     if ocp.model.cost_expr_ext_cost_custom_hess_e == 1.0:
         if globalization == 'MERIT_BACKTRACKING':
-            if sol_err > TOL*1e1:
-                raise Exception(f"error of numerical solution wrt exact solution = {sol_err} > tol = {TOL*1e1}")
-            else:
-                print(f"matched analytical solution with tolerance {TOL}")
-            if status != 0:
-                raise Exception(f"acados solver returned status {status} != 0.")
+            assert sol_err <= TOL * 1e1
+            assert status == 0
 
             if line_search_use_sufficient_descent == 1:
-                if iter > 22:
-                    raise Exception(f"acados ocp solver took {iter} iterations." + \
-                        "Expected <= 22 iterations for globalized SQP method with aggressive eps_sufficient_descent condition on Armijo test problem.")
+                assert iterations <= 22
             else:
-                if iter < 64:
-                    raise Exception(f"acados ocp solver took {iter} iterations." + \
-                        "Expected > 64 iterations for globalized SQP method without sufficient descent condition on Armijo test problem.")
+                assert iterations >= 64
 
         elif globalization == 'FIXED_STEP':
-            if status != 2:
-                raise Exception(f"acados solver returned status {status} != 2. Expected maximum iterations for full-step SQP on Armijo test problem.")
-            else:
-                print(f"Success: Expected maximum iterations for full-step SQP on Armijo test problem.")
+            assert status == 2
 
-    print(f"\n\n----------------------\n")
-
-if __name__ == '__main__':
-    main()
+    print("\n\n----------------------\n")

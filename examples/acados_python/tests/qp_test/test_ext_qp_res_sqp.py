@@ -9,6 +9,7 @@ import tempfile
 
 import casadi as ca
 import numpy as np
+import pytest
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver, ACADOS_INFTY
 
 
@@ -114,20 +115,7 @@ def run_solver(qp_solver: str) -> list[str]:
     return failures
 
 
-def main():
-    failures = []
-    for qp_solver in QP_SOLVERS:
-        print(f"\n=== {qp_solver} ===")
-        failures.extend(run_solver(qp_solver))
-
-    if failures:
-        print("\nRegression failures:")
-        for failure in failures:
-            print(f"  {failure}")
-        raise RuntimeError(f"{len(failures)} External QP residual check(s) failed")
-
-    print("\nExternal QP residual test passed.")
-
-
-if __name__ == "__main__":
-    main()
+@pytest.mark.parametrize("qp_solver", QP_SOLVERS)
+def test_ext_qp_residuals(qp_solver):
+    failures = run_solver(qp_solver)
+    assert not failures, "\n".join(failures)

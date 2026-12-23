@@ -1274,8 +1274,8 @@ class AcadosOcp:
             for horizon_type, constraint in bgp_type_constraint_pairs:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_solution_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
-            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-                raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+                raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if self.code_gen_options.with_value_sens_wrt_params:
             if dims.np_global == 0:
@@ -1288,8 +1288,8 @@ class AcadosOcp:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_value_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
 
-        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver:
-            raise ValueError('tau_min > 0 is only compatible with HPIPM.')
+        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver and opts.qp_solver != 'PARTIAL_CONDENSING_DAQP':
+            raise ValueError('tau_min > 0 is only compatible with HPIPM and PARTIAL_CONDENSING_DAQP.')
 
         if opts.nlp_solver_type == "DDP":
             if opts.N_horizon == 0:
@@ -2544,7 +2544,7 @@ class AcadosOcp:
         :param parametric: if True, check also if parametric sensitivities are available.
         :param verbose: verbosity to pass to `make_consistent` if `make_consistent` has not been called yet.
 
-        :raises NotImplementedError: if the QP solver is not HPIPM.
+        :raises NotImplementedError: if the QP solver is not HPIPM or PARTIAL_CONDENSING_DAQP.
         :raises ValueError: if the Hessian approximation or regularization method is not set correctly for parametric sensitivities.
         """
         if self.solver_options.qp_solver_cond_N is None:
@@ -2554,14 +2554,16 @@ class AcadosOcp:
 
         # NOTE: checks ordered by severity of potential errors
         # 1) strictly necessary conditions: avoiding segfaults in C
-        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-            raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+            raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if parametric:
             if forward and not self.code_gen_options.with_solution_sens_wrt_params_forw:
                 raise ValueError("Forward parametric sensitivities are only available if with_solution_sens_wrt_params_forw is set to True.")
             if not forward and not self.code_gen_options.with_solution_sens_wrt_params_adj:
                 raise ValueError("Adjoint parametric sensitivities are only available if with_solution_sens_wrt_params_adj is set to True.")
+        elif self.solver_options.qp_solver == 'PARTIAL_CONDENSING_DAQP' and not (self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj):
+            raise ValueError("Solution sensitivities with PARTIAL_CONDENSING_DAQP are only available if with_solution_sens_wrt_params_forw or with_solution_sens_wrt_params_adj is set to True.")
 
         # 2) almost certainly wrong sensitivities
         # use of QP scaling
@@ -2948,7 +2950,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.", UserWarning, stacklevel=2)
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -2959,13 +2961,14 @@ class AcadosOcp:
             new_labels = []
             for i in range(1, N_x_history + 1):
                 new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
-            new_labels += list(x_labels)
             u_labels = getattr(self.model, "u_labels", None)
             if u_labels is not None and len(u_labels) == nu:
                 for i in range(1, N_u_history + 1):
                     new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
             else:
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            # the original state comes last
+            new_labels += list(x_labels)
             self.model.x_labels = new_labels
 
         return (x_blocks, u_blocks)

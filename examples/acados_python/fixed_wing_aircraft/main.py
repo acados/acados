@@ -93,22 +93,22 @@ for i in range(Nsim):
         print(f"{i}/{Nsim-1}", end='\r')
 
     ### preparation phase ###
-    # set reference and parameter values
-    for k in range(N_horizon):
-        yref_k = np.concatenate([x_ref[i+k], u_ref[i+k]])
-        ocp_solver.cost_set(k, "yref", yref_k)
+    # set parameter values
+    for k in range(N_horizon + 1):
         ocp_solver.set(k, "p", simWind_est[i, :])
-    ocp_solver.cost_set(N_horizon, "yref", x_ref[i+N_horizon])
-    ocp_solver.set(N_horizon, "p", simWind_est[i, :])
 
     if RTI:
         ocp_solver.options_set('rti_phase', 1)
         status = ocp_solver.solve()
         t_preparation[i] = ocp_solver.get_stats('time_tot')
 
-    # set initial state
+    # set initial state and reference values
     ocp_solver.set(0, "lbx", simX_est[i, :])
     ocp_solver.set(0, "ubx", simX_est[i, :])
+    for k in range(N_horizon):
+        yref_k = np.concatenate([x_ref[i+k], u_ref[i+k]])
+        ocp_solver.cost_set(k, "yref", yref_k)
+    ocp_solver.cost_set(N_horizon, "yref", x_ref[i+N_horizon])
 
     ### feedback phase ###
     if RTI: ocp_solver.options_set('rti_phase', 2)

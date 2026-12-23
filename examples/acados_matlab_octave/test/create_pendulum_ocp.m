@@ -1,3 +1,9 @@
+%
+% Copyright (c) The acados authors.
+%
+% This file is part of acados.
+%
+% Licensed under the 2-Clause BSD License.
 
 function ocp = create_pendulum_ocp()
     %% solver settings
