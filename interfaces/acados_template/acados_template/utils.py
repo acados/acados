@@ -519,7 +519,7 @@ def check_idx(idx: Optional[np.ndarray], n: int, name: str) -> np.ndarray:
     return idx
 
 
-def check_dwell_duration(name: str, value, minimum: int, allow_none: bool) -> Optional[int]:
+def check_dwell_duration(name: str, value, minimum: int, allow_none: bool) -> int | None:
     """Check a dwell duration (in multiples of a base time step): an integer >= minimum, or None if allow_none."""
     if value is None and allow_none:
         return None
@@ -531,7 +531,7 @@ def check_dwell_duration(name: str, value, minimum: int, allow_none: bool) -> Op
 
 
 def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
-                        max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> tuple:
+                        max_uptime: int | None = None, max_downtime: int | None = None) -> tuple:
     """
     Check minimum/maximum uptime/downtime values.
     Returns the checked values (min_uptime, min_downtime, max_uptime, max_downtime) as Python integers or None.
@@ -543,7 +543,7 @@ def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
 
 
 def up_down_time_history_length(min_uptime: int = 0, min_downtime: int = 0,
-                                max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> int:
+                                max_uptime: int | None = None, max_downtime: int | None = None) -> int:
     """
     Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given uptime/downtime constraints.
     Minimum up/downtimes <= 1 impose no constraint and need no history.

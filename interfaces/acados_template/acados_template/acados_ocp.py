@@ -2855,8 +2855,7 @@ class AcadosOcp:
             setattr(owner, name, value)
 
         def shift(idx) -> np.ndarray:
-            idx = np.asarray(idx)
-            return idx if idx.size == 0 else idx + n_history
+            return np.asarray(idx) + n_history
 
         # initial state: x0 sets lbx_0, ubx_0, idxbx_0, idxbxe_0 consistently, the history is initialized with zeros
         if constraints.has_x0:
@@ -2868,7 +2867,7 @@ class AcadosOcp:
         constraints.idxbinx = shift(constraints.idxbinx)
 
 
-    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
+    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: np.ndarray | None = None, idxu: np.ndarray | None = None):
         """
         Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
         The arrays idxx and idxu can be used to select only a subset of the states and controls.
@@ -2988,13 +2987,13 @@ class AcadosOcp:
 
     def formulate_up_down_time_constraints(
         self,
-        b_k: Union[ca.SX, ca.MX],
+        b_k: ca.SX | ca.MX,
         b_hist: list,
         min_uptime: int = 0,
         min_downtime: int = 0,
-        max_uptime: Optional[int] = None,
-        max_downtime: Optional[int] = None,
-        time_steps: Optional[np.ndarray] = None
+        max_uptime: int | None = None,
+        max_downtime: int | None = None,
+        time_steps: np.ndarray | None = None
     ) -> tuple:
         """
         Formulate minimum/maximum uptime/downtime constraints for ONE binary signal b as linear path constraints
@@ -3017,7 +3016,7 @@ class AcadosOcp:
 
         Durations are measured in multiples of dt0 = solver_options.time_steps[0]. Every time step must be an
         integer multiple of dt0 and the time steps must be non-decreasing. Past samples are assumed to be spaced by dt0.
-        Requires solver_options.time_steps to be set.
+        If solver_options.time_steps is not set, it is computed from tf and N_horizon.
 
         :param b_k: scalar expression of the current binary signal, e.g. model.u[0].
         :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state.
@@ -3028,7 +3027,7 @@ class AcadosOcp:
         :param max_uptime: maximum number of dt0 the signal can stay 1 (None: no constraint).
         :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
         :param time_steps: optional time steps with respect to which the constraints should be formulated.
-            If None, self.time_steps is used. This is needed to formulate MOCP problems.
+            If None, self.solver_options.time_steps is used. This is needed to formulate MOCP problems.
 
         :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and arrays of
                  shape (N, number of rows) with the lower/upper bounds of these rows at every stage.
@@ -3046,10 +3045,11 @@ class AcadosOcp:
         time_steps = np.asarray(time_steps, dtype=float)
         if time_steps.ndim != 1 or not np.all(np.isfinite(time_steps)) or np.any(time_steps <= 0):
             raise ValueError("time_steps must be a 1D array of finite, strictly positive values.")
-        if np.any(np.diff(time_steps) < 0):
-            raise ValueError("time_steps must be monotonically non-decreasing.")
 
         multiples = time_steps / time_steps[0]
+        # with tolerance: time steps computed from shooting_nodes are subject to rounding errors
+        if np.any(np.diff(multiples) < -1e-9):
+            raise ValueError("time_steps must be monotonically non-decreasing.")
         q = np.rint(multiples).astype(int)
 
         if not np.allclose(multiples, q, rtol=1e-9, atol=1e-9):

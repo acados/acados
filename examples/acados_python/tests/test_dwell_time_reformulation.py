@@ -224,6 +224,24 @@ def test_history_only_for_inputs_with_requirements():
     assert np.all(ocp.constraints.idxbx == 1 + 3) and ocp.constraints.C.shape[1] == 5  # lifted
 
 
+@pytest.mark.parametrize("dt0", [0.05, 0.1])
+def test_grid_from_shooting_nodes(dt0):
+    """Time steps computed from shooting nodes have rounding errors, which must not be taken for decreasing steps."""
+    multiples = [1] * 5 + [2] * 5
+    ocp = make_ocp(dt0 * np.array(multiples))
+    opts = ocp.solver_options
+    opts.shooting_nodes = np.concatenate(([0.0], np.cumsum(opts.time_steps)))
+    opts.time_steps = np.array([])
+    opts.tf = float(opts.shooting_nodes[-1])
+    assert np.any(np.diff(np.diff(opts.shooting_nodes)) < 0), "the test needs a grid with rounding errors"
+    spec = {1: DwellTime(min_uptime=3, max_uptime=4)}
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="ocp.constraints.x0 has the original size")
+        info = reformulate_ocp_with_dwell_times(ocp, spec)
+    _, expected = reformulate(multiples, spec)
+    assert np.array_equal(info.dwell_lg, expected.dwell_lg) and np.array_equal(info.dwell_ug, expected.dwell_ug)
+
+
 def test_invalid_grids_are_rejected():
     spec = {1: DwellTime(min_uptime=3)}
     with pytest.raises(ValueError, match="integer multiple"):
