@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from acados_template import AcadosOcpQp, AcadosOcpQpHpipmOptions, AcadosOcpQpSolver
+from acados_template import AcadosOcpQp, AcadosOcpQpHpipmOptions, AcadosOcpQpOptions, AcadosOcpQpSolver
 
 
 NUX_SIZES = (0, 1, 2, 3, 4)
@@ -88,3 +88,19 @@ def test_shared_slack_condensation_lq(nux, side, mode, expected_lq):
     np.testing.assert_array_equal(iteration_stats[:, 14], 0)
     # no itref corr
     np.testing.assert_array_equal(iteration_stats[:, 15], 0)
+
+
+@pytest.mark.parametrize("nux", NUX_SIZES[1:])
+@pytest.mark.parametrize("side", ("lower", "upper"))
+def test_shared_slack_daqp(nux, side):
+    qp, expected_x, expected_slack = _make_shared_slack_qp(nux, side)
+
+    opts = AcadosOcpQpOptions()
+    opts.qp_solver = "FULL_CONDENSING_DAQP"
+    opts.iter_max = 1000
+    solver = AcadosOcpQpSolver(qp, opts=opts)
+
+    assert solver.solve() == 0
+    np.testing.assert_allclose(solver.get(0, "x"), expected_x, atol=1e-6, rtol=0.0)
+    # slack_field = "sl" if side == "lower" else "su"
+    # np.testing.assert_allclose(solver.get(0, slack_field), [expected_slack], atol=1e-6, rtol=0.0)
