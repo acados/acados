@@ -79,7 +79,7 @@ def riccati_reference(N: int):
     return M_list, P_list[1:]
 
 
-def main():
+def test_qp_diagnostics():
     ocp = set_ocp()
     N = ocp.solver_options.N_horizon
     nu = B.shape[1]
@@ -125,4 +125,4 @@ def main():
               f'{acados_barrier.min_eigv_stage[k]:+13.6f}')
 
 if __name__ == '__main__':
-    main()
+    test_qp_diagnostics()
