@@ -46,200 +46,23 @@
 
 # model
 MODEL_SRC=
-
-{%- for jj in range(end=n_phases) %}{# phases loop !#}
-	{%- if model[jj].dyn_ext_fun_type == "casadi" %}
-{%- if mocp_opts.integrator_type[jj] is starting_with("ERK") %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_expl_ode_fun.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_expl_vde_forw.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_expl_vde_adj.c
-	{%- if solver_options.hessian_approx == "EXACT" %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_expl_ode_hess.c
-	{%- endif %}
-{%- elif mocp_opts.integrator_type[jj] is starting_with("IRK") and phases_dims[jj].nx_cont > 0 %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_fun.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_fun_jac_x_xdot_z.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_jac_x_xdot_u_z.c
-		{%- if solver_options.hessian_approx == "EXACT" %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_hess.c
-		{%- endif %}
-{%- elif mocp_opts.integrator_type[jj] == "LIFTED_IRK" %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_fun.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_fun_jac_x_xdot_u.c
-	{%- if solver_options.hessian_approx == "EXACT" %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_impl_dae_hess.c
-	{%- endif %}
-{%- elif mocp_opts.integrator_type[jj] is starting_with("GNSF") and phases_dims[jj].nx_cont > 0 %}
-	{% if model[jj].gnsf_model.purely_linear != 1 %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_gnsf_phi_fun.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_gnsf_phi_fun_jac_y.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_gnsf_phi_jac_y_uhat.c
-		{% if model[jj].gnsf_model.nontrivial_f_LO == 1 %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_gnsf_f_lo_fun_jac_x1k1uz.c
-		{%- endif %}
-	{%- endif %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_gnsf_get_matrices_fun.c
-{%- endif %}
-{%- if mocp_opts.integrator_type[jj] is ending_with("DISCRETE") and phases_dims[jj].nx_discr > 0 %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_dyn_disc_phi_fun.c
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_dyn_disc_phi_fun_jac.c
-		{%- if solver_options.hessian_approx == "EXACT" %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].name }}_dyn_disc_phi_fun_jac_hess.c
-		{%- endif %}
-{%- endif %}
-	{%- else %}
-MODEL_SRC+= {{ model[jj].name }}_model/{{ model[jj].dyn_generic_source }}
-	{%- endif %}
-
+{% for filename in external_function_files_model %}
+MODEL_SRC+= {{ filename }}
 {%- endfor %}
-
 
 MODEL_OBJ := $(MODEL_SRC:.c=.o)
 
 
 # optimal control problem - mostly CasADi exports
 OCP_SRC=
+{% for filename in external_function_files_ocp %}
+OCP_SRC+= {{ filename }}
+{%- endfor %}
 
-{%- for jj in range(end=n_phases) %}
-# EXTERNAL FUNCTIONS PHASE {{ jj }}
-
-{%- if cost[jj].cost_type == "NONLINEAR_LS" %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun.c
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_y_hess.c
-{%- endif %}
-{%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun.c
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_fun_jac_hess.c
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_conl_cost_grad.c
-{%- elif cost[jj].cost_type == "EXTERNAL" %}
-	{%- if cost[jj].cost_ext_fun_type == "casadi" %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_fun.c
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_fun_jac.c
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_fun_jac_hess.c
-{% if code_gen_options.with_solution_sens_wrt_params_forw %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_hess_xu_p.c
-{% endif %}
-{% if code_gen_options.with_solution_sens_wrt_params_adj %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_ext_cost_adj_ux_pdiff.c
-{% endif %}
-	{%- elif cost.cost_source_ext_cost != cost.cost_source_ext_cost_0 %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ cost.cost_source_ext_cost }}
-	{%- endif %}
-{%- endif %}
-{%- if model[jj].has_slack_cost_expr.path %}
-OCP_SRC+= {{ model[jj].name }}_cost/{{ model[jj].name }}_cost_slack_penalty_fun_zZ.c
-{%- endif %}
-
-{%- if constraints[jj].constr_type == "BGH" and phases_dims[jj].nh > 0 %}
-OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt.c
-OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
-OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_constr_h_fun_jac_uxt_zt_hess.c
-	{%- endif %}
-{%- elif constraints[jj].constr_type == "BGP" and phases_dims[jj].nphi > 0 %}
-OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_phi_constraint_fun.c
-OCP_SRC+= {{ model[jj].name }}_constraints/{{ model[jj].name }}_phi_constraint_fun_jac_hess.c
-{%- endif %}
-
-{% endfor %}
-
-
-
-
-# INITIAL external functions
-{%- if cost_0.cost_type_0 == "NONLINEAR_LS" %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun.c
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_y_0_hess.c
-{%- endif %}
-{%- elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun.c
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_fun_jac_hess.c
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_conl_cost_0_grad.c
-{%- elif cost_0.cost_type_0 == "EXTERNAL" %}
-	{%- if cost_0.cost_ext_fun_type_0 == "casadi" %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_fun.c
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_fun_jac.c
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_fun_jac_hess.c
-{% if code_gen_options.with_solution_sens_wrt_params_forw %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_hess_xu_p.c
-{% endif %}
-{% if code_gen_options.with_solution_sens_wrt_params_adj %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_ext_cost_0_adj_ux_pdiff.c
-{% endif %}
-	{%- else %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ cost_0.cost_source_ext_cost_0 }}
-	{%- endif %}
-{%- endif %}
-{%- if model_0.has_slack_cost_expr.initial %}
-OCP_SRC+= {{ model_0.name }}_cost/{{ model_0.name }}_cost_slack_penalty_fun_zZ_0.c
-{%- endif %}
-
-
-{%- if constraints_0.constr_type_0 == "BGH" and dims_0.nh_0 > 0 %}
-OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt.c
-OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
-OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_constr_h_0_fun_jac_uxt_zt_hess.c
-	{%- endif %}
-{%- elif constraints_0.constr_type_0 == "BGP" and dims_0.nphi_0 > 0 %}
-OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_phi_0_constraint_fun.c
-OCP_SRC+= {{ model_0.name }}_constraints/{{ model_0.name }}_phi_0_constraint_fun_jac_hess.c
-{%- endif %}
-
-
-
-# TERMINAL external functions
-{%- if constraints_e.constr_type_e == "BGH" and dims_e.nh_e > 0 %}
-OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt.c
-OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun.c
-	{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_constr == 1 %}
-OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_constr_h_e_fun_jac_uxt_zt_hess.c
-	{%- endif %}
-{%- elif constraints_e.constr_type_e == "BGP" and dims_e.nphi_e > 0 %}
-OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_phi_e_constraint_fun.c
-OCP_SRC+= {{ model_e.name }}_constraints/{{ model_e.name }}_phi_e_constraint_fun_jac_hess.c
-{%- endif %}
-
-{%- if cost_e.cost_type_e == "NONLINEAR_LS" %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun.c
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_fun_jac_ut_xt.c
-{%- if solver_options.hessian_approx == "EXACT" and solver_options.exact_hess_cost == 1 %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_y_e_hess.c
-{%- endif %}
-{%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun.c
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_fun_jac_hess.c
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_conl_cost_e_grad.c
-{%- elif cost_e.cost_type_e == "EXTERNAL" %}
-	{%- if cost_e.cost_ext_fun_type_e == "casadi" %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_fun.c
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_fun_jac.c
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_fun_jac_hess.c
-{% if code_gen_options.with_solution_sens_wrt_params_forw %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_hess_xu_p.c
-{% endif %}
-{% if code_gen_options.with_solution_sens_wrt_params_adj %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_ext_cost_e_adj_ux_pdiff.c
-{% endif %}
-	{%- else %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ cost.cost_source_ext_cost_e }}
-	{%- endif %}
-{%- endif %}
-{%- if model_e.has_slack_cost_expr.terminal %}
-OCP_SRC+= {{ model_e.name }}_cost/{{ model_e.name }}_cost_slack_penalty_fun_zZ_e.c
-{%- endif %}
 {%- if solver_options.custom_update_filename %}
 	{%- if solver_options.custom_update_filename != "" %}
 OCP_SRC+= {{ solver_options.custom_update_filename }}
 	{%- endif %}
-{%- endif %}
-
-{%- if dims_0.n_global_data > 0 %}
-OCP_SRC+= {{ name }}_p_global_precompute_fun.c
 {%- endif %}
 
 OCP_SRC+= acados_solver_{{ name }}.c

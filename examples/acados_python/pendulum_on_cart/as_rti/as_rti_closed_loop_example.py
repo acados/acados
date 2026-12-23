@@ -299,8 +299,8 @@ def convergence_over_time_plot(algorithm='RTI', as_rti_iter=1, self_contained=Tr
             linestyle_list = ['-']
             labels = ['realized']
             for k in range(N_horizon):
-                u = iterate.u_traj[k]
-                simX_k = simulation_loop(fine_integrator, iterate.x_traj[k], u, n_fine)
+                u = iterate.u[k]
+                simX_k = simulation_loop(fine_integrator, iterate.x[k], u, n_fine)
 
                 x_traj_list.append(simX_k)
                 time_traj_list.append(
@@ -317,8 +317,8 @@ def convergence_over_time_plot(algorithm='RTI', as_rti_iter=1, self_contained=Tr
                     labels.append(None)
 
             # append u planned horizon:
-            u_traj_list.append(np.array(iterate.u_traj))
-            x_traj_list.append(np.inf * np.array(iterate.x_traj))
+            u_traj_list.append(np.array(iterate.u))
+            x_traj_list.append(np.inf * np.array(iterate.x))
             labels.append(None)
             time_traj_list.append(simT[i]+ocp.solver_options.shooting_nodes)
             colors.append('C1')
