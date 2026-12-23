@@ -79,7 +79,6 @@ class SwitchingPenalty:
             raise ValueError("SwitchingPenalty needs w_lin > 0 or w_quad > 0.")
 
 
-# Reformulation of the OCP (no solver needed, can be tested on its own)
 @dataclass
 class DwellTimeReformulation:
     """Result of :py:func:`reformulate_ocp_with_dwell_times`."""
@@ -266,11 +265,11 @@ def _add_switching_cost(ocp: AcadosOcp, info: DwellTimeReformulation, u_blocks, 
     Add sum_i  w_lin_i |b_{k-1,i} - b_{k,i}| + 0.5 w_quad_i (b_{k-1,i} - b_{k,i})^2  to the cost of stages 0..N-1.
     Must be called after the state was augmented with the history of ``history_inputs`` and the numerical data was lifted (Vx, Vx_0 are padded).
 
-    The l1 term (inputs with w_lin > 0) is a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty w_lin, see :py:func:`_add_l1_switching_rows`. it is independent of the cost type.
+    The l1 term is a soft linear constraint 0 <= b_{k-1} - b_k <= 0 with slack penalty w_lin. It is independent of the cost type.
 
-    The quadratic term (inputs with w_quad > 0) preserves the structure of each cost type:
-      - LINEAR_LS:  rows are appended to Vx, Vu, Vz, W, yref (extra rows of ny).
-      - NONLINEAR_LS: d is appended to cost_y_expr; W and yref are extended.
+    The quadratic term preserves the structure of each cost type:
+      - LINEAR_LS: rows are appended to Vx, Vu, Vz, W, yref (extra rows of ny).
+      - NONLINEAR_LS: d is appended to cost_y_expr, W and yref are extended.
       - CONVEX_OVER_NONLINEAR: d is appended to the inner expression, psi gets a convex quadratic in a new variable.
       - EXTERNAL: the penalty is added to cost_expr_ext_cost.
     """
@@ -517,11 +516,11 @@ def reformulate_ocp_with_dwell_times(ocp: AcadosOcp,
                                      default_switching_penalty: Optional[SwitchingPenalty] = None,
                                      ) -> DwellTimeReformulation:
     """
-    Add dwell-time constraints and switching penalties for binary inputs to OCP.
-    The history and the dwell-time rows are part of every stage, see :py:func:`formulate_mixed_integer_problem` for a formulation with the binary constraints at the first stages only.
+    Add dwell-time constraints and switching penalties for binary inputs.
+    The history and the dwell-time rows are part of every stage.
 
     The binary inputs are ``ocp.constraints.idxbinu``.
-    Each of them gets the dwell time given in ``dwell_times`` (dict: index in u -> DwellTime or dict of DwellTime arguments), or ``default`` if it is not listed.
+    Each of them gets the dwell time given in ``dwell_times`` or ``default`` if it is not listed.
     Likewise, each gets the switching penalty given in ``switching_penalties`` (index in u -> SwitchingPenalty or dict), or ``default_switching_penalty`` if it is not listed.
     Only binary inputs that need past values (dwell times, or a switching penalty) get history states, continuous inputs never do.
     The history has the length of the longest requirement among the inputs.
@@ -620,8 +619,7 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
     If ``N_horizon_binary`` is None, 0 or >= N, or if the stages after the binary horizon would need the same
     history as the first ones, ``ocp`` is reformulated in place, see :py:func:`reformulate_ocp_with_dwell_times`.
 
-    Otherwise, a multiphase OCP with N + 1 stages is created from copies of ``ocp`` (``ocp`` itself is not
-    modified)::
+    Otherwise, a MOCP with N + 1 stages is created from copies of ``ocp``::
 
         phase 0,     stages 0, ..., N_bin - 1:      x = [history of history_inputs, x], binary and dwell-time
                                                      constraints, switching penalties
@@ -631,8 +629,8 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
                                                      penalties), continuous inputs, switching penalties,
                                                      the integrator of ``ocp``
 
-    Stage k >= N_bin of ``ocp`` is stage k + 1 of the multiphase OCP; the nodes N_bin and N_bin + 1 of the
-    multiphase OCP both hold the original node N_bin.
+    Stage k >= N_bin is stage k + 1 of the MOCP. The nodes N_bin and N_bin + 1 of the
+    MOCP both hold the original node N_bin.
 
     :return: (problem, info): the AcadosOcp or AcadosMultiphaseOcp to create the solver from, and the
         :py:class:`DwellTimeReformulation`.
@@ -714,13 +712,13 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     Symbolic cost and constraint expressions that use the original state stay valid.
     Not remapped: custom Hessians and the ``idxs_rev`` slack formulation (not supported).
 
-    **Binary horizon.** With ``N_horizon_binary = N_bin`` (given at creation), binary and dwell-time constraints are formulated at the stages 0, ..., N_bin - 1 only, and the solver is created from a multiphase OCP with N + 1 stages:
+    **Binary horizon.** With ``N_horizon_binary = N_bin`` (given at creation), binary and dwell-time constraints are formulated at the stages 0, ..., N_bin - 1 only, and the solver is created from a MOCP with N + 1 stages:
 
     * phase 0: stages 0, ..., N_bin - 1: augmented state with the full history, binary and dwell-time constraints,
     * phase 1: transition, stage N_bin: no inputs, no cost, time step 0, DISCRETE dynamics x+ = S x, where the selection matrix S drops the history states,
     * phase 2: stages N_bin + 1, ..., N + 1: original model and integrator, augmented only by ``u_{k-1}[switching_inputs]`` if there are switching penalties.
 
-    The solver uses the stage indices of the multiphase OCP: stage k >= N_bin of the original OCP is stage k + 1, see ``stage_index`` and ``transition_stage``.
+    The solver uses the stage indices of the MOCP: stage k >= N_bin of the original OCP is stage k + 1, see ``stage_index`` and ``transition_stage``.
     At ``solve`` time, the binary horizon can be shortened further, but not extended beyond N_bin.
     Without ``N_horizon_binary``, or with N_bin = 0 or N_bin >= N, the history is part of every stage (single-phase OCP with N stages).
 

@@ -2887,13 +2887,9 @@ class AcadosOcp:
 
         The history entries come first, and the original state is the last nx entries of the new state.
 
-        Limitations
-        -----------
         Symbolic cost and constraint expressions that use the original state remain valid. Numerical data that
-        refer to the state is remapped: This includes
-        linear constraints (C, C_e),
-        state-bound indices (idxbx_0, idxbx, idxbx_e, idxbinx), and
-        LINEAR_LS costs (Vx_0, Vx, Vx_e).
+        refer to the state is remapped: This includes linear constraints (C, C_e), state-bound indices (idxbx_0, idxbx, idxbx_e, idxbinx),
+        and LINEAR_LS costs (Vx_0, Vx, Vx_e).
 
         :param N_x_history: number of past states to remember
         :param N_u_history: number of past controls to remember
@@ -3002,12 +2998,11 @@ class AcadosOcp:
     ) -> tuple:
         """
         Formulate minimum/maximum uptime/downtime constraints for ONE binary signal b as linear path constraints
-        on a (possibly non-uniform) time grid. Call it once per binary signal to get individual dwell times.
+        on a (possibly non-uniform) time grid.
 
-        The rows are appended to constraints.C, D, lg, ug (via add_linear_constraint). Rows whose
-        bounds are the same at all stages (always the case on a uniform grid) are registered with these bounds.
-        Rows whose bounds vary along the horizon are registered with inactive bounds (+-ACADOS_INFTY): their bounds,
-        which are returned stagewise, have to be set in the solver, see AcadosOcpSolver.constraints_set.
+        The rows are appended to C, D, lg, ug. Rows whose bounds are the same at all stages (always the case on a uniform grid)
+        are registered with these bounds. Rows whose bounds vary along the horizon are registered with inactive bounds (+-ACADOS_INFTY): their bounds,
+        which are returned stagewise, have to be set in the solver.
 
         Requires a model augmented with the history of b, see reformulate_with_history. The expressions must be
         scalar and affine in model.x and model.u. With b_hist[i] = b_{k-1-i}, the constraints at stage k are
@@ -3021,8 +3016,8 @@ class AcadosOcp:
         On a uniform grid m_k = L for all k and a single row is added.
 
         Durations are measured in multiples of dt0 = solver_options.time_steps[0]. Every time step must be an
-        integer multiple of dt0 and the time steps must be non-decreasing. Past (history) samples are assumed to
-        be spaced by dt0. Requires solver_options.time_steps to be set (see _make_consistent_discretization).
+        integer multiple of dt0 and the time steps must be non-decreasing. Past samples are assumed to be spaced by dt0.
+        Requires solver_options.time_steps to be set.
 
         :param b_k: scalar expression of the current binary signal, e.g. model.u[0].
         :param b_hist: scalar expressions [b_{k-1}, b_{k-2}, ...] taken from the augmented state.
@@ -3032,7 +3027,8 @@ class AcadosOcp:
         :param min_downtime: minimum number of dt0 the signal stays 0 after switching off (<= 1: no constraint).
         :param max_uptime: maximum number of dt0 the signal can stay 1 (None: no constraint).
         :param max_downtime: maximum number of dt0 the signal can stay 0 (None: no constraint).
-        :param time_steps: optional time steps with respect to which the constraints should be formulated. If None, self.time_steps is used. This is needed to formulated MOCP problems.
+        :param time_steps: optional time steps with respect to which the constraints should be formulated.
+            If None, self.time_steps is used. This is needed to formulate MOCP problems.
 
         :return: (indices, lg_stagewise, ug_stagewise): indices of the added rows within g, and arrays of
                  shape (N, number of rows) with the lower/upper bounds of these rows at every stage.
@@ -3059,7 +3055,7 @@ class AcadosOcp:
         if not np.allclose(multiples, q, rtol=1e-9, atol=1e-9):
             raise ValueError("Every time step must be an integer multiple of time_steps[0].")
 
-        N = len(q)
+        nq = len(q)
 
         # history length: min up/down L reads b_{k-L}, max up/down L reads b_{k-L}
         n_required = up_down_time_history_length(min_uptime, min_downtime, max_uptime, max_downtime)
@@ -3068,17 +3064,17 @@ class AcadosOcp:
             raise ValueError(f"Constraints need a history of length {n_required}, but only {len(b_hist)} past values were provided. "
                 "Increase N_u_history in reformulate_with_history.")
 
-        # start times of the nodes -n_required, ..., N in units of dt0; samples before the horizon are spaced by dt0
+        # start times of the nodes -n_required, ..., nq in units of dt0; samples before the horizon are spaced by dt0
         t = np.concatenate((np.arange(-n_required, 0), np.cumsum(np.concatenate(([0], q)))))
 
         def start_times(shift: int) -> np.ndarray:
-            """Start times of the nodes k + shift for k = 0, ..., N-1."""
-            return t[n_required + shift:n_required + shift + N]
+            """Start times of the nodes k + shift for k = 0, ..., nq-1."""
+            return t[n_required + shift:n_required + shift + nq]
 
         rows = []  # (expression, lg over stages, ug over stages)
 
         def new_bounds():
-            return np.full(N, -ACADOS_INFTY), np.full(N, ACADOS_INFTY)
+            return np.full(nq, -ACADOS_INFTY), np.full(nq, ACADOS_INFTY)
 
         # minimum uptime / downtime: a switch at node k-j forces b_k to keep its value as long as less than L has elapsed
         for L, is_up in [(min_uptime, True), (min_downtime, False)]:
@@ -3110,7 +3106,7 @@ class AcadosOcp:
                 rows.append((b_k + sum(b_hist[:m]), lg, ug))
 
         if len(rows) == 0:
-            return np.array([], dtype=int), np.zeros((N, 0)), np.zeros((N, 0))
+            return np.array([], dtype=int), np.zeros((nq, 0)), np.zeros((nq, 0))
 
         # affine coefficients: g = C x + D u + offset
         x, u = self.model.x, self.model.u
@@ -3132,7 +3128,7 @@ class AcadosOcp:
             finite = np.abs(bound) < ACADOS_INFTY
             return np.where(finite, bound - offset[row], bound)
 
-        lg_all = np.stack([shift(r[1], i) for i, r in enumerate(rows)], axis=1)  # (N, n_rows)
+        lg_all = np.stack([shift(r[1], i) for i, r in enumerate(rows)], axis=1)  # (nq, n_rows)
         ug_all = np.stack([shift(r[2], i) for i, r in enumerate(rows)], axis=1)
 
         constant = np.all((lg_all == lg_all[0]) & (ug_all == ug_all[0]), axis=0)

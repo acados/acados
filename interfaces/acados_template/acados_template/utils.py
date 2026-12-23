@@ -533,7 +533,7 @@ def check_dwell_duration(name: str, value, minimum: int, allow_none: bool) -> Op
 def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
                         max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> tuple:
     """
-    Check minimum/maximum uptime/downtime values, see AcadosOcp.formulate_up_down_time_constraints.
+    Check minimum/maximum uptime/downtime values.
     Returns the checked values (min_uptime, min_downtime, max_uptime, max_downtime) as Python integers or None.
     """
     return (check_dwell_duration("min_uptime", min_uptime, 0, False),
@@ -545,7 +545,7 @@ def check_up_down_times(min_uptime: int = 0, min_downtime: int = 0,
 def up_down_time_history_length(min_uptime: int = 0, min_downtime: int = 0,
                                 max_uptime: Optional[int] = None, max_downtime: Optional[int] = None) -> int:
     """
-    Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given uptime/downtime constraints, see AcadosOcp.formulate_up_down_time_constraints.
+    Number of past samples b_{k-1}, ..., b_{k-L} of a binary signal needed to formulate the given uptime/downtime constraints.
     Minimum up/downtimes <= 1 impose no constraint and need no history.
     """
     return max(min_uptime if min_uptime > 1 else 0,
