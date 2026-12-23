@@ -16,11 +16,10 @@ from setup_acados_integrator import setup_acados_integrator, AcadosSimSolver
 import numpy as np
 import casadi as ca
 from cstr_utils import plot_cstr
-from typing import Union
 
 
 def simulate(
-    controller: Union[AcadosOcpSolver, AcadosCasadiOcpSolver, None],
+    controller: AcadosOcpSolver | AcadosCasadiOcpSolver | None,
     plant: AcadosSimSolver,
     x0: np.ndarray,
     Nsim: int,

@@ -5,13 +5,12 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Dict
 import matplotlib.pyplot as plt
 import numpy as np
 from acados_template import latexify_plot
 
 
-def plot_pendulum_eval(t, U, X_true, eval: Dict, latexify=False, time_label='$t$', x_labels=None, u_labels=None):
+def plot_pendulum_eval(t, U, X_true, eval: dict, latexify=False, time_label='$t$', x_labels=None, u_labels=None):
     """
     Plots pendulum with evaluation of cost function.
     Params:
