@@ -106,7 +106,9 @@ classdef AcadosOcpSimulinkOptions < handle
             else
                 % Preserve the stable alphabetical port order used by the
                 % former Tera map iteration and existing Simulink models.
-                s.customizable_input_names = sort(fieldnames(self.customizable_inputs));
+                % fieldnames returns a column, which savejson writes as nested
+                % arrays, so transpose it to get a flat list of names.
+                s.customizable_input_names = sort(fieldnames(self.customizable_inputs))';
             end
             s = orderfields(s);
         end
