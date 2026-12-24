@@ -9,6 +9,7 @@ import tempfile
 
 import casadi as ca
 import numpy as np
+import pytest
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver, ACADOS_INFTY
 
 
@@ -17,6 +18,7 @@ SOLVER_TOL = 1e-10
 COMPLEMENTARITY_TOL = 1e-6
 QP_SOLVERS = ["PARTIAL_CONDENSING_DAQP", "FULL_CONDENSING_DAQP", "PARTIAL_CONDENSING_HPIPM"]
 QP_RESIDUAL_NAMES = ("stationarity", "dynamics", "inequality", "complementarity")
+QP_RESIDUAL_FIELDS = ("qp_res_stat", "qp_res_eq", "qp_res_ineq", "qp_res_comp")
 EXPECTED_QP_RESIDUALS = np.zeros(4)
 QP_RESIDUAL_TOLERANCES = np.array([1e-5, 1e-8, 1e-7, COMPLEMENTARITY_TOL])
 
@@ -78,6 +80,9 @@ def run_solver(qp_solver: str) -> list[str]:
             solver.print_statistics()
             qp_status = solver.get_stats("qp_stat")[-1]
             qp_residuals = solver.get_stats("qp_residuals")
+            individual_qp_residuals = [
+                solver.get_stats(field)[-1] for field in QP_RESIDUAL_FIELDS
+            ]
     except Exception as exc:
         message = f"{qp_solver} execution failed: {type(exc).__name__}: {exc}"
         print(message)
@@ -85,6 +90,14 @@ def run_solver(qp_solver: str) -> list[str]:
 
     print(f"{qp_solver}: NLP status={status}, QP status={qp_status}")
     print("QP residuals [stationarity, dynamics, inequality, complementarity]:")
+    for field, individual, combined in zip(
+        QP_RESIDUAL_FIELDS, individual_qp_residuals, qp_residuals
+    ):
+        if individual != combined:
+            failures.append(
+                f"{qp_solver} {field} residual {individual:.9g} does not match "
+                f"qp_residuals value {combined:.9g}"
+            )
     for name, actual, expected, tolerance in zip(
         QP_RESIDUAL_NAMES, qp_residuals, EXPECTED_QP_RESIDUALS, QP_RESIDUAL_TOLERANCES
     ):
@@ -102,20 +115,7 @@ def run_solver(qp_solver: str) -> list[str]:
     return failures
 
 
-def main():
-    failures = []
-    for qp_solver in QP_SOLVERS:
-        print(f"\n=== {qp_solver} ===")
-        failures.extend(run_solver(qp_solver))
-
-    if failures:
-        print("\nRegression failures:")
-        for failure in failures:
-            print(f"  {failure}")
-        raise RuntimeError(f"{len(failures)} External QP residual check(s) failed")
-
-    print("\nExternal QP residual test passed.")
-
-
-if __name__ == "__main__":
-    main()
+@pytest.mark.parametrize("qp_solver", QP_SOLVERS)
+def test_ext_qp_residuals(qp_solver):
+    failures = run_solver(qp_solver)
+    assert not failures, "\n".join(failures)

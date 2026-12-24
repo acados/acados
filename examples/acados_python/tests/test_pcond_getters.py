@@ -1,8 +1,16 @@
+#
+# Copyright (c) The acados authors.
+#
+# This file is part of acados.
+#
+# Licensed under the 2-Clause BSD License.
+
 import os
 import numpy as np
 import casadi as ca
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver, latexify_plot
 import matplotlib.pyplot as plt
+import pytest
 
 
 def plot_qp_sparsity(qp, fig_filename=None, title=None, with_legend=True):
@@ -119,7 +127,7 @@ def create_ocp_without_opts(N, x0_elimination=True):
     return ocp
 
 
-def main_pcond(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimination=True, fig_title=None, with_legend=True, fig_filename=None):
+def run_pcond_getters(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimination=True, fig_title=None, with_legend=True, fig_filename=None):
     ocp = create_ocp_without_opts(N, x0_elimination=x0_elimination)
 
     # Solver options
@@ -141,7 +149,7 @@ def main_pcond(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimination=T
 
     solver = AcadosOcpSolver(ocp, json_file=json_path)
 
-    solver.solve()
+    assert solver.solve() == 0
     cond_N = ocp.solver_options.qp_solver_cond_N
 
     dyn_fields = ["A", "B", "b"]
@@ -160,7 +168,7 @@ def main_pcond(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimination=T
 
 
 
-def main_fcond(N=20, x0_elimination=True, fig_title=None, with_legend=True, fig_filename=None):
+def run_fcond_getters(N=20, x0_elimination=True, fig_title=None, with_legend=True, fig_filename=None):
     ocp = create_ocp_without_opts(N, x0_elimination=x0_elimination)
 
     # Solver options
@@ -178,7 +186,7 @@ def main_fcond(N=20, x0_elimination=True, fig_title=None, with_legend=True, fig_
 
     solver = AcadosOcpSolver(ocp, json_file=json_path)
 
-    solver.solve()
+    assert solver.solve() == 0
 
     fields = ["H"] #, "r"] # , "q", "r", "C", "D", "lg", "ug", "lbx", "ubx", "lbu", "ubu"]
     qp = {"N": 0, "stages": []}
@@ -189,13 +197,18 @@ def main_fcond(N=20, x0_elimination=True, fig_title=None, with_legend=True, fig_
     plot_qp_sparsity(qp, fig_filename=fig_filename, title=fig_title, with_legend=with_legend)
 
 
-if __name__ == "__main__":
-    ## nice plots
-    # main_pcond(N=20, cond_N=20, x0_elimination=False, fig_title="Original QP $N=20$ -- no condensing", fig_filename="sparsity_no_condensing.pdf", with_legend=False)
-    # main_pcond(N=20, cond_N=5, with_legend=False, fig_title="Partial condensing, $N_{\mathrm{cond}}=5$", fig_filename="sparsity_pcond.pdf")
-    # main_pcond(N=20, cond_N=5, qp_solver_cond_block_size=[6, 5, 4, 3, 2, 0], with_legend=True, fig_title="Condensing, $N_{\mathrm{cond}}=5$, custom block sizes", fig_filename="sparsity_pcond_custom_block_sizes.pdf")
-    # main_fcond(N=20, with_legend=False, fig_title="Full condensing", fig_filename="sparsity_fcond.pdf")
-
-    # basic tests
-    main_pcond(N=20, cond_N=5, qp_solver_cond_block_size=[6, 5, 4, 2, 2, 1])
-    main_fcond(N=20, with_legend=False, fig_title="Full condensing")
+@pytest.mark.parametrize("condensing", ["partial", "full"])
+def test_condensing_getters(condensing, monkeypatch):
+    monkeypatch.setattr(plt, "show", lambda: plt.close())
+    if condensing == "partial":
+        run_pcond_getters(
+            N=20,
+            cond_N=5,
+            qp_solver_cond_block_size=[6, 5, 4, 2, 2, 1],
+        )
+    else:
+        run_fcond_getters(
+            N=20,
+            with_legend=False,
+            fig_title="Full condensing",
+        )

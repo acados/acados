@@ -10,6 +10,7 @@
 
 import itertools
 import numpy as np
+import pytest
 import casadi as ca
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel, ACADOS_INFTY
 
@@ -82,10 +83,14 @@ def solve(solver: AcadosOcpSolver, variant, x0, lower, upper):
     solver.set(0, 'lbx', x0)
     solver.set(0, 'ubx', x0)
     status = solver.solve()
-    z = [solver.get(t, 'x')[1] if variant == 'x' else solver.get(t, 'u')[1] for t in stages]
+    iterate = solver.get_iterate()
+    values = iterate.x if variant == 'x' else iterate.u
+    z = [values[t][1] for t in stages]
     return status, solver.get_cost(), np.array(z)
 
 
+# variants "u" and "g" are not tested here
+@pytest.mark.parametrize("variant", ["x"])
 def test_binary_constraints(variant):
     solver = AcadosOcpSolver(create_ocp(variant, 'PARTIAL_CONDENSING_DAQP'), verbose=False)
     reference = AcadosOcpSolver(create_ocp(variant, 'FULL_CONDENSING_DAQP'), verbose=False)
@@ -154,22 +159,57 @@ def test_binary_constraints(variant):
 
     # the options of binary constraints with another QP solver: an error (not an exit of the QP solver)
     for field in ['qp_binary_horizon', 'qp_rel_subopt', 'qp_abs_subopt']:
-        try:
+        with pytest.raises(ValueError):
             reference.options_set(field, 1)
-        except ValueError:
-            continue
-        raise AssertionError(f'expected a ValueError for {field} with FULL_CONDENSING_DAQP')
+
+
+@pytest.mark.parametrize("variant", ["u", "g", "x"])
+def test_binary_sensitivities(variant):
+    """du/dx0 with the binaries fixed at their optimal values, against finite differences"""
+    ocp = create_ocp(variant, 'PARTIAL_CONDENSING_DAQP')
+    ocp.model.name = ocp.name = f'{ocp.name}_sens'
+    ocp.solver_options.hessian_approx = 'EXACT'
+    ocp.solver_options.qp_solver_ric_alg = 0
+    # the flag (for the memory of the sensitivities) requires a p_global, here unused
+    ocp.model.p_global, ocp.p_global_values = ca.SX.sym('p_global'), np.zeros(1)
+    ocp.code_gen_options.with_solution_sens_wrt_params_forw = True
+    n = 1 if variant == 'u' else 2  # number of fixed initial states
+    if n == 1:
+        c = ocp.constraints
+        c.remove_x0_elimination()
+        c.idxbx_0, c.idxbxe_0, c.lbx_0, c.ubx_0 = np.array([0]), np.array([0]), np.zeros(1), np.zeros(1)
+    solver = AcadosOcpSolver(ocp, verbose=False)
+    lo, up = VALUES[variant]
+    eps = 1e-6
+    rng = np.random.default_rng(0)
+
+    def inputs(x0):
+        status, _, z = solve(solver, variant, x0, [lo] * N, [up] * N)
+        assert status == 0, f'{variant}, x0 = {x0}: status {status}'
+        return np.array([solver.get(t, 'u') for t in range(N)]), np.round(z, 6)
+
+    compared = 0
+    for _ in range(20):
+        x0 = rng.uniform([-0.3, -0.2], [0.3, 0.2])[:n]
+        d = np.array([1.0, 0.5])[:n]
+        (u_p, z_p), (u_m, z_m), (u, z) = inputs(x0 + eps * d), inputs(x0 - eps * d), inputs(x0)
+        if np.any(z_p != z) or np.any(z_m != z) or np.max(np.abs(u_p - 2 * u + u_m)) > 1e-3 * eps:
+            continue  # (the binaries or the active constraints change)
+        solver.setup_qp_matrices_and_factorize()
+        sens = np.array(solver.eval_solution_sensitivity(list(range(N)), 'initial_state')['sens_u'])
+        error = np.max(np.abs(sens[:, :, :n] @ d - (u_p - u_m) / (2 * eps)))
+        assert error < 1e-6, f'{variant}, x0 = {x0}: sensitivity error {error}'
+        compared += 1
+    print(f'{variant}: {compared} sensitivities agree with finite differences')
+    assert compared >= 10
 
 
 def test_binary_errors():
     def expect_error(modify):
         ocp = create_ocp('u', 'PARTIAL_CONDENSING_DAQP')
         modify(ocp)
-        try:
+        with pytest.raises(ValueError):
             ocp.make_consistent()
-        except ValueError:
-            return
-        raise AssertionError('expected a ValueError')
 
     expect_error(lambda ocp: setattr(ocp.constraints, 'idxbinu', np.array([2])))  # no bound
     expect_error(lambda ocp: setattr(ocp.constraints, 'idxbing', np.array([0])))  # no general constraint
@@ -181,11 +221,8 @@ def test_binary_errors():
     for field, value in [('qp_solver_binary_horizon', 0), ('qp_solver_rel_subopt', 0.1), ('qp_solver_abs_subopt', 0.1)]:
         ocp = create_ocp('u', 'PARTIAL_CONDENSING_HPIPM')
         setattr(ocp.solver_options, field, value)
-        try:
+        with pytest.raises(ValueError):
             ocp.make_consistent()
-        except ValueError:
-            continue
-        raise AssertionError(f'expected a ValueError for {field} with PARTIAL_CONDENSING_HPIPM')
 
 
 def test_binary_options():
@@ -205,11 +242,3 @@ def test_binary_options():
     status, cost_reset, _ = solve(solver, 'u', x0, *bounds)
     assert status == 0 and np.sum(solver.get_flat_iterate().lam) > 0 and abs(cost_reset - cost_relaxed) <= 1e-8, \
         f'reset: {cost_reset} != {cost_relaxed}'
-
-
-if __name__ == '__main__':
-    test_binary_errors()
-    test_binary_options()
-    # for variant in ['u', 'g', 'x']:
-    for variant in ['x']:
-        test_binary_constraints(variant)

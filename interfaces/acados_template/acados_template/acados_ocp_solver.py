@@ -129,7 +129,7 @@ class AcadosOcpSolver:
                     dims_gnsf = copy.copy(dims)
                     nx_discr = dims.nx_discr
                     model_gnsf.x = model.x[nx_discr:]
-                    model_gnsf.u = ca.vertcat(model.u, model.x[:nx_discr]) if dims.nu_cont > dims.nu else model.u
+                    model_gnsf.u = ca.vertcat(model.u, model.x[:dims.nu_cont - dims.nu])
                     dims_gnsf.nx = dims.nx_cont
                     dims_gnsf.nu = dims.nu_cont
                     detect_gnsf_structure(model_gnsf, dims_gnsf)
@@ -149,7 +149,7 @@ class AcadosOcpSolver:
                     dims = copy.copy(ocp.dims)
                     nx_discr = ocp.dims.nx_discr
                     model.x = ocp.model.x[nx_discr:]
-                    model.u = ca.vertcat(ocp.model.u, ocp.model.x[:nx_discr]) if dims.nu_cont > dims.nu else ocp.model.u
+                    model.u = ca.vertcat(ocp.model.u, ocp.model.x[:dims.nu_cont - dims.nu])
                     dims.nx = ocp.dims.nx_cont
                     dims.nu = ocp.dims.nu_cont
                     detect_gnsf_structure(model, dims)
@@ -625,10 +625,13 @@ class AcadosOcpSolver:
 
         To obtain accurate solution sensitivities from acados, this function should be called before calling `eval_solution_sensitivity`, or `eval_adjoint_solution_sensitivity()`.
 
-        This is only implemented for HPIPM QP solver without condensing.
+        This is only implemented for HPIPM and PARTIAL_CONDENSING_DAQP without condensing.
         """
-        if self.ocp.solver_options.qp_solver not in ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM']:
-            raise NotImplementedError('This function is only implemented for PARTIAL_CONDENSING_HPIPM and FULL_CONDENSING_HPIPM!')
+        if self.ocp.solver_options.qp_solver not in ['PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+            raise NotImplementedError('This function is only implemented for PARTIAL_CONDENSING_HPIPM, FULL_CONDENSING_HPIPM and PARTIAL_CONDENSING_DAQP!')
+        opts = self.ocp.code_gen_options
+        if self.ocp.solver_options.qp_solver == 'PARTIAL_CONDENSING_DAQP' and not (opts.with_solution_sens_wrt_params_forw or opts.with_solution_sens_wrt_params_adj):
+            raise ValueError("Solution sensitivities with PARTIAL_CONDENSING_DAQP are only available if with_solution_sens_wrt_params_forw or with_solution_sens_wrt_params_adj is set to True.")
 
         self._status = getattr(self.shared_lib, f"{self.ocp.name}_acados_setup_qp_matrices_and_factorize")(self.capsule)
 
@@ -833,7 +836,7 @@ class AcadosOcpSolver:
         Computes and returns the hessian of the optimal value function w.r.t. what is specified in `with_respect_to`.
 
         .. note::  Correct computation of the optimal value hessian requires: \n
-            (1) HPIPM as QP solver, \n
+            (1) HPIPM or PARTIAL_CONDENSING_DAQP as QP solver, \n
             (2) the usage of an exact Hessian, \n
             (3) positive definiteness of the full-space Hessian if the square-root version of the Riccati recursion is used
                 OR positive definiteness of the reduced Hessian if the classic Riccati recursion is used (compare: `solver_options.qp_solver_ric_alg`), \n
@@ -918,12 +921,13 @@ class AcadosOcpSolver:
                   If stages is a scalar, the returned sensitivities are np.ndarrays of shape (nfield[stages], ngrad).
 
         .. note::  Correct computation of sensitivities requires: \n
-            (1) HPIPM as QP solver, \n
+            (1) HPIPM or PARTIAL_CONDENSING_DAQP as QP solver, \n
             (2) the usage of an exact Hessian, \n
             (3) positive definiteness of the full-space Hessian if the square-root version of the Riccati recursion is used
                 OR positive definiteness of the reduced Hessian if the classic Riccati recursion is used (compare: `solver_options.qp_solver_ric_alg`), \n
             (4) the last interaction before calling this function should involve the solution of the QP at the NLP solution.
-                This can happen as call to `solve()` with at least 1 QP being solved or `setup_qp_matrices_and_factorize()`, \n
+                This can happen as call to `solve()` with at least 1 QP being solved or `setup_qp_matrices_and_factorize()`
+                (required with DAQP and binary constraints), \n
 
         .. note:: Timing of the sensitivities computation consists of time_solution_sens_lin, time_solution_sens_solve.
         .. note:: Solution sensitivities with respect to parameters are currently implemented assuming the parameter vector p is global within the OCP, i.e. p=p_i with i=0, ..., N.
@@ -1705,6 +1709,7 @@ class AcadosOcpSolver:
             - qp_stat: vector of QP solver status for last NLP solver call
             - qp_iter: vector of QP iterations for last NLP solver call
             - qpscaling_status: status of last call to qpscaling module
+            - qp_res_stat, qp_res_eq, qp_res_ineq, qp_res_comp: vectors of QP residuals, only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - qp_residuals: residuals of last QP solve [res_stat, res_eq, res_ineq, res_comp], only available if nlp_solver_ext_qp_res is enabled and nlp_solver_type is SQP
             - lq: number of HPIPM IPM iterations using LQ factorization, only available for SQP with HPIPM
             - itref_c: number of HPIPM iterative refinement corrector steps, only available for SQP with HPIPM
@@ -1744,6 +1749,10 @@ class AcadosOcpSolver:
         fields = double_fields + int_fields + [
                   'qp_stat',
                   'qp_iter',
+                  'qp_res_stat',
+                  'qp_res_eq',
+                  'qp_res_ineq',
+                  'qp_res_comp',
                   'statistics',
                   'residuals',
                   'alpha',
@@ -1803,14 +1812,19 @@ class AcadosOcpSolver:
             else:
                 raise ValueError(f"qp_iter is not available for nlp_solver_type {self.ocp.solver_options.nlp_solver_type}.")
 
-        elif field_ == "qp_res_ineq":
+        elif field_ in ['qp_res_stat', 'qp_res_eq', 'qp_res_ineq', 'qp_res_comp']:
             if not self.ocp.solver_options.nlp_solver_ext_qp_res:
-                raise ValueError("qp_res_ineq only supported if nlp_solver_ext_qp_res is enabled.")
+                raise ValueError(f"{field_} only supported if nlp_solver_ext_qp_res is enabled.")
+            if self.ocp.solver_options.nlp_solver_type != 'SQP':
+                raise ValueError(f"{field_} only supported for SQP solver.")
             full_stats = self.get_stats('statistics')
-            if self.ocp.solver_options.nlp_solver_type == 'SQP':
-                return full_stats[10, :]
-            else:
-                raise ValueError("qp_res_ineq only supported for SQP solver.")
+            stat_idx = {
+                'qp_res_stat': 8,
+                'qp_res_eq': 9,
+                'qp_res_ineq': 10,
+                'qp_res_comp': 11,
+            }[field_]
+            return full_stats[stat_idx, :]
 
 
         elif field_ == 'alpha':

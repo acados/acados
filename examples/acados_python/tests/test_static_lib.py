@@ -36,7 +36,7 @@ def export_parametric_nlp() -> AcadosOcp:
     return ocp
 
 
-def main():
+def test_static_lib():
     ocp = export_parametric_nlp()
 
     ocp.code_gen_options.json_file = 'test_nlp.json'
@@ -46,8 +46,5 @@ def main():
     code_export_dir = ocp.code_gen_options.code_export_directory
     cmake_builder.exec(code_export_dir, verbose=True)
 
-    call(os.path.join(os.getcwd(), ocp.code_gen_options.code_export_directory, f'main_{ocp.name}'))
-
-
-if __name__ == "__main__":
-    main()
+    result = call(os.path.join(os.getcwd(), ocp.code_gen_options.code_export_directory, f'main_{ocp.name}'))
+    assert result == 0

@@ -1456,8 +1456,8 @@ classdef AcadosOcp < handle
                 end
             end
 
-            if ~ismember(opts.qp_solver_t0_init, [0, 1, 2])
-                error('qp_solver_t0_init must be one of [0, 1, 2].');
+            if ~ismember(opts.qp_solver_t0_init, [0, 1, 2, 3])
+                error('qp_solver_t0_init must be one of [0, 1, 2, 3].');
             end
 
             if opts.tau_min > 0 && isempty(strfind(opts.qp_solver, 'HPIPM'))

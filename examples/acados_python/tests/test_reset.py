@@ -5,8 +5,10 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
+
+from test_paths import add_example_paths
+
+add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver
 from pendulum_model import export_pendulum_ode_model
@@ -14,18 +16,16 @@ import numpy as np
 import scipy.linalg
 from utils import plot_pendulum
 from casadi import vertcat
+import pytest
 
 RESET_SCENARIOS = ["NaNs", "infeasible_QP", "reset_x0_bar_initialization", "reset_numerical_values", "reset_solver_options"]
 
-def main(cost_type='NONLINEAR_LS', hessian_approximation='EXACT', ext_cost_use_num_hess=0,
-         integrator_type='ERK', reset_scenarios=RESET_SCENARIOS):
+@pytest.mark.parametrize("integrator_type", ["GNSF", "ERK", "IRK"])
+@pytest.mark.parametrize("cost_type", ["EXTERNAL", "LS", "NONLINEAR_LS"])
+def test_reset(integrator_type, cost_type):
+    hessian_approximation = 'GAUSS_NEWTON'
+    ext_cost_use_num_hess = 1
     print(f"using: cost_type {cost_type}, integrator_type {integrator_type}")
-
-    for reset_scenario in reset_scenarios:
-        if reset_scenario not in RESET_SCENARIOS:
-            raise Exception(f"Unknown reset_scenario: {reset_scenario}. Possible values are {RESET_SCENARIOS}")
-    if len(reset_scenarios) == 0:
-        raise Exception("No reset scenarios given")
 
     # create ocp object to formulate the OCP
     ocp = AcadosOcp()
@@ -110,88 +110,66 @@ def main(cost_type='NONLINEAR_LS', hessian_approximation='EXACT', ext_cost_use_n
 
     ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
 
-    # ocp_solver.options_set('print_level', 2)
-    for i, reset_scenario in enumerate(RESET_SCENARIOS):
-        # ocp_solver = AcadosOcpSolver(ocp, build=i==0, generate=i==0, json_file = 'acados_ocp.json')
+    for reset_scenario in RESET_SCENARIOS:
         if reset_scenario == "NaNs":
-            # set NaNs as input to test reset() -> NOT RECOMMENDED!!!
             for i in range(N):
                 ocp_solver.set(i, 'x', np.nan * np.ones((nx,)))
                 ocp_solver.set(i, 'u', np.nan * np.ones((nu,)))
             expected_status = 1
         elif reset_scenario == "infeasible_QP":
-            # set bounds such that QP is infeasible
             ocp_solver.constraints_set(0, 'lbu', 1)
             ocp_solver.constraints_set(0, 'ubu', -1)
             expected_status = 4
-        elif reset_scenario == "reset_x0_bar_initialization":
-            expected_status = 0
         elif reset_scenario == "reset_numerical_values":
             ocp_solver.constraints_set(0, 'lbu', -2*Fmax)
             expected_status = 0
-        elif reset_scenario == "reset_solver_options":
+        elif reset_scenario == "reset_x0_bar_initialization":
+            expected_status = 0
+        else:
             ocp_solver.options_set('nlp_solver_max_iter', 1)
             expected_status = 2
 
         status = ocp_solver.solve()
-        ocp_solver.print_statistics() # encapsulates: stat = ocp_solver.get_stats("statistics")
-        if status != expected_status:
-            raise Exception(f'acados returned status {status}, although formulation is subject to {reset_scenario}.')
-        else:
-            print(f'acados returned status {status}, which is expected, since formulation is subject to {reset_scenario}.')
+        ocp_solver.print_statistics()
+        assert status == expected_status, (
+            f"{reset_scenario}: expected {expected_status}, got {status}"
+        )
 
-        # RESET
-        ocp_solver.reset(reset_numerical_values=reset_scenario=="reset_numerical_values",
-                         reset_solver_options=reset_scenario=="reset_solver_options",
-                         reset_x_to_x0_bar=reset_scenario=="reset_x0_bar_initialization")
-    
+        ocp_solver.reset(
+            reset_numerical_values=reset_scenario == "reset_numerical_values",
+            reset_solver_options=reset_scenario == "reset_solver_options",
+            reset_x_to_x0_bar=reset_scenario == "reset_x0_bar_initialization",
+        )
+
         if reset_scenario == "infeasible_QP":
             ocp_solver.constraints_set(0, 'lbu', -Fmax)
             ocp_solver.constraints_set(0, 'ubu', Fmax)
-
         elif reset_scenario == "reset_x0_bar_initialization":
-            x_iterate = ocp_solver.get_flat('x')
-            np.testing.assert_allclose(x_iterate, np.tile(x0, N+1))
-
+            np.testing.assert_allclose(
+                ocp_solver.get_flat('x'), np.tile(x0, N+1)
+            )
         elif reset_scenario == "reset_numerical_values":
-            np.testing.assert_allclose(-Fmax, ocp_solver.constraints_get(0, 'lbu'))
+            np.testing.assert_allclose(
+                -Fmax, ocp_solver.constraints_get(0, 'lbu')
+            )
 
-        if cost_type == 'EXTERNAL':
-            # NOTE: hessian is wrt [u,x]
-            if ext_cost_use_num_hess:
-                for i in range(N):
-                    ocp_solver.cost_set(i, "ext_cost_num_hess", np.diag([0.04, 4000, 4000, 0.04, 0.04, ]))
-                hess_e = np.diag([4000, 4000, 0.04, 0.04, ])
-                ocp_solver.cost_set(N, "ext_cost_num_hess", hess_e)
-                # test getter
-                np.testing.assert_allclose(hess_e, ocp_solver.cost_get(N, "ext_cost_num_hess"))
-
-
-        simX = np.zeros((N+1, nx))
-        simU = np.zeros((N, nu))
+        if cost_type == 'EXTERNAL' and ext_cost_use_num_hess:
+            for i in range(N):
+                ocp_solver.cost_set(
+                    i, "ext_cost_num_hess",
+                    np.diag([0.04, 4000, 4000, 0.04, 0.04]),
+                )
+            hess_e = np.diag([4000, 4000, 0.04, 0.04])
+            ocp_solver.cost_set(N, "ext_cost_num_hess", hess_e)
+            np.testing.assert_allclose(
+                hess_e, ocp_solver.cost_get(N, "ext_cost_num_hess")
+            )
 
         status = ocp_solver.solve()
-
         ocp_solver.print_statistics()
-        if status != 0:
-            raise Exception(f'acados returned status {status} for cost_type {cost_type}\n'
-                            f'integrator_type = {integrator_type} after testing reset with {reset_scenario}.')
+        assert status == 0, f"{reset_scenario}: solver returned {status} after reset"
 
-        # get solution
         iterate = ocp_solver.get_iterate()
-        simX[:] = iterate.x
-        simU[:] = iterate.u
-
+        assert np.asarray(iterate.x).shape == (N + 1, nx)
+        assert np.asarray(iterate.u).shape == (N, nu)
         ocp_solver.reset()
-
-if __name__ == '__main__':
-    for integrator_type in ['GNSF', 'ERK', 'IRK']:
-        for cost_type in ['EXTERNAL', 'LS', 'NONLINEAR_LS']:
-            hessian_approximation = 'GAUSS_NEWTON' # 'GAUSS_NEWTON, EXACT
-            ext_cost_use_num_hess = 1
-            main(cost_type=cost_type, hessian_approximation=hessian_approximation,
-                ext_cost_use_num_hess=ext_cost_use_num_hess, integrator_type=integrator_type,
-                reset_scenarios=RESET_SCENARIOS)
-
-    # main(cost_type='EXTERNAL', hessian_approximation='GAUSS_NEWTON',
-            # ext_cost_use_num_hess=0, integrator_type="ERK", reset_scenarios=["infeasible_QP"])

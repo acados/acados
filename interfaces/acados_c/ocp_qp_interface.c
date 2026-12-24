@@ -652,3 +652,9 @@ void ocp_qp_inf_norm_residuals(ocp_qp_dims *dims, ocp_qp_in *qp_in, ocp_qp_out *
     free(qp_res);
     free(res_ws);
 }
+
+void ocp_qp_xcond_solver_inf_norm_residuals(ocp_qp_xcond_solver_dims *dims, ocp_qp_in *qp_in,
+                                            ocp_qp_out *qp_out, double *res)
+{
+    ocp_qp_inf_norm_residuals(dims->orig_dims, qp_in, qp_out, res);
+}

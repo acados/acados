@@ -32,8 +32,9 @@ extern "C" {
  *
  * Soft constraints are soft constraints of DAQP (each slack has to soften a
  * single constraint): a slack s >= s_min with the penalty 0.5*Z*s^2 + z*s is
- * the nonnegative slack t = s - s_hat of DAQP, with s_hat = max(s_min, -z/Z),
- * the bound shifted by s_hat, and the weights rho = 1/Z and w = z + Z*s_hat.
+ * the nonnegative slack t = s - s_hat of DAQP, with s_hat = max(s_min, -z/Z)
+ * for Z > 0, the bound shifted by s_hat, and weights rho = 1/Z and w = z + Z*s_hat.
+ * For Z = 0 and z >= 0, s_hat = s_min and rho = DAQP_INF (a linear penalty).
  *
  * Binary constraints (solved by DAQP's branch and bound): binary is 0/1 per
  * constraint, in the order of DAQP's sense. binary_horizon: -1 (default) keeps
@@ -54,6 +55,8 @@ typedef struct ocp_qp_daqp_opts_
     int m_binary;  // length of binary
     int binary_horizon;  // -1: all stages, 0: relaxed, k > 0: stages t < k
     double tol_comp;  // refine the active constraints when complementarity exceeds it
+    int sensitivities;  // nonzero: memory for solution sensitivities (set before the solver is created)
+    double sens_tau;  // tau_min: smoothing of the sensitivities (0: exact; the solution itself is not smoothed)
 } ocp_qp_daqp_opts;
 
 
@@ -81,6 +84,10 @@ typedef struct ocp_qp_daqp_memory_
 
     double *xold;  // for branch and bound
     double *u;  // the array u of the workspace (branch and bound swaps work->u and work->xold)
+
+    // solution sensitivities: the seed (vectors in the format of DAQP), and the derivative of lam
+    DAQPMultistage seed;
+    double *dlam;
 
     double time_qp_solver_call;
     int iter;

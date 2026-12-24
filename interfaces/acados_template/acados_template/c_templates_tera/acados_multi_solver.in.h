@@ -84,6 +84,9 @@ typedef struct {{ name }}_solver_capsule
 {% if mocp_opts.integrator_type[jj] in ["DISCRETE", "IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] and phases_dims[jj].nx_discr > 0 %}
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *discr_dyn_phi_fun_{{ jj }};
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *discr_dyn_phi_fun_jac_ut_xt_{{ jj }};
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi *discr_dyn_phi_adj_p_{{ jj }};
+    {%- endif %}
 {%- if solver_options.hessian_approx == "EXACT" %}
     external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }};
 {%- endif %}
@@ -121,10 +124,14 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi *conl_cost_fun_{{ jj }};
     external_function_external_param_casadi *conl_cost_fun_jac_hess_{{ jj }};
+    external_function_external_param_casadi *conl_cost_grad_{{ jj }};
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
     external_function_external_param_{{ cost[jj].cost_ext_fun_type }} *ext_cost_fun_{{ jj }};
     external_function_external_param_{{ cost[jj].cost_ext_fun_type }} *ext_cost_fun_jac_{{ jj }};
     external_function_external_param_{{ cost[jj].cost_ext_fun_type }} *ext_cost_fun_jac_hess_{{ jj }};
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi *ext_cost_grad_p_{{ jj }};
+    {%- endif %}
     {% if code_gen_options.with_solution_sens_wrt_params_forw %}
     external_function_external_param_{{ cost[jj].cost_ext_fun_type }} *ext_cost_hess_xu_p_{{ jj }};
     {% endif %}
@@ -144,10 +151,14 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost_0.cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi conl_cost_0_fun;
     external_function_external_param_casadi conl_cost_0_fun_jac_hess;
+    external_function_external_param_casadi conl_cost_0_grad;
 {% elif cost_0.cost_type_0 == "EXTERNAL" %}
     external_function_external_param_{{ cost_0.cost_ext_fun_type_0 }} ext_cost_0_fun;
     external_function_external_param_{{ cost_0.cost_ext_fun_type_0 }} ext_cost_0_fun_jac;
     external_function_external_param_{{ cost_0.cost_ext_fun_type_0 }} ext_cost_0_fun_jac_hess;
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi ext_cost_0_grad_p;
+    {%- endif %}
     {% if code_gen_options.with_solution_sens_wrt_params_forw %}
     external_function_external_param_{{ cost_0.cost_ext_fun_type_0 }} ext_cost_0_params_jac;
     {% endif %}
@@ -183,10 +194,14 @@ typedef struct {{ name }}_solver_capsule
 {% elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi conl_cost_e_fun;
     external_function_external_param_casadi conl_cost_e_fun_jac_hess;
+    external_function_external_param_casadi conl_cost_e_grad;
 {% elif cost_e.cost_type_e == "EXTERNAL" %}
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }} ext_cost_e_fun;
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }} ext_cost_e_fun_jac;
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }} ext_cost_e_fun_jac_hess;
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi ext_cost_e_grad_p;
+    {%- endif %}
     {% if code_gen_options.with_solution_sens_wrt_params_forw %}
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }} ext_cost_e_params_jac;
     {% endif %}

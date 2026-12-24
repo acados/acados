@@ -5,17 +5,16 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
-import os
+from test_paths import add_example_paths
+
+add_example_paths()
 
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosSimSolver, get_quadratic_penalty_expression
 from pendulum_model import export_pendulum_ode_model
 from utils import plot_pendulum
 import numpy as np
 import scipy.linalg
-
-import itertools
+import pytest
 
 SOLVER_TOL = 1e-7
 N = 20
@@ -152,9 +151,7 @@ def run_closed_loop_experiment(soft_constr_type='bx', verbose=False, qp_solver='
         if verbose:
             acados_ocp_solver.print_statistics()
 
-        if status != 0:
-            acados_ocp_solver.print_statistics()
-            raise Exception(f'acados acados_ocp_solver returned status {status} in closed-loop problem {i}. Exiting.')
+        assert status == 0
 
         qp_iter[i] = np.sum(acados_ocp_solver.get_stats('qp_iter'))
         sqp_iter[i] = acados_ocp_solver.get_stats('sqp_iter')
@@ -166,8 +163,7 @@ def run_closed_loop_experiment(soft_constr_type='bx', verbose=False, qp_solver='
         acados_integrator.set("u", simU[i,:])
 
         status = acados_integrator.solve()
-        if status != 0:
-            raise Exception(f'acados integrator returned status {status} in closed-loop problem {i}. Exiting.')
+        assert status == 0
 
         # update state
         xcurrent = acados_integrator.get("x")
@@ -183,81 +179,51 @@ def run_closed_loop_experiment(soft_constr_type='bx', verbose=False, qp_solver='
         dt = Tf / N
         plot_pendulum(np.linspace(0, Nsim*dt, Nsim+1), Fmax, simU, simX, latexify=False)
 
-    # store results
-    np.savetxt(f'test_results/simX_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}', simX)
-    np.savetxt(f'test_results/simU_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}', simU)
-    np.savetxt(f'test_results/sqp_iter_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}', sqp_iter)
-
     print(f"\nsoft constraint example: ran formulation {soft_constr_type} with {qp_solver} successfully.\n")
     print(f"took {sqp_iter} SQP iterations and {qp_iter} QP iterations.")
 
     del acados_ocp_solver
-
-def main():
-    soft_constr_types = ['bx', 'h']
-
-    for (soft_constr_type, qp_solver) in itertools.product(soft_constr_types, QP_SOLVERS):
-        run_closed_loop_experiment(soft_constr_type=soft_constr_type, qp_solver=qp_solver)
-
-    # load reference solution
-    quadratic_penalty_only = False
-    soft_constr_type = 'bx'
-    qp_solver = 'PARTIAL_CONDENSING_HPIPM'
-    simX_ref = np.loadtxt(f'test_results/simX_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-    simU_ref = np.loadtxt(f'test_results/simU_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-    sqp_iter_ref = np.loadtxt(f'test_results/sqp_iter_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-
-    # compare
-    for (soft_constr_type, qp_solver) in itertools.product(soft_constr_types, QP_SOLVERS):
-        simX = np.loadtxt(f'test_results/simX_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-        simU = np.loadtxt(f'test_results/simU_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-        sqp_iter = np.loadtxt(f'test_results/sqp_iter_soft_formulation_{soft_constr_type}_{qp_solver}_{quadratic_penalty_only}')
-
-        error_x = np.linalg.norm(simX_ref - simX)
-        error_u = np.linalg.norm(simU_ref - simU)
-
-        error_xu = max([error_x, error_u])
-
-        print(f"soft constraint example: formulation {soft_constr_type} with {qp_solver} deviates from reference by {error_xu}")
-
-        if error_xu > TOL_CLOSED_LOOP_TEST:
-            raise Exception(f"soft constraint example: formulations should return same solution up to {TOL_CLOSED_LOOP_TEST:.2e}, got error_x {error_x}, error_u {error_u} for {soft_constr_type}, {qp_solver}")
-
-        if any(sqp_iter != sqp_iter_ref):
-            raise Exception(f"all formulations should take the same number of SQP iterations.")
-
-    print(f"soft constraint example: SUCCESS, got same solutions for equivalent formulations up to tolerance {TOL_CLOSED_LOOP_TEST:.2e}")
+    return simX, simU, sqp_iter
 
 
-def main_penalty_formulation():
-    for soft_constr_type in ['h', 'h_penalty']:
-        run_closed_loop_experiment(soft_constr_type=soft_constr_type, quadratic_penalty_only=True)
-
-    simX_ref = np.loadtxt(f'test_results/simX_soft_formulation_h_PARTIAL_CONDENSING_HPIPM_True')
-    simU_ref = np.loadtxt(f'test_results/simU_soft_formulation_h_PARTIAL_CONDENSING_HPIPM_True')
-    sqp_iter_ref = np.loadtxt(f'test_results/sqp_iter_soft_formulation_h_PARTIAL_CONDENSING_HPIPM_True')
-
-    simX = np.loadtxt(f'test_results/simX_soft_formulation_h_penalty_PARTIAL_CONDENSING_HPIPM_True')
-    simU = np.loadtxt(f'test_results/simU_soft_formulation_h_penalty_PARTIAL_CONDENSING_HPIPM_True')
-    sqp_iter = np.loadtxt(f'test_results/sqp_iter_soft_formulation_h_penalty_PARTIAL_CONDENSING_HPIPM_True')
-
-    error_x = np.linalg.norm(simX_ref - simX)
-    error_u = np.linalg.norm(simU_ref - simU)
-
-    error_xu = max([error_x, error_u])
-
-    print(f"soft constraint example: penalty formulation deviates from reference by {error_xu}")
-
-    if error_xu > TOL_CLOSED_LOOP_TEST:
-        raise Exception(f"soft constraint example: formulations should return same solution up to {TOL_CLOSED_LOOP_TEST:.2e}, got error_x {error_x}, error_u {error_u} for penalty formulation.")
-
-    if any(sqp_iter != sqp_iter_ref):
-        raise Exception(f"all formulations should take the same number of SQP iterations.")
+@pytest.fixture(scope="module")
+def soft_constraint_reference():
+    return run_closed_loop_experiment(
+        soft_constr_type="bx",
+        qp_solver="PARTIAL_CONDENSING_HPIPM",
+    )
 
 
+@pytest.mark.parametrize("soft_constr_type", ["bx", "h"])
+@pytest.mark.parametrize("qp_solver", QP_SOLVERS)
+def test_soft_constraint_formulations(
+        soft_constr_type, qp_solver, soft_constraint_reference):
+    result = run_closed_loop_experiment(
+        soft_constr_type=soft_constr_type,
+        qp_solver=qp_solver,
+    )
+    assert max(np.linalg.norm(value - reference)
+               for value, reference in zip(result[:2], soft_constraint_reference[:2])) \
+        <= TOL_CLOSED_LOOP_TEST
+    np.testing.assert_array_equal(result[2], soft_constraint_reference[2])
 
-if __name__ == "__main__":
-    if not os.path.exists(os.path.join(os.getcwd(), 'test_results')):
-        os.mkdir('test_results')
-    main_penalty_formulation()
-    main()
+
+@pytest.fixture(scope="module")
+def quadratic_penalty_reference():
+    return run_closed_loop_experiment(
+        soft_constr_type="h",
+        quadratic_penalty_only=True,
+    )
+
+
+@pytest.mark.parametrize("soft_constr_type", ["h", "h_penalty"])
+def test_quadratic_penalty_formulations(
+        soft_constr_type, quadratic_penalty_reference):
+    result = run_closed_loop_experiment(
+        soft_constr_type=soft_constr_type,
+        quadratic_penalty_only=True,
+    )
+    assert max(np.linalg.norm(value - reference)
+               for value, reference in zip(result[:2], quadratic_penalty_reference[:2])) \
+        <= TOL_CLOSED_LOOP_TEST
+    np.testing.assert_array_equal(result[2], quadratic_penalty_reference[2])

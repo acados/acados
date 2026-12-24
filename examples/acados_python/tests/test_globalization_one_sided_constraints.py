@@ -13,14 +13,14 @@
 # masked bounds must not contribute to the merit function, the funnel or the
 # step length selection.
 
-import sys
-sys.path.insert(0, '../getting_started')
-
 import numpy as np
 import casadi as ca
+import pytest
 
 from acados_template import AcadosOcp, AcadosOcpSolver, ACADOS_INFTY
-from pendulum_model import export_pendulum_ode_model
+from test_paths import load_example_module
+
+export_pendulum_ode_model = load_example_module("getting_started/pendulum_model.py").export_pendulum_ode_model
 
 N_HORIZON = 20
 FMAX = 20.0
@@ -89,28 +89,26 @@ def solve(globalization: str, infinite_bound: float, nlp_solver_type: str):
     return status, n_iter, iterate, residuals, alphas
 
 
-def main():
-    for nlp_solver_type in ['SQP', 'SQP_WITH_FEASIBLE_QP']:
-        for globalization in ['FIXED_STEP', 'MERIT_BACKTRACKING', 'FUNNEL_L1PEN_LINESEARCH']:
-            if nlp_solver_type == 'SQP_WITH_FEASIBLE_QP' and globalization != 'FUNNEL_L1PEN_LINESEARCH':
-                continue
-            status_masked, n_iter_masked, iterate_masked, res_masked, alpha_masked = solve(globalization, ACADOS_INFTY, nlp_solver_type)
-            status_finite, n_iter_finite, iterate_finite, res_finite, alpha_finite = solve(globalization, INACTIVE_BOUND, nlp_solver_type)
+@pytest.mark.parametrize(("nlp_solver_type", "globalization"), [
+    ('SQP', 'FIXED_STEP'),
+    ('SQP', 'MERIT_BACKTRACKING'),
+    ('SQP', 'FUNNEL_L1PEN_LINESEARCH'),
+    ('SQP_WITH_FEASIBLE_QP', 'FUNNEL_L1PEN_LINESEARCH'),
+])
+def test_masked_and_inactive_bounds_match(nlp_solver_type, globalization):
+    status_masked, n_iter_masked, iterate_masked, res_masked, alpha_masked = solve(globalization, ACADOS_INFTY, nlp_solver_type)
+    status_finite, n_iter_finite, iterate_finite, res_finite, alpha_finite = solve(globalization, INACTIVE_BOUND, nlp_solver_type)
 
-            assert status_masked == 0, f'{nlp_solver_type} {globalization} with masked bounds returned status {status_masked}'
-            assert status_finite == 0, f'{nlp_solver_type} {globalization} with finite bounds returned status {status_finite}'
-            assert n_iter_masked == n_iter_finite, \
-                f'{nlp_solver_type} {globalization}: {n_iter_masked} iterations with masked bounds, {n_iter_finite} with finite inactive bounds'
-            # same step sizes, i.e. the globalization took the same decisions
-            assert np.allclose(alpha_masked, alpha_finite, rtol=0.0, atol=1e-10), \
-                f'{nlp_solver_type} {globalization}: step sizes differ between masked and finite inactive bounds:\n{alpha_masked}\n{alpha_finite}'
-            # same residuals, up to the accuracy of the interior point QP solver, which treats the finite bounds
-            assert np.allclose(res_masked, res_finite, rtol=1e-4, atol=1e-6), \
-                f'{nlp_solver_type} {globalization}: residuals differ between masked and finite inactive bounds'
-            # the multipliers of the masked bounds are zero, those of the inactive bounds are numerically zero
-            assert np.allclose(np.concatenate(iterate_masked.x), np.concatenate(iterate_finite.x), atol=1e-8)
-            assert np.allclose(np.concatenate(iterate_masked.u), np.concatenate(iterate_finite.u), atol=1e-8)
-
-
-if __name__ == '__main__':
-    main()
+    assert status_masked == 0, f'{nlp_solver_type} {globalization} with masked bounds returned status {status_masked}'
+    assert status_finite == 0, f'{nlp_solver_type} {globalization} with finite bounds returned status {status_finite}'
+    assert n_iter_masked == n_iter_finite, \
+        f'{nlp_solver_type} {globalization}: {n_iter_masked} iterations with masked bounds, {n_iter_finite} with finite inactive bounds'
+    # same step sizes, i.e. the globalization took the same decisions
+    assert np.allclose(alpha_masked, alpha_finite, rtol=0.0, atol=1e-10), \
+        f'{nlp_solver_type} {globalization}: step sizes differ between masked and finite inactive bounds:\n{alpha_masked}\n{alpha_finite}'
+    # same residuals, up to the accuracy of the interior point QP solver, which treats the finite bounds
+    assert np.allclose(res_masked, res_finite, rtol=1e-4, atol=1e-6), \
+        f'{nlp_solver_type} {globalization}: residuals differ between masked and finite inactive bounds'
+    # the multipliers of the masked bounds are zero, those of the inactive bounds are numerically zero
+    assert np.allclose(np.concatenate(iterate_masked.x), np.concatenate(iterate_finite.x), atol=1e-8)
+    assert np.allclose(np.concatenate(iterate_masked.u), np.concatenate(iterate_finite.u), atol=1e-8)
