@@ -18,29 +18,29 @@
 {%- set sfun_opts = ["int:print_level"] %}
 {%- if solver_options.nlp_solver_type == "SQP_RTI" %}
   {%- if not simulink_opts.inputs.rti_phase and custom_update_filename == "" %}
-    {%- set sfun_opts = sfun_opts | concat(with="int:rti_phase") %}
+    {%- set sfun_opts = [...sfun_opts, "int:rti_phase"] %}
   {%- endif %}
-  {%- set sfun_opts = sfun_opts | concat(with="int:as_rti_level") %}
+  {%- set sfun_opts = [...sfun_opts, "int:as_rti_level"] %}
 {%- else %}
-  {%- set sfun_opts = sfun_opts | concat(with="int:nlp_solver_max_iter") %}
+  {%- set sfun_opts = [...sfun_opts, "int:nlp_solver_max_iter"] %}
 {%- endif %}
-{%- set sfun_opts = sfun_opts | concat(with=["int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"]) %}
+{%- set sfun_opts = [...sfun_opts, "int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"] %}
 {%- if solver_options.globalization == "FIXED_STEP" %}
-  {%- set sfun_opts = sfun_opts | concat(with="double:globalization_fixed_step_length") %}
+  {%- set sfun_opts = [...sfun_opts, "double:globalization_fixed_step_length"] %}
 {%- elif solver_options.globalization == "FUNNEL_L1PEN_LINESEARCH" %}
-  {%- set sfun_opts = sfun_opts | concat(with=["double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"]) %}
+  {%- set sfun_opts = [...sfun_opts, "double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"] %}
 {%- endif %}
 {%- if not simulink_opts.inputs.levenberg_marquardt %}
-  {%- set sfun_opts = sfun_opts | concat(with="double:levenberg_marquardt") %}
+  {%- set sfun_opts = [...sfun_opts, "double:levenberg_marquardt"] %}
 {%- endif %}
-{%- set sfun_opts = sfun_opts | concat(with=["bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"]) %}
+{%- set sfun_opts = [...sfun_opts, "bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"] %}
 {#- NLP tolerances are forwarded to the QP solver, so they have to come before the QP tolerances #}
-{%- set sfun_opts = sfun_opts | concat(with=["double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"]) %}
-{%- if solver_options.qp_solver is containing("HPIPM") %}
-  {%- set sfun_opts = sfun_opts | concat(with=["double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"]) %}
+{%- set sfun_opts = [...sfun_opts, "double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"] %}
+{%- if solver_options.qp_solver is containing(pat="HPIPM") %}
+  {%- set sfun_opts = [...sfun_opts, "double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"] %}
 {%- endif %}
 {%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
-  {%- set sfun_opts = sfun_opts | concat(with=["int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"]) %}
+  {%- set sfun_opts = [...sfun_opts, "int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"] %}
 {%- endif %}
 {%- set n_sfun_opts = sfun_opts | length %}
 
@@ -102,27 +102,27 @@
 
   {%- set nx_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global nx_values = nx_values | concat(with=(phases_dims[jj].nx)) %}
+      {%- set_global nx_values = [...nx_values, phases_dims[jj].nx] %}
   {%- endfor %}
   {%- set nx_max = nx_values | sort | last %}
 
   {%- set nu_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global nu_values = nu_values | concat(with=(phases_dims[jj].nu)) %}
+      {%- set_global nu_values = [...nu_values, phases_dims[jj].nu] %}
   {%- endfor %}
   {%- set nu_max = nu_values | sort | last %}
 
   {%- set np_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global np_values = np_values | concat(with=(phases_dims[jj].np)) %}
+      {%- set_global np_values = [...np_values, phases_dims[jj].np] %}
   {%- endfor %}
   {%- set np_max = np_values | sort | last %}
 
   {%- set ns_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns)) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns_0)) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns_e)) %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns] %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns_0] %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns_e] %}
   {%- endfor %}
   {%- set ns_max = ns_values | sort | last %}
 {%- endif %}
@@ -151,7 +151,7 @@ INCS = {['-I', fullfile(INC_PATH, 'blasfeo', 'include')], ...
         ['-I', fullfile(INC_PATH, 'acados')], ...
         ['-I', fullfile(INC_PATH)]};
 
-{% if solver_options.qp_solver is containing("QPOASES") %}
+{% if solver_options.qp_solver is containing(pat="QPOASES") %}
 INCS{end+1} = ['-I', fullfile(INC_PATH, 'qpOASES_e')];
 {% endif %}
 
@@ -160,22 +160,22 @@ LDFLAGS = 'LDFLAGS=$LDFLAGS';
 COMPFLAGS = 'COMPFLAGS=$COMPFLAGS';
 COMPDEFINES = 'COMPDEFINES=$COMPDEFINES';
 
-{% if solver_options.qp_solver is containing("QPOASES") %}
+{% if solver_options.qp_solver is containing(pat="QPOASES") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_QPOASES ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_QPOASES ' ];
-{%- elif solver_options.qp_solver is containing("OSQP") %}
+{%- elif solver_options.qp_solver is containing(pat="OSQP") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_OSQP ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_OSQP ' ];
-{%- elif solver_options.qp_solver is containing("CLARABEL") %}
+{%- elif solver_options.qp_solver is containing(pat="CLARABEL") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_CLARABEL ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_CLARABEL ' ];
-{%- elif solver_options.qp_solver is containing("QPDUNES") %}
+{%- elif solver_options.qp_solver is containing(pat="QPDUNES") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_QPDUNES ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_QPDUNES ' ];
-{%- elif solver_options.qp_solver is containing("DAQP") %}
+{%- elif solver_options.qp_solver is containing(pat="DAQP") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_DAQP' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_DAQP' ];
-{%- elif solver_options.qp_solver is containing("HPMPC") %}
+{%- elif solver_options.qp_solver is containing(pat="HPMPC") %}
 CFLAGS = [ CFLAGS, ' -DACADOS_WITH_HPMPC ' ];
 COMPDEFINES = [ COMPDEFINES, ' -DACADOS_WITH_HPMPC ' ];
 {% endif %}
@@ -192,10 +192,10 @@ LIBS{end+1} = '{{ code_gen_options.acados_link_libs.qpoases }}';
 LIBS{end+1} = '{{ code_gen_options.acados_link_libs.hpmpc }}';
 LIBS{end+1} = '{{ code_gen_options.acados_link_libs.osqp }}';
 {%- else %}
-    {% if solver_options.qp_solver is containing("QPOASES") %}
+    {% if solver_options.qp_solver is containing(pat="QPOASES") %}
 LIBS{end+1} = '-lqpOASES_e';
     {% endif %}
-    {% if solver_options.qp_solver is containing("DAQP") %}
+    {% if solver_options.qp_solver is containing(pat="DAQP") %}
 LIBS{end+1} = '-ldaqp';
     {% endif %}
 {%- endif %}
@@ -460,8 +460,9 @@ i_in = i_in + 1;
 
 {%- if simulink_opts.customizable_inputs %}
 {#- customizable inputs #}
-{%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
-  {%- if input_name is starting_with("sparse_parameter_") %}
+{%- for input_name in simulink_opts.customizable_input_names -%}
+  {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
+  {%- if input_name is starting_with(pat="sparse_parameter_") %}
     {% set param_length = input_spec.parameter_indices | length %}
     {% set port_name = input_name | replace(from="sparse_parameter_", to="") %}
     {% set stage_idx_0 = input_spec.stage_idx_0 %}

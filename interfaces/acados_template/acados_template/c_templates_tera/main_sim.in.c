@@ -45,7 +45,7 @@ int main()
     x_current[{{ i }}] = 0.0;
     {%- endfor %}
 
-  {% if constraints.lbx_0 %}
+  {% if constraints?.lbx_0 %}
     {%- for i in range(end=dims.nbx_0) %}
     x_current[{{ constraints.idxbx_0[i] }}] = {{ constraints.lbx_0[i] }};
     {%- endfor %}

@@ -6,7 +6,7 @@
 # Licensed under the 2-Clause BSD License.
 
 from dataclasses import dataclass, field, fields, is_dataclass, InitVar
-from typing import Any, Dict
+from typing import Any, Dict, List
 import warnings
 
 NONSUPPORTED_MOCP_INPUTS = ('y_ref', 'lg', 'ug', 'cost_W_0', 'cost_W', 'cost_W_e')
@@ -410,6 +410,7 @@ class AcadosOcpSimulinkOptions:
     zoro_iterations: int = 1
     generate_simulink_block: int = 1
     customizable_inputs: Dict[str, Any] = field(default_factory=dict)
+    customizable_input_names: List[str] = field(default_factory=list)
 
     def __post_init__(self, problem_class: str):
         if problem_class not in ('OCP', 'MOCP'):
@@ -421,6 +422,8 @@ class AcadosOcpSimulinkOptions:
 
     def _add_customizable_input(self, input_name: str, input_spec: Dict[str, Any]) -> None:
         """Register an additional customizable (e.g. sparse parameter) input port."""
+        if input_name not in self.customizable_inputs:
+            self.customizable_input_names.append(input_name)
         self.customizable_inputs[input_name] = input_spec
 
     def to_dict(self) -> Dict[str, Any]:
@@ -434,6 +437,11 @@ class AcadosOcpSimulinkOptions:
 
         if not d.get('customizable_inputs'):
             d.pop('customizable_inputs', None)
+            d.pop('customizable_input_names', None)
+        else:
+            # Preserve the stable alphabetical port order used by the
+            # former Tera map iteration and existing Simulink models.
+            d['customizable_input_names'] = sorted(d['customizable_inputs'])
 
         return d
 
@@ -515,5 +523,9 @@ class AcadosOcpSimulinkOptions:
 
         if obj.customizable_inputs is None:
             obj.customizable_inputs = {}
+        if obj.customizable_input_names is None:
+            obj.customizable_input_names = []
+        if obj.customizable_inputs and not obj.customizable_input_names:
+            obj.customizable_input_names = sorted(obj.customizable_inputs)
 
         return obj

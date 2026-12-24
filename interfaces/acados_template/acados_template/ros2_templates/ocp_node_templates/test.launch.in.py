@@ -118,7 +118,7 @@ class GeneratedNodeTest(unittest.TestCase):
     def test_set_constraints(self, proc_info):
         """Test declared constraints parameters and boundary/negative updates."""
         {%- for field, param in constraints %}
-        {%- if param and ((field is starting_with('l')) or (field is starting_with('u'))) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
+        {%- if param and ((field is starting_with(pat='l')) or (field is starting_with(pat='u'))) and (('bx_0' not in field) or (constraints.has_x0 == false)) %}
         param_name = "constraints.{{ field }}"
         expected_value = [float(v) for v in [{{- param | join(sep=', ') -}}]]
         self._check_parameter_set(param_name, expected_value)
@@ -153,7 +153,7 @@ class GeneratedNodeTest(unittest.TestCase):
         # --- Slacks ---
         {%- for field, param in cost %}
         {%- set field_l = field | lower %}
-        {%- if param and (field_l is starting_with('z')) %}
+        {%- if param and (field_l is starting_with(pat='z')) %}
         param_name = "cost.{{ field }}"
         expected_value = [float(v) for v in [{{- param | join(sep=', ') -}}]]
         self._check_parameter_set(param_name, expected_value)

@@ -42,29 +42,29 @@
 {%- set sfun_opts = ["int:print_level"] %}
 {%- if solver_options.nlp_solver_type == "SQP_RTI" %}
   {%- if not simulink_opts.inputs.rti_phase and custom_update_filename == "" %}
-    {%- set sfun_opts = sfun_opts | concat(with="int:rti_phase") %}
+    {%- set sfun_opts = [...sfun_opts, "int:rti_phase"] %}
   {%- endif %}
-  {%- set sfun_opts = sfun_opts | concat(with="int:as_rti_level") %}
+  {%- set sfun_opts = [...sfun_opts, "int:as_rti_level"] %}
 {%- else %}
-  {%- set sfun_opts = sfun_opts | concat(with="int:nlp_solver_max_iter") %}
+  {%- set sfun_opts = [...sfun_opts, "int:nlp_solver_max_iter"] %}
 {%- endif %}
-{%- set sfun_opts = sfun_opts | concat(with=["int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"]) %}
+{%- set sfun_opts = [...sfun_opts, "int:globalization_line_search_use_sufficient_descent", "int:globalization_full_step_dual", "int:globalization_use_SOC", "double:globalization_alpha_min", "double:globalization_alpha_reduction", "double:globalization_eps_sufficient_descent"] %}
 {%- if solver_options.globalization == "FIXED_STEP" %}
-  {%- set sfun_opts = sfun_opts | concat(with="double:globalization_fixed_step_length") %}
+  {%- set sfun_opts = [...sfun_opts, "double:globalization_fixed_step_length"] %}
 {%- elif solver_options.globalization == "FUNNEL_L1PEN_LINESEARCH" %}
-  {%- set sfun_opts = sfun_opts | concat(with=["double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"]) %}
+  {%- set sfun_opts = [...sfun_opts, "double:globalization_funnel_init_increase_factor", "double:globalization_funnel_init_upper_bound", "double:globalization_funnel_sufficient_decrease_factor", "double:globalization_funnel_kappa", "double:globalization_funnel_fraction_switching_condition", "double:globalization_funnel_initial_penalty_parameter"] %}
 {%- endif %}
 {%- if not simulink_opts.inputs.levenberg_marquardt %}
-  {%- set sfun_opts = sfun_opts | concat(with="double:levenberg_marquardt") %}
+  {%- set sfun_opts = [...sfun_opts, "double:levenberg_marquardt"] %}
 {%- endif %}
-{%- set sfun_opts = sfun_opts | concat(with=["bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"]) %}
+{%- set sfun_opts = [...sfun_opts, "bool:with_adaptive_levenberg_marquardt", "double:adaptive_levenberg_marquardt_lam", "double:adaptive_levenberg_marquardt_mu_min", "double:adaptive_levenberg_marquardt_mu0", "bool:warm_start_first_qp", "bool:warm_start_first_qp_from_nlp", "double:anderson_activation_threshold"] %}
 {#- NLP tolerances are forwarded to the QP solver, so they have to come before the QP tolerances #}
-{%- set sfun_opts = sfun_opts | concat(with=["double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"]) %}
-{%- if solver_options.qp_solver is containing("HPIPM") %}
-  {%- set sfun_opts = sfun_opts | concat(with=["double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"]) %}
+{%- set sfun_opts = [...sfun_opts, "double:tol_stat", "double:tol_eq", "double:tol_ineq", "double:tol_comp", "double:qp_tol_stat", "double:qp_tol_eq", "double:qp_tol_ineq", "double:qp_tol_comp", "int:qp_warm_start", "int:qp_print_level"] %}
+{%- if solver_options.qp_solver is containing(pat="HPIPM") %}
+  {%- set sfun_opts = [...sfun_opts, "double:tau_min", "double:qp_tau_min", "double:qp_mu0", "int:qp_t0_init"] %}
 {%- endif %}
 {%- if solver_options.qp_solver == "PARTIAL_CONDENSING_DAQP" %}
-  {%- set sfun_opts = sfun_opts | concat(with=["int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"]) %}
+  {%- set sfun_opts = [...sfun_opts, "int:qp_binary_horizon", "double:qp_rel_subopt", "double:qp_abs_subopt"] %}
 {%- endif %}
 {%- set n_sfun_opts = sfun_opts | length %}
 
@@ -269,27 +269,27 @@ static void apply_solver_opts_params(SimStruct *S, ocp_nlp_config *nlp_config, v
 
   {%- set nx_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global nx_values = nx_values | concat(with=(phases_dims[jj].nx)) %}
+      {%- set_global nx_values = [...nx_values, phases_dims[jj].nx] %}
   {%- endfor %}
   {%- set nx_max = nx_values | sort | last %}
 
   {%- set nu_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global nu_values = nu_values | concat(with=(phases_dims[jj].nu)) %}
+      {%- set_global nu_values = [...nu_values, phases_dims[jj].nu] %}
   {%- endfor %}
   {%- set nu_max = nu_values | sort | last %}
 
   {%- set np_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global np_values = np_values | concat(with=(phases_dims[jj].np)) %}
+      {%- set_global np_values = [...np_values, phases_dims[jj].np] %}
   {%- endfor %}
   {%- set np_max = np_values | sort | last %}
 
   {%- set ns_values = [] -%}
   {%- for jj in range(end=n_phases) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns)) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns_0)) %}
-      {%- set_global ns_values = ns_values | concat(with=(phases_dims[jj].ns_e)) %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns] %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns_0] %}
+      {%- set_global ns_values = [...ns_values, phases_dims[jj].ns_e] %}
   {%- endfor %}
   {%- set ns_max = ns_values | sort | last %}
 {%- endif %}
@@ -468,8 +468,9 @@ static void mdlInitializeSizes (SimStruct *S)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
-    {%- if input_name is starting_with("sparse_parameter") -%}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
+    {%- if input_name is starting_with(pat="sparse_parameter") -%}
       {%- set_global n_inputs = n_inputs + 1 -%}
     {%- else %}
       {{ throw(message = "only kind of supported customizable input are sparse_parameter, sparse_parameter_stagewise") }}
@@ -803,8 +804,9 @@ static void mdlInitializeSizes (SimStruct *S)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
-    {%- if input_name is starting_with("sparse_parameter") -%}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
+    {%- if input_name is starting_with(pat="sparse_parameter") -%}
       {% set param_length = input_spec.parameter_indices | length %}
       {% set port_name = input_name | replace(from="sparse_parameter_", to="") %}
       {% set stage_idx_0 = input_spec.stage_idx_0 %}
@@ -987,30 +989,30 @@ static void mdlStart(SimStruct *S)
     {%- set buffer_sizes = [nx_total, nu_total, dims_0.nbx_0, np_total, dims_0.nbx, dims_e.nbx_e, dims_0.nbu, dims_0.ng, dims_0.nh, dims_0.nh_0, dims_e.ng_e, dims_e.nh_e, ns_total] -%}
 
   {%- if dims_0.ny_0 > 0 and simulink_opts.inputs.y_ref_0 %}  {# y_ref_0 #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims_0.ny_0)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims_0.ny_0] %}
   {%- endif %}
 
 {% if problem_class == "OCP" %}
   {%- if dims.ny > 0 and solver_options.N_horizon > 1 and simulink_opts.inputs.y_ref %}  {# y_ref #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims.ny)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims.ny] %}
   {%- endif %}
   {%- if dims_e.ny_e > 0 and solver_options.N_horizon > 0 and simulink_opts.inputs.y_ref_e %}  {# y_ref_e #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims_e.ny_e)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims_e.ny_e] %}
   {%- endif %}
 
   {%- if dims_0.ny_0 > 0 and simulink_opts.inputs.cost_W_0 %}  {#- cost_W_0 #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims_0.ny_0 * dims_0.ny_0)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims_0.ny_0 * dims_0.ny_0] %}
   {%- endif %}
   {%- if dims.ny > 0 and simulink_opts.inputs.cost_W %}  {#- cost_W #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims.ny * dims.ny)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims.ny * dims.ny] %}
   {%- endif %}
   {%- if dims_e.ny_e > 0 and simulink_opts.inputs.cost_W_e %}  {#- cost_W_e #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims_e.ny_e * dims_e.ny_e)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims_e.ny_e * dims_e.ny_e] %}
   {%- endif %}
 {%- endif %}
 
   {%- if dims_0.np_global > 0 and simulink_opts.inputs.p_global %}  {#- p_global #}
-    {%- set buffer_sizes = buffer_sizes | concat(with=(dims_0.np_global)) %}
+    {%- set buffer_sizes = [...buffer_sizes, dims_0.np_global] %}
   {%- endif %}
 
     // local buffer
@@ -1526,8 +1528,9 @@ static void mdlOutputs(SimStruct *S, int_T tid)
 
 {%- if simulink_opts.customizable_inputs %}
   {#- customizable inputs #}
-  {%- for input_name, input_spec in simulink_opts.customizable_inputs -%}
-    {%- if input_name is starting_with("sparse_parameter") %}
+  {%- for input_name in simulink_opts.customizable_input_names -%}
+    {%- set input_spec = simulink_opts.customizable_inputs[input_name] -%}
+    {%- if input_name is starting_with(pat="sparse_parameter") %}
     // length of parameter_indices {{ input_spec.parameter_indices | length }}
     {%- set_global i_input = i_input + 1 %}
     {% set param_length = input_spec.parameter_indices | length %}
