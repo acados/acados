@@ -332,6 +332,9 @@ typedef struct ocp_nlp_opts
 
     bool warm_start_first_qp; // to set qp_warm_start in first iteration
     bool warm_start_first_qp_from_nlp;  // if True first QP will be initialized using values from NLP iterate, otherwise from previous QP solution.
+    int warm_start_qp_from_nlp; // if nonzero, QPs after the first SQP iteration are initialized from the NLP iterate (ux=0, lam/pi from NLP, t recomputed) and hot started
+    double warm_start_qp_lam_t_min; // lower bound for lam and t when QPs are warm started from the NLP iterate (warm_start_qp_shift = 0)
+    int warm_start_qp_shift; // QPs warm started from the NLP iterate: 2: uniform shift as in Mehrotra's starting point heuristic, in the space of general constraint rows normalized to inf-norm 1 (invariant to their scaling), 1: uniform shift in the original space, 0: bound lam and t by warm_start_qp_lam_t_min
     bool eval_residual_at_max_iter; // if convergence should be checked after last iterations or only throw max_iter reached
     bool store_iterates; // flag indicating whether intermediate iterates should be stored
 
@@ -602,6 +605,10 @@ double ocp_nlp_compute_anderson_gamma(ocp_nlp_workspace *work, ocp_qp_out *new_q
 int ocp_nlp_precompute_common(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_nlp_in *in,
             ocp_nlp_out *out, ocp_nlp_opts *opts, ocp_nlp_memory *mem, ocp_nlp_workspace *work);
 
+//
+int ocp_nlp_net_qp_equal_bound_pairs(ocp_qp_in *qp_in, ocp_qp_out *qp_out);
+//
+int ocp_nlp_shift_qp_lam_t(ocp_qp_in *qp_in, ocp_qp_out *qp_out, int row_scaled);
 //
 void ocp_nlp_initialize_qp_from_nlp(ocp_nlp_config *config, ocp_nlp_dims *dims, ocp_qp_in *qp_in,
             ocp_nlp_out *out, ocp_qp_out *qp_out);
