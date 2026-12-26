@@ -26,10 +26,12 @@ class AcadosCasadiOcp:
         Notes:
         g in CasADi is general nonlinear constraint, containing:
         - dynamic constraints/equality constraint: x_next - f(x, u, p) = 0
+        - softened bounds on u and x, hard bounds are bounds on the NLP variables
         - general linear inequality constraints: lg <= g(x,u,p) = Ax + Bu + Cp <= ug
         - general nonlinear inequality constraints: lh <= h(x, u, p) <= uh
         - convex-over-nonlinear inequality constraints: lphi <= phi(r(x, u, p)) <= uphi
          in acados formulation
+        A softened constraint lb <= c <= ub is split into lb <= c + sl and c - su <= ub.
 
         :return: nlp_dict, bounds_dict, w0 (initial guess)
         """
@@ -42,7 +44,7 @@ class AcadosCasadiOcp:
             # indices of state and control variables within w
             'x_in_w': [],
             'u_in_w': [],
-            # indices of slack variables within w, only slacks for general nonlinear constraints (h) are supported for now
+            # indices of all slack variables of a stage within w, in the order used in acados
             'sl_h_in_w': [],
             'su_h_in_w': [],
             # indices of parameters within p_nlp
@@ -56,6 +58,9 @@ class AcadosCasadiOcp:
             # indices of dual variable for variables within lam_w in casadi formulation
             'lam_bx_in_lam_w':[],
             'lam_bu_in_lam_w': [],
+            # positions of the softened bounds within bx and bu, these bounds are part of g
+            'soft_bx': [[] for _ in range(ocp.solver_options.N_horizon+1)],
+            'soft_bu': [[] for _ in range(ocp.solver_options.N_horizon+1)],
             'lam_sl_h_in_lam_w': [],
             'lam_su_h_in_lam_w': [],
             # indices of dual variable for dynamic constraints within lam_g in casadi formulation
@@ -70,6 +75,10 @@ class AcadosCasadiOcp:
             'lam_gnl_sl_in_lam_g': [[] for _ in range(ocp.solver_options.N_horizon+1)],
             'lam_gnl_su_in_lam_g': [[] for _ in range(ocp.solver_options.N_horizon+1)],
         }
+        # indices of the lower and upper bound of each constraint within g, only the softened ones for bu and bx
+        for gnl_type in ['bu', 'bx', 'g', 'h', 'phi']:
+            for side in ['l', 'u']:
+                self._index_map[f'{side}{gnl_type}_in_g'] = [[] for _ in range(ocp.solver_options.N_horizon+1)]
         self.offset_w = 0  # offset for the indices in index_map
         self.offset_gnl = 0
         self.offset_lam = 0
@@ -84,10 +93,6 @@ class AcadosCasadiOcp:
         N_horizon = solver_options.N_horizon
 
         # check what is not supported yet
-        if any([dims.nsbx, dims.nsbx_e, dims.nsbu]):
-            raise NotImplementedError("AcadosCasadiOcpSolver does not support slack variables (s) for variables (x and u) yet.")
-        if any([dims.nsg, dims.nsg_e, dims.nsphi, dims.nsphi_e]):
-            raise NotImplementedError("AcadosCasadiOcpSolver does not support slack variables (s)  for general linear and convex-over-nonlinear constraints (g, phi).")
         if dims.nz > 0:
             raise NotImplementedError("AcadosCasadiOcpSolver does not support algebraic variables (z) yet.")
         if with_casados:
@@ -100,6 +105,11 @@ class AcadosCasadiOcp:
             raise NotImplementedError("AcadosCasadiOcpSolver with single shooting does not support state bounds on stages 1, ..., N yet.")
         if ocp.solver_options.integrator_type not in ["DISCRETE", "ERK"] and not with_casados:
             raise NotImplementedError(f"AcadosCasadiOcpSolver does not support integrator_type "f"{ocp.solver_options.integrator_type} without casados.")
+
+        ### Slacks ###
+        idxs_rev_nodes, ls_nodes, us_nodes = zip(*[self._get_slack_node(i, constraints, dims) for i in range(N_horizon+1)])
+        if not multiple_shooting and any(np.any(idxs_rev['bx'] >= 0) for idxs_rev in idxs_rev_nodes):
+            raise NotImplementedError("AcadosCasadiOcpSolver with single shooting does not support soft bounds on the initial state.")
 
         ### Variables and Parameters ###
         ## List for Symbolic variables
@@ -123,17 +133,17 @@ class AcadosCasadiOcp:
             for i in range(N_horizon+1):
                 self._create_symbolic_with_bound_and_append('x', ca_symbol, xtraj_nodes,
                                                             w_sym_list, lbw_list, ubw_list, w0_list,
-                                                            x_guess, constraints,i, dims)
+                                                            x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
                 if i < N_horizon:
                     self._create_symbolic_with_bound_and_append('u', ca_symbol, utraj_nodes,
                                                       w_sym_list, lbw_list, ubw_list, w0_list,
-                                                      x_guess, constraints, i, dims)
+                                                      x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
                 self._create_symbolic_with_bound_and_append('sl', ca_symbol, sl_nodes,
                                                   w_sym_list, lbw_list, ubw_list, w0_list,
-                                                  x_guess, constraints, i, dims)
+                                                  x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
                 self._create_symbolic_with_bound_and_append('su', ca_symbol, su_nodes,
                                                   w_sym_list, lbw_list, ubw_list, w0_list,
-                                                  x_guess, constraints, i, dims)
+                                                  x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
         else: # single_shooting
             # the initial state is a parameter of the NLP, such that it can be updated
             x0_node = ca_symbol('x0', dims.nx, 1)
@@ -142,13 +152,13 @@ class AcadosCasadiOcp:
                 if i < N_horizon:
                     self._create_symbolic_with_bound_and_append('u', ca_symbol, utraj_nodes,
                                                       w_sym_list, lbw_list, ubw_list, w0_list,
-                                                      x_guess, constraints, i, dims)
+                                                      x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
                 self._create_symbolic_with_bound_and_append('sl', ca_symbol, sl_nodes,
                                                   w_sym_list, lbw_list, ubw_list, w0_list,
-                                                  x_guess, constraints, i, dims)
+                                                  x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
                 self._create_symbolic_with_bound_and_append('su', ca_symbol, su_nodes,
                                                   w_sym_list, lbw_list, ubw_list, w0_list,
-                                                  x_guess, constraints, i, dims)
+                                                  x_guess, constraints, i, dims, idxs_rev_nodes[i], ls_nodes[i], us_nodes[i])
 
         # setup parameter nodes and values
         for i in range(N_horizon+1):
@@ -239,57 +249,30 @@ class AcadosCasadiOcp:
             # Nonlinear Constraints
             constraint_dict = self._get_constraint_node(i, N_horizon, xtraj_nodes, utraj_nodes, ptraj_nodes, model, constraints, dims)
 
+            # add softened bounds on u and x
+            idxs_rev, slacks = idxs_rev_nodes[i], (sl_nodes[i], su_nodes[i])
+            for field, node, idxb, lb, ub in [('bu', utraj_nodes[i] if i < N_horizon else None, constraints.idxbu, constraints.lbu, constraints.ubu),
+                                              ('bx', xtraj_nodes[i], constraint_dict['idxbx'], constraint_dict['lbx'], constraint_dict['ubx'])]:
+                soft = np.flatnonzero(idxs_rev[field] >= 0)
+                if len(soft) > 0:
+                    lam_b = self._append_inequality(i, field, g, lbg, ubg, node[idxb[soft].tolist()], lb[soft], ub[soft], idxs_rev[field][soft], slacks, ca_symbol)
+                    self._index_map[f'soft_{field}'][i] = soft.tolist()
+                    if with_hessian:
+                        lam_g.append(lam_b)
+
             # add linear constraints
             if constraint_dict['ng'] > 0:
-                self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                         g_expr = constraint_dict['linear_constr_expr'],
-                                         lbg_expr = constraint_dict['lg'],
-                                         ubg_expr = constraint_dict['ug'],
-                                         cons_dim=constraint_dict['ng'],
-                                         gnl_type='g')
+                lam_lin = self._append_inequality(i, 'g', g, lbg, ubg, constraint_dict['linear_constr_expr'], constraint_dict['lg'], constraint_dict['ug'], idxs_rev['g'], slacks, ca_symbol)
+                if with_hessian:
+                    lam_g.append(lam_lin)
 
             # add nonlinear constraints using constraint_dict directly (no locals)
             if constraint_dict['nh'] > 0:
-                if constraint_dict['nsh'] > 0:
-                    # h_fun with slack variables
-                    soft_h_indices = constraint_dict['idxsh']
-                    hard_h_indices = np.array([h for h in range(len(constraint_dict['lh'])) if h not in constraint_dict['idxsh']])
-                    for index_in_nh in range(constraint_dict['nh']):
-                        if index_in_nh in soft_h_indices:
-                            # split slacked constraint into two constraints with slack variable
-                            index_in_soft = soft_h_indices.tolist().index(index_in_nh)
-                            self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                                     g_expr = constraint_dict['h_i_nlp_expr'][index_in_nh] + sl_nodes[i][index_in_soft],
-                                                     lbg_expr = constraint_dict['lh'][index_in_nh],
-                                                     ubg_expr = np.inf * ca.DM.ones((1, 1)),
-                                                     cons_dim=1,
-                                                     sl=True,
-                                                     gnl_type='h')
-                            self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                                     g_expr = constraint_dict['h_i_nlp_expr'][index_in_nh] - su_nodes[i][index_in_soft],
-                                                     lbg_expr = -np.inf * ca.DM.ones((1, 1)),
-                                                     ubg_expr = constraint_dict['uh'][index_in_nh],
-                                                     cons_dim=1,
-                                                     su=True,
-                                                     gnl_type='h')
-                        elif index_in_nh in hard_h_indices:
-                            self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                                     g_expr = constraint_dict['h_i_nlp_expr'][index_in_nh],
-                                                     lbg_expr = constraint_dict['lh'][index_in_nh],
-                                                     ubg_expr = constraint_dict['uh'][index_in_nh],
-                                                     cons_dim=1,
-                                                     gnl_type='h')
-                else:
-                    self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                             g_expr = constraint_dict['h_i_nlp_expr'],
-                                             lbg_expr = constraint_dict['lh'],
-                                             ubg_expr = constraint_dict['uh'],
-                                             cons_dim=constraint_dict['nh'],
-                                             gnl_type='h')
+                lam_h_rows = self._append_inequality(i, 'h', g, lbg, ubg, constraint_dict['h_i_nlp_expr'], constraint_dict['lh'], constraint_dict['uh'], idxs_rev['h'], slacks, ca_symbol)
                 if with_hessian:
                     # add hessian contribution
-                    lam_h = ca_symbol(f'lam_h_{i}', constraint_dict['nh'], 1)
-                    lam_g.append(lam_h)
+                    lam_g.append(lam_h_rows)
+                    lam_h = self._sum_soft_multipliers(lam_h_rows, idxs_rev['h'])
                     if ocp.solver_options.hessian_approx == 'EXACT' and ocp.solver_options.exact_hess_constr:
                         adj = ca.jtimes(constraint_dict['h_i_nlp_expr'], w, lam_h, True)
                         hess_l += ca.jacobian(adj, w, {"symmetric": is_casadi_SX(model.x)})
@@ -302,14 +285,9 @@ class AcadosCasadiOcp:
                 else:
                     utraj_node = ca_symbol('dummy_u', 0, 1)
                 ptraj_node = ptraj_nodes[i][:dims.np] if dims.np > 0 else ca_symbol('dummy_p', 0, 1)
-                self._append_constraints(i, 'gnl', g, lbg, ubg,
-                                         g_expr = conl_constr_fun(xtraj_nodes[i], utraj_node, ptraj_node, model.p_global),
-                                         lbg_expr = constraint_dict['lphi'],
-                                         ubg_expr = constraint_dict['uphi'],
-                                         cons_dim= constraint_dict['nphi'],
-                                         gnl_type='phi')
+                phi_i_nlp_expr = conl_constr_fun(xtraj_nodes[i], utraj_node, ptraj_node, model.p_global)
+                lam_phi = self._append_inequality(i, 'phi', g, lbg, ubg, phi_i_nlp_expr, constraint_dict['lphi'], constraint_dict['uphi'], idxs_rev['phi'], slacks, ca_symbol)
                 if with_hessian:
-                    lam_phi = ca_symbol(f'lam_phi_{i}', constraint_dict['nphi'], 1)
                     lam_g.append(lam_phi)
                     # always use CONL Hessian approximation here, disregarding inner second derivative
                     outer_hess_r = ca.vertcat(*[ca.hessian(constraint_dict['con_phi_expr'][j], constraint_dict['con_r_in_phi'])[0] for j in range(constraint_dict['nphi'])])
@@ -382,7 +360,7 @@ class AcadosCasadiOcp:
 
     def _create_symbolic_with_bound_and_append(self, _field, ca_symbol, node_list,
                                      w_sym_list, lbw_list, ubw_list, w0_list,
-                                     x_guess, constraints, i, dims):
+                                     x_guess, constraints, i, dims, idxs_rev, ls, us):
         """
         Helper function to append a node to the NLP formulation.
         """
@@ -402,7 +380,7 @@ class AcadosCasadiOcp:
         if _field == 'x':
             node_list.append(ca_symbol(f'x{i}', nx, 1))
             w_sym_list.append(node_list[i])
-            lbx, ubx = self._set_bounds_indices('x', i, constraints, dims)
+            lbx, ubx = self._set_bounds_indices('x', i, constraints, dims, idxs_rev, ls, us)
             lbw_list.append(lbx)
             ubw_list.append(ubx)
             w0_list.append(x_guess)
@@ -411,15 +389,14 @@ class AcadosCasadiOcp:
         elif _field == 'u':
             node_list.append(ca_symbol(f'u{i}', nu, 1))
             w_sym_list.append(node_list[i])
-            lbu, ubu = self._set_bounds_indices('u', i, constraints, dims)
+            lbu, ubu = self._set_bounds_indices('u', i, constraints, dims, idxs_rev, ls, us)
             lbw_list.append(lbu)
             ubw_list.append(ubu)
             w0_list.append(np.zeros((nu,)))
             self._index_map['u_in_w'].append(list(range(self.offset_w, self.offset_w + nu)))
             self.offset_w += nu
         elif _field == 'sl':
-            # TODO: specify different bounds for lsbu, lsbx, lsg, lsh ,lsphi
-            lbsl, ubsl = self._set_bounds_indices('sl', i, constraints, dims)
+            lbsl, ubsl = self._set_bounds_indices('sl', i, constraints, dims, idxs_rev, ls, us)
             lbw_list.append(lbsl)
             ubw_list.append(ubsl)
             if ns > 0:
@@ -432,7 +409,7 @@ class AcadosCasadiOcp:
                 node_list.append([])
                 self._index_map['sl_h_in_w'].append([])
         elif _field == 'su':
-            lbsu, ubsu = self._set_bounds_indices('su', i, constraints, dims)
+            lbsu, ubsu = self._set_bounds_indices('su', i, constraints, dims, idxs_rev, ls, us)
             lbw_list.append(lbsu)
             ubw_list.append(ubsu)
             if ns > 0:
@@ -467,7 +444,7 @@ class AcadosCasadiOcp:
         self._index_map['yref_in_p_nlp'].append(list(range(self.offset_p, self.offset_p + ny)))
         self.offset_p += ny
 
-    def _set_bounds_indices(self, _field, i, constraints, dims):
+    def _set_bounds_indices(self, _field, i, constraints, dims, idxs_rev, ls, us):
         """
         Helper function to set bounds and indices for the primal variables.
         """
@@ -496,28 +473,101 @@ class AcadosCasadiOcp:
         if _field == 'x':
             lb_default = -np.inf * ca.DM.ones((dims.nx, 1))
             ub_default = np.inf * ca.DM.ones((dims.nx, 1))
-            lb_default[idxbx] = lbx
-            ub_default[idxbx] = ubx
+            # softened bounds are part of g
+            hard = idxs_rev['bx'] < 0
+            lb_default[idxbx[hard]] = lbx[hard]
+            ub_default[idxbx[hard]] = ubx[hard]
             self._index_map['lam_bx_in_lam_w'].append(list(self.offset_lam + idxbx))
             self.offset_lam += dims.nx
         elif _field == 'u':
             lb_default = -np.inf * ca.DM.ones((dims.nu, 1))
             ub_default = np.inf * ca.DM.ones((dims.nu, 1))
-            lb_default[idxbu] = lbu
-            ub_default[idxbu] = ubu
+            # softened bounds are part of g
+            hard = idxs_rev['bu'] < 0
+            lb_default[idxbu[hard]] = lbu[hard]
+            ub_default[idxbu[hard]] = ubu[hard]
             self._index_map['lam_bu_in_lam_w'].append(list(self.offset_lam + idxbu))
             self.offset_lam += dims.nu
         elif _field == 'sl':
-            lb_default = 0 * ca.DM.ones((ns, 1))
+            lb_default = ca.DM(ls)
             ub_default = np.inf * ca.DM.ones((ns, 1))
             self._index_map['lam_sl_h_in_lam_w'].append(list(self.offset_lam + np.arange(ns)))
             self.offset_lam += ns
         elif _field == 'su':
-            lb_default = 0 * ca.DM.ones((ns, 1))
+            lb_default = ca.DM(us)
             ub_default = np.inf * ca.DM.ones((ns, 1))
             self._index_map['lam_su_h_in_lam_w'].append(list(self.offset_lam + np.arange(ns)))
             self.offset_lam += ns
         return lb_default, ub_default
+
+    def _get_slack_node(self, i, constraints, dims):
+        """
+        Helper function to get the slack formulation for a given stage.
+
+        :return: idxs_rev, ls, us, where idxs_rev[field] contains for each constraint in field the index of its slack, or -1 if it is hard,
+        and ls, us are the lower bounds on the slacks
+        """
+        c = constraints
+        if i == 0 and dims.N > 0:
+            n_constr = [dims.nbu, dims.nbx_0, dims.ng, dims.nh_0, dims.nphi_0]
+            idxs_rev, ls, us = c.idxs_rev_0, c.ls_0, c.us_0
+            # NOTE: bounds on x are not slacked at stage 0 in the idxs* formulation
+            idxs = [c.idxsbu, np.array([]), c.idxsg, c.idxsh_0, c.idxsphi_0]
+            ls_list, us_list = [c.lsbu, c.lsg, c.lsh_0, c.lsphi_0], [c.usbu, c.usg, c.ush_0, c.usphi_0]
+        elif i < dims.N:
+            n_constr = [dims.nbu, dims.nbx, dims.ng, dims.nh, dims.nphi]
+            idxs_rev, ls, us = c.idxs_rev, c.ls, c.us
+            idxs = [c.idxsbu, c.idxsbx, c.idxsg, c.idxsh, c.idxsphi]
+            ls_list, us_list = [c.lsbu, c.lsbx, c.lsg, c.lsh, c.lsphi], [c.usbu, c.usbx, c.usg, c.ush, c.usphi]
+        else:
+            n_constr = [0, dims.nbx_e, dims.ng_e, dims.nh_e, dims.nphi_e]
+            idxs_rev, ls, us = c.idxs_rev_e, c.ls_e, c.us_e
+            idxs = [np.array([]), c.idxsbx_e, c.idxsg_e, c.idxsh_e, c.idxsphi_e]
+            ls_list, us_list = [c.lsbx_e, c.lsg_e, c.lsh_e, c.lsphi_e], [c.usbx_e, c.usg_e, c.ush_e, c.usphi_e]
+
+        offsets = np.cumsum([0] + n_constr)
+        if is_empty(idxs_rev):
+            idxs_in_stage = np.concatenate([offset + idx for offset, idx in zip(offsets, idxs)]).astype(int)
+            idxs_rev = np.full(offsets[-1], -1)
+            idxs_rev[idxs_in_stage] = np.arange(len(idxs_in_stage))
+            ls, us = np.concatenate(ls_list), np.concatenate(us_list)
+
+        idxs_rev_dict = {field: idxs_rev[offsets[j]:offsets[j+1]].astype(int) for j, field in enumerate(['bu', 'bx', 'g', 'h', 'phi'])}
+        return idxs_rev_dict, ls, us
+
+    def _append_inequality(self, i, field, g, lbg, ubg, expr, lb, ub, idxs_rev, slacks, ca_symbol):
+        """
+        Helper function to append the constraints lb <= expr <= ub to the NLP formulation.
+        A softened constraint is split into lb <= expr + sl and expr - su <= ub.
+
+        :return: symbolic multiplier for the appended rows of g
+        """
+        offset = self.offset_gnl
+        if np.all(idxs_rev < 0):
+            self._append_constraints(i, 'gnl', g, lbg, ubg, expr, lb, ub, cons_dim=len(lb), gnl_type=field)
+        else:
+            sl, su = slacks
+            inf = np.inf * ca.DM.ones((1, 1))
+            for j, idx_slack in enumerate(idxs_rev):
+                if idx_slack < 0:
+                    self._append_constraints(i, 'gnl', g, lbg, ubg, expr[j], lb[j], ub[j], cons_dim=1, gnl_type=field)
+                else:
+                    self._append_constraints(i, 'gnl', g, lbg, ubg, expr[j] + sl[idx_slack], lb[j], inf, cons_dim=1, sl=True, gnl_type=field)
+                    self._append_constraints(i, 'gnl', g, lbg, ubg, expr[j] - su[idx_slack], -inf, ub[j], cons_dim=1, su=True, gnl_type=field)
+        return ca_symbol(f'lam_{field}_{i}', self.offset_gnl - offset, 1)
+
+    @staticmethod
+    def _sum_soft_multipliers(lam_rows, idxs_rev):
+        """
+        Helper function to get one multiplier per constraint, by adding the two multipliers of each softened constraint.
+        """
+        lam = []
+        row = 0
+        for idx_slack in idxs_rev:
+            n_rows = 1 if idx_slack < 0 else 2
+            lam.append(ca.sum1(lam_rows[row:row+n_rows]))
+            row += n_rows
+        return ca.vertcat(*lam)
 
     def _append_constraints(self, i, _field, g, lbg, ubg, g_expr, lbg_expr, ubg_expr, cons_dim, sl=False, su=False, gnl_type=None):
         """
@@ -530,9 +580,16 @@ class AcadosCasadiOcp:
             self._index_map['pi_in_lam_g'].append(list(range(self.offset_gnl, self.offset_gnl + cons_dim)))
             self.offset_gnl += cons_dim
         elif _field == 'gnl':
-            if gnl_type not in ['g', 'h', 'phi']:
-                raise ValueError(f"Invalid gnl_type: {gnl_type}. Expected 'g', 'h', or 'phi'.")
-            if not sl and not su:
+            if gnl_type not in ['bu', 'bx', 'g', 'h', 'phi']:
+                raise ValueError(f"Invalid gnl_type: {gnl_type}. Expected 'bu', 'bx', 'g', 'h', or 'phi'.")
+            indices = list(range(self.offset_gnl, self.offset_gnl + cons_dim))
+            if not su:
+                self._index_map[f'l{gnl_type}_in_g'][i].extend(indices)
+            if not sl:
+                self._index_map[f'u{gnl_type}_in_g'][i].extend(indices)
+            if gnl_type in ['bu', 'bx']:
+                self.offset_gnl += cons_dim
+            elif not sl and not su:
                 target_key = f"lam_{gnl_type}_in_lam_g"
                 self._index_map[target_key][i].extend(list(range(self.offset_gnl, self.offset_gnl + cons_dim)))
                 self._index_map['lam_gnl_in_lam_g'][i].extend(list(range(self.offset_gnl, self.offset_gnl + cons_dim)))
@@ -638,7 +695,7 @@ class AcadosCasadiOcp:
             cons_dict['lh'], cons_dict['uh'] = constraints.lh_0, constraints.uh_0
             cons_dict['lphi'], cons_dict['uphi'] = constraints.lphi_0, constraints.uphi_0
             cons_dict['ng'], cons_dict['nh'], cons_dict['nphi'] = dims.ng, dims.nh_0, dims.nphi_0
-            cons_dict['nsg'], cons_dict['nsh'], cons_dict['nsphi'], cons_dict['idxsh'] = dims.nsg, dims.nsh_0, dims.nsphi_0, constraints.idxsh_0
+            cons_dict['idxbx'], cons_dict['lbx'], cons_dict['ubx'] = constraints.idxbx_0, constraints.lbx_0, constraints.ubx_0
 
             # linear function
             if dims.ng > 0:
@@ -661,7 +718,7 @@ class AcadosCasadiOcp:
             cons_dict['lh'], cons_dict['uh'] = constraints.lh, constraints.uh
             cons_dict['lphi'], cons_dict['uphi'] = constraints.lphi, constraints.uphi
             cons_dict['ng'], cons_dict['nh'], cons_dict['nphi'] = dims.ng, dims.nh, dims.nphi
-            cons_dict['nsg'], cons_dict['nsh'], cons_dict['nsphi'], cons_dict['idxsh'] = dims.nsg, dims.nsh, dims.nsphi, constraints.idxsh
+            cons_dict['idxbx'], cons_dict['lbx'], cons_dict['ubx'] = constraints.idxbx, constraints.lbx, constraints.ubx
 
             # linear function
             if dims.ng > 0:
@@ -684,7 +741,7 @@ class AcadosCasadiOcp:
             cons_dict['lh'], cons_dict['uh'] = constraints.lh_e, constraints.uh_e
             cons_dict['lphi'], cons_dict['uphi'] = constraints.lphi_e, constraints.uphi_e
             cons_dict['ng'], cons_dict['nh'], cons_dict['nphi'] = dims.ng_e, dims.nh_e, dims.nphi_e
-            cons_dict['nsg'], cons_dict['nsh'], cons_dict['nsphi'], cons_dict['idxsh'] = dims.nsg_e, dims.nsh_e, dims.nsphi_e, constraints.idxsh_e
+            cons_dict['idxbx'], cons_dict['lbx'], cons_dict['ubx'] = constraints.idxbx_e, constraints.lbx_e, constraints.ubx_e
 
             # linear function
             if dims.ng_e > 0:
@@ -743,15 +800,18 @@ class AcadosCasadiOcp:
         - 'yref_in_p_nlp': indices of yref parameters within parameter vector p_nlp
         - 'lam_bx_in_lam_w': indices of state bounds multipliers within lam_w
         - 'lam_bu_in_lam_w': indices of input bounds multipliers within lam_w
+        - 'soft_bx', 'soft_bu': positions of the softened bounds within bx and bu, these bounds are part of g
         - 'lam_sl_h_in_lam_w': indices of sl bounds multipliers within lam_w
         - 'lam_su_h_in_lam_w': indices of su bounds multipliers within lam_w
         - 'pi_in_lam_g': indices of dynamic constraints within g in casadi formulation
-        - 'lam_g_in_lam_g': indices to linear g constraints within lam_g in casadi formulation
-        - 'lam_h_in_lam_g': indices to nonlinear h constraints within lam_g in casadi formulation
-        - 'lam_phi_in_lam_g': indices to conl phi constraints within lam_g in casadi formulation
-        - 'lam_gnl_in_lam_g': combined indices for [g, h, phi] within lam_g in casadi formulation
+        - 'lam_g_in_lam_g': indices to hard linear g constraints within lam_g in casadi formulation
+        - 'lam_h_in_lam_g': indices to hard nonlinear h constraints within lam_g in casadi formulation
+        - 'lam_phi_in_lam_g': indices to hard conl phi constraints within lam_g in casadi formulation
+        - 'lam_gnl_in_lam_g': combined indices for hard [g, h, phi] constraints within lam_g in casadi formulation
         - 'lam_gnl_sl_in_lam_g': indices to softened lower bounds of [g, h, phi] constraints within lam_g in casadi formulation
         - 'lam_gnl_su_in_lam_g': indices to softened upper bounds of [g, h, phi] constraints within lam_g in casadi formulation
+        - 'lg_in_g', 'ug_in_g', and the same for h and phi: indices of the lower and upper bound of each constraint within g
+        - 'lbx_in_g', 'ubx_in_g', and the same for bu: indices of the lower and upper bound of each softened bound within g
         """
         return self.__index_map
 

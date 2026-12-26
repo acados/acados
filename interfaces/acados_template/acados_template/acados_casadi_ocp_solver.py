@@ -254,11 +254,11 @@ class AcadosCasadiOcpSolver:
             offset = 0
             for i in range(dims.N+1):
                 if i == 0:
-                    n_lam_i = 2 * (dims.nbx_0 + dims.nbu + dims.ng + dims.nh_0 + dims.nphi_0)
+                    n_lam_i = 2 * (dims.nbx_0 + dims.nbu + dims.ng + dims.nh_0 + dims.nphi_0 + dims.ns_0)
                 elif i < dims.N:
-                    n_lam_i = 2 * (dims.nbx + dims.nbu + dims.ng + dims.nh + dims.nphi)
+                    n_lam_i = 2 * (dims.nbx + dims.nbu + dims.ng + dims.nh + dims.nphi + dims.ns)
                 elif i == dims.N:
-                    n_lam_i = 2 * (dims.nbx_e + dims.ng_e + dims.nh_e + dims.nphi_e)
+                    n_lam_i = 2 * (dims.nbx_e + dims.ng_e + dims.nh_e + dims.nphi_e + dims.ns_e)
                 self.set(i, 'lam', value_[offset : offset + n_lam_i])
                 offset += n_lam_i
         elif field_ in ['sl', 'su']:
@@ -372,14 +372,8 @@ class AcadosCasadiOcpSolver:
             # with single shooting, the initial state is a parameter and is fixed to the given value
             idxbx_0 = self.ocp.constraints.idxbx_0
             self.p[np.asarray(self.index_map['x0_in_p_nlp'])[idxbx_0]] = value_.flatten()
-        elif field == 'lbx':
-            self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'ubx':
-            self.bounds['ubx'][self.index_map['lam_bx_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'lbu':
-            self.bounds['lbx'][self.index_map['lam_bu_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'ubu':
-            self.bounds['ubx'][self.index_map['lam_bu_in_lam_w'][stage]] = value_.flatten()
+        elif field in ['lbx', 'ubx', 'lbu', 'ubu']:
+            self.constraints_set(stage, field, value_)
         elif field == 'yref':
             self.p[self.index_map['yref_in_p_nlp'][stage]] = value_.flatten()
         else:
@@ -427,52 +421,41 @@ class AcadosCasadiOcpSolver:
             raise NotImplementedError(f"Field '{field_}' is not yet implemented in cost_set().")
 
     def constraints_get(self, stage_: int, field_: str) -> np.ndarray:
-        if field_ == 'lbx':
-            return self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage_]]
-        elif field_ == 'ubx':
-            return self.bounds['ubx'][self.index_map['lam_bx_in_lam_w'][stage_]]
-        elif field_ == 'lbu':
-            return self.bounds['lbx'][self.index_map['lam_bu_in_lam_w'][stage_]]
-        elif field_ == 'ubu':
-            return self.bounds['ubx'][self.index_map['lam_bu_in_lam_w'][stage_]]
-        elif field_ == 'lg':
-            return self.bounds['lbg'][self.index_map['lam_g_in_lam_g'][stage_]]
-        elif field_ == 'ug':
-            return self.bounds['ubg'][self.index_map['lam_g_in_lam_g'][stage_]]
-        elif field_ == 'lh':
-            return self.bounds['lbg'][self.index_map['lam_h_in_lam_g'][stage_]]
-        elif field_ == 'uh':
-            return self.bounds['ubg'][self.index_map['lam_h_in_lam_g'][stage_]]
-        elif field_ == 'lphi':
-            return self.bounds['lbg'][self.index_map['lam_phi_in_lam_g'][stage_]]
-        elif field_ == 'uphi':
-            return self.bounds['ubg'][self.index_map['lam_phi_in_lam_g'][stage_]]
+        if field_ in ['lbx', 'ubx', 'lbu', 'ubu']:
+            var = field_[1:]
+            value = self.bounds[f'{field_[0]}bx'][self.index_map[f'lam_{var}_in_lam_w'][stage_]]
+            # softened bounds are part of g
+            value[self.index_map[f'soft_{var}'][stage_]] = self.bounds[f'{field_[0]}bg'][self.index_map[f'{field_}_in_g'][stage_]]
+            return value
+        elif field_ in ['lg', 'ug', 'lh', 'uh', 'lphi', 'uphi']:
+            return self.bounds[f'{field_[0]}bg'][self.index_map[f'{field_}_in_g'][stage_]]
         else:
             raise NotImplementedError(f"Field '{field_}' is not yet implemented in constraints_get().")
 
     def constraints_set(self, stage: int, field: str, value_: np.ndarray):
-        if field == 'lbx':
-            self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'ubx':
-            self.bounds['ubx'][self.index_map['lam_bx_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'lbu':
-            self.bounds['lbx'][self.index_map['lam_bu_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'ubu':
-            self.bounds['ubx'][self.index_map['lam_bu_in_lam_w'][stage]] = value_.flatten()
-        elif field == 'lg':
-            self.bounds['lbg'][self.index_map['lam_g_in_lam_g'][stage]] = value_.flatten()
-        elif field == 'ug':
-            self.bounds['ubg'][self.index_map['lam_g_in_lam_g'][stage]] = value_.flatten()
-        elif field == 'lh':
-            self.bounds['lbg'][self.index_map['lam_h_in_lam_g'][stage]] = value_.flatten()
-        elif field == 'uh':
-            self.bounds['ubg'][self.index_map['lam_h_in_lam_g'][stage]] = value_.flatten()
-        elif field == 'lphi':
-            self.bounds['lbg'][self.index_map['lam_phi_in_lam_g'][stage]] = value_.flatten()
-        elif field == 'uphi':
-            self.bounds['ubg'][self.index_map['lam_phi_in_lam_g'][stage]] = value_.flatten()
+        if field in ['lbx', 'ubx', 'lbu', 'ubu']:
+            var = field[1:]
+            indices = np.array(self.index_map[f'lam_{var}_in_lam_w'][stage], dtype=int)
+            value = np.broadcast_to(value_.flatten(), indices.shape)
+            # softened bounds are part of g
+            soft = self.index_map[f'soft_{var}'][stage]
+            self.bounds[f'{field[0]}bx'][np.delete(indices, soft)] = np.delete(value, soft)
+            self.bounds[f'{field[0]}bg'][self.index_map[f'{field}_in_g'][stage]] = value[soft]
+        elif field in ['lg', 'ug', 'lh', 'uh', 'lphi', 'uphi']:
+            self.bounds[f'{field[0]}bg'][self.index_map[f'{field}_in_g'][stage]] = value_.flatten()
         else:
             raise NotImplementedError(f"Field '{field}' is not yet implemented in constraints_set().")
+
+    def _get_constraints_indices(self, stage: int):
+        """
+        Get the indices of all constraints of a given stage within lam_w and lam_g, including softened constraints and bounds on slacks.
+        """
+        keys_w = ['lam_bx_in_lam_w', 'lam_sl_h_in_lam_w', 'lam_su_h_in_lam_w']
+        keys_g = ['lbx_in_g', 'ubx_in_g', 'lbu_in_g', 'ubu_in_g', 'lam_gnl_in_lam_g', 'lam_gnl_sl_in_lam_g', 'lam_gnl_su_in_lam_g']
+        if stage < self.ocp.dims.N:
+            keys_w.append('lam_bu_in_lam_w')
+            keys_g.append('pi_in_lam_g')
+        return sum([self.index_map[key][stage] for key in keys_w], []), sum([self.index_map[key][stage] for key in keys_g], [])
 
     def _constraints_value_get(self, stage: int):
         """
@@ -483,38 +466,15 @@ class AcadosCasadiOcpSolver:
         if self.nlp_sol is None:
             raise ValueError('No solution available. Please call solve() first.')
 
-        # create constraints value and lambda in the order as [bx, bu, bg, bh, bphi]
-        if stage < self.ocp.dims.N:
-            constraints_value = np.concatenate((self.nlp_sol_w[self.index_map['lam_bx_in_lam_w'][stage]],
-                                                self.nlp_sol_w[self.index_map['lam_bu_in_lam_w'][stage]],
-                                                self.nlp_sol_g[self.index_map['pi_in_lam_g'][stage]],
-                                                self.nlp_sol_g[self.index_map['lam_gnl_in_lam_g'][stage]])).flatten()
-            lambda_values = np.concatenate((self.nlp_sol_lam_w[self.index_map['lam_bx_in_lam_w'][stage]],
-                                            self.nlp_sol_lam_w[self.index_map['lam_bu_in_lam_w'][stage]],
-                                            self.nlp_sol_lam_g[self.index_map['pi_in_lam_g'][stage]],
-                                            self.nlp_sol_lam_g[self.index_map['lam_gnl_in_lam_g'][stage]])).flatten()
-        elif stage == self.ocp.dims.N:
-            constraints_value = np.concatenate((self.nlp_sol_w[self.index_map['lam_bx_in_lam_w'][stage]],
-                                                self.nlp_sol_g[self.index_map['lam_gnl_in_lam_g'][stage]])).flatten()
-            lambda_values = np.concatenate((self.nlp_sol_lam_w[self.index_map['lam_bx_in_lam_w'][stage]],
-                                            self.nlp_sol_lam_g[self.index_map['lam_gnl_in_lam_g'][stage]])).flatten()
-        return  constraints_value, lambda_values
+        indices_w, indices_g = self._get_constraints_indices(stage)
+        constraints_value = np.concatenate((self.nlp_sol_w[indices_w], self.nlp_sol_g[indices_g])).flatten()
+        lambda_values = np.concatenate((self.nlp_sol_lam_w[indices_w], self.nlp_sol_lam_g[indices_g])).flatten()
+        return constraints_value, lambda_values
 
     def _get_constraints_bounds(self, stage: int):
-        if stage < self.ocp.dims.N:
-            lb = ca.vertcat(self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage]],
-                            self.bounds['lbx'][self.index_map['lam_bu_in_lam_w'][stage]],
-                            self.bounds['lbg'][self.index_map['pi_in_lam_g'][stage]],
-                            self.bounds['lbg'][self.index_map['lam_gnl_in_lam_g'][stage]]).full().flatten()
-            ub = ca.vertcat(self.bounds['ubx'][self.index_map['lam_bx_in_lam_w'][stage]],
-                            self.bounds['ubx'][self.index_map['lam_bu_in_lam_w'][stage]],
-                            self.bounds['ubg'][self.index_map['pi_in_lam_g'][stage]],
-                            self.bounds['ubg'][self.index_map['lam_gnl_in_lam_g'][stage]]).full().flatten()
-        elif stage == self.ocp.dims.N:
-            lb = ca.vertcat(self.bounds['lbx'][self.index_map['lam_bx_in_lam_w'][stage]],
-                            self.bounds['lbg'][self.index_map['lam_gnl_in_lam_g'][stage]]).full().flatten()
-            ub = ca.vertcat(self.bounds['ubx'][self.index_map['lam_bx_in_lam_w'][stage]],
-                            self.bounds['ubg'][self.index_map['lam_gnl_in_lam_g'][stage]]).full().flatten()
+        indices_w, indices_g = self._get_constraints_indices(stage)
+        lb = ca.vertcat(self.bounds['lbx'][indices_w], self.bounds['lbg'][indices_g]).full().flatten()
+        ub = ca.vertcat(self.bounds['ubx'][indices_w], self.bounds['ubg'][indices_g]).full().flatten()
         return lb, ub
 
     def satisfies_strict_complementarity_stage_wise(self, stage: int, tol: Optional[float] = None) -> bool:
@@ -590,7 +550,13 @@ class AcadosCasadiOcpSolver:
         bu_lam = self.nlp_sol_lam_w[self.index_map['lam_bu_in_lam_w'][stage]] if stage < dims.N else np.empty((0, 1))
         lbu_lam = np.maximum(0, -bu_lam)
         ubu_lam = np.maximum(0, bu_lam)
-        # lambda for slack variables on h
+        # softened bounds are part of g
+        for var, lower, upper in [('bx', lbx_lam, ubx_lam), ('bu', lbu_lam, ubu_lam)]:
+            soft = self.index_map[f'soft_{var}'][stage]
+            if soft:
+                lower[soft] = -self.nlp_sol_lam_g[self.index_map[f'l{var}_in_g'][stage]]
+                upper[soft] = self.nlp_sol_lam_g[self.index_map[f'u{var}_in_g'][stage]]
+        # lambda for slack variables
         sl_h_lam = self.nlp_sol_lam_w[self.index_map['lam_sl_h_in_lam_w'][stage]]
         su_h_lam = self.nlp_sol_lam_w[self.index_map['lam_su_h_in_lam_w'][stage]]
         # lambda for constraints
@@ -640,7 +606,6 @@ class AcadosCasadiOcpSolver:
         ubx_lam = value_[offset_u+nbu:offset_u+nbu+nbx]
         ug_lam = value_[offset_u+nbu+nbx:offset_u+nbu+nbx+n_ghphi]
         offset_soft_u = 2*offset_u
-        # only slacks for h are considered. TODO: to extend
         lsg_lam = value_[offset_soft_u:offset_soft_u+ns]
         usg_lam = value_[offset_soft_u+ns:offset_soft_u+2*ns]
 
@@ -656,10 +621,15 @@ class AcadosCasadiOcpSolver:
         ug_lam_hard = ug_lam[gnl_indices]
         ug_lam_soft = ug_lam[gnl_sl_indices]
 
-        if self.multiple_shooting:
-            self.lam_x0[self.index_map['lam_bx_in_lam_w'][stage]] = ubx_lam-lbx_lam
-        if stage < dims.N:
-            self.lam_x0[self.index_map['lam_bu_in_lam_w'][stage]] = ubu_lam-lbu_lam
+        # softened bounds are part of g
+        for var, lower, upper in [('bx', lbx_lam, ubx_lam), ('bu', lbu_lam, ubu_lam)]:
+            if (var == 'bx' and not self.multiple_shooting) or (var == 'bu' and stage == dims.N):
+                continue
+            soft = self.index_map[f'soft_{var}'][stage]
+            indices = np.array(self.index_map[f'lam_{var}_in_lam_w'][stage], dtype=int)
+            self.lam_x0[np.delete(indices, soft)] = np.delete(upper-lower, soft)
+            self.lam_g0[self.index_map[f'l{var}_in_g'][stage]] = -lower[soft]
+            self.lam_g0[self.index_map[f'u{var}_in_g'][stage]] = upper[soft]
         self.lam_g0[self.index_map['lam_gnl_in_lam_g'][stage]] =  ug_lam_hard-lg_lam_hard
         self.lam_g0[self.index_map['lam_gnl_sl_in_lam_g'][stage]] = -lg_lam_soft
         self.lam_g0[self.index_map['lam_gnl_su_in_lam_g'][stage]] = ug_lam_soft
