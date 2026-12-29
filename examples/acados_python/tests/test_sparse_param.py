@@ -5,8 +5,9 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
+from test_paths import add_example_paths
+
+add_example_paths()
 
 from acados_template import AcadosSim, AcadosSimSolver, AcadosModel, sim_get_default_cmake_builder
 from utils import plot_pendulum
@@ -75,7 +76,7 @@ def export_pendulum_ode_model() -> AcadosModel:
     return model
 
 
-def sparse_param_test():
+def test_sparse_param():
     sim = AcadosSim()
 
     # model
@@ -159,15 +160,11 @@ def sparse_param_test():
         # get solution
         simX[i+1,:] = acados_integrator.get("x")
 
-    if status != 0:
-        raise Exception(f'acados returned status {status}.')
-
-    if not np.allclose(S_adj, np.array([1., 0.32978441, 1.1, 1.0644604, 0.03091267])):
-        raise Exception("adjoint sensitivities should match reference solution.")
+    assert status == 0
+    assert np.allclose(
+        S_adj,
+        np.array([1., 0.32978441, 1.1, 1.0644604, 0.03091267]),
+    )
 
     # plot results
     plot_pendulum(np.linspace(0, N*Tf, N+1), 10, np.zeros((N, nu)), simX, latexify=False)
-
-
-if __name__ == '__main__':
-    sparse_param_test()

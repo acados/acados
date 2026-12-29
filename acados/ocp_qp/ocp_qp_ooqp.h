@@ -48,7 +48,7 @@ typedef struct ocp_qp_ooqp_workspace_
     double *lambda;
     double *pi;
     double objectiveValue;
-    int *tmpInt;    // temporary vector to sort indicies sparse matrices
+    int *tmpInt;    // temporary vector to sort indices sparse matrices
     double *tmpReal;  // temporary vector to sort data of sparse matrices
     // int ierr;
 } ocp_qp_ooqp_workspace;

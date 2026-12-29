@@ -17,7 +17,7 @@ inputs:
   ros-distro:
     description: 'The ROS2 distribution to use (e.g., humble, iron).'
     required: false
-    default: 'humble'
+    default: 'jazzy'
 
 runs:
   using: 'composite'

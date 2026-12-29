@@ -93,7 +93,7 @@ def solve_maratos_problem_with_setting(setting):
         ocp.cost.cost_type_e = 'EXTERNAL'
         ocp.model.cost_expr_ext_cost_e = x1
 
-        # constarints
+        # constraints
         ocp.model.con_h_expr_0 = x1 ** 2 + x2 ** 2
         ocp.constraints.lh_0 = np.array([1.0])
         ocp.constraints.uh_0 = np.array([1.0])

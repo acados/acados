@@ -104,6 +104,7 @@ Documentation latest build: |today|
    citing/index
    installation/index
    list_of_projects/index
+   yacados/index
 
 .. toctree::
    :maxdepth: 2

@@ -34,6 +34,7 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
 
         suffix_name_fun = '_conl_cost_0_fun';
         suffix_name_fun_jac_hess = '_conl_cost_0_fun_jac_hess';
+        suffix_name_grad = '_conl_cost_0_grad';
 
     elseif strcmp(stage_type, 'path')
         yref = model.cost_r_in_psi_expr;
@@ -44,6 +45,7 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
 
         suffix_name_fun = '_conl_cost_fun';
         suffix_name_fun_jac_hess = '_conl_cost_fun_jac_hess';
+        suffix_name_grad = '_conl_cost_grad';
 
     elseif strcmp(stage_type, 'terminal')
         yref = model.cost_r_in_psi_expr_e;
@@ -54,6 +56,7 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
 
         suffix_name_fun = '_conl_cost_e_fun';
         suffix_name_fun_jac_hess = '_conl_cost_e_fun_jac_hess';
+        suffix_name_grad = '_conl_cost_e_grad';
 
         % create dummy u, z for terminal stage
         if isSX
@@ -79,6 +82,7 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
     % Set up function names
     fun_name_cost_fun = [model.name suffix_name_fun];
     fun_name_cost_fun_jac_hess = [model.name suffix_name_fun_jac_hess];
+    fun_name_cost_grad = [model.name suffix_name_grad];
 
     % Set up functions to be exported
     % inner_expr = y_expr - yref
@@ -93,6 +97,7 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
     % outer_loss_grad_fun: gradient of outer loss w.r.t. residual
     outer_grad = jacobian(outer_expr, res_expr).';
     outer_loss_grad_fun = Function('outer_loss_grad', {res_expr, t, p}, {outer_grad});
+    outer_grad_expr = outer_loss_grad_fun(inner_expr, t, p);
 
     % Compute or use custom hessian
     if isempty(custom_hess)
@@ -127,7 +132,14 @@ function generate_c_code_conl_cost(context, model, target_dir, stage_type)
 
     context.add_function_definition(fun_name_cost_fun_jac_hess, ...
         {x, u, z, yref, t, p}, ...
-        {cost_expr, outer_loss_grad_fun(inner_expr, t, p), Jt_ux_expr, Jt_z_expr, outer_hess_expr, outer_hess_is_diag}, ...
+        {cost_expr, outer_grad_expr, Jt_ux_expr, Jt_z_expr, outer_hess_expr, outer_hess_is_diag}, ...
+        target_dir, 'cost');
+
+    % gradient only: adjoint derivative, avoids inner Jacobians and outer Hessian
+    grad_uxz_expr = jtimes(inner_expr, vertcat(u, x, z), outer_grad_expr, true);
+    context.add_function_definition(fun_name_cost_grad, ...
+        {x, u, z, yref, t, p}, ...
+        {grad_uxz_expr}, ...
         target_dir, 'cost');
 
 end

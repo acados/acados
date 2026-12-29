@@ -53,6 +53,7 @@ class AcadosOcpOptions:
         self.__sim_method_newton_iter = 3
         self.__sim_method_newton_tol = 0.0
         self.__sim_method_jac_reuse = 0
+        self.__sim_method_jac_reuse_refresh_ratio = 0.0
         self.__sim_method_exploit_singly_implicit = True
         self.__shooting_nodes = None
         self.__time_steps = None
@@ -63,10 +64,10 @@ class AcadosOcpOptions:
         self.__qp_solver_tol_eq = None
         self.__qp_solver_tol_ineq = None
         self.__qp_solver_tol_comp = None
-        self.__qp_solver_iter_max = 50
+        self.__qp_solver_iter_max = None
         self.__qp_solver_cond_N = None
         self.__qp_solver_cond_block_size = None
-        self.__qp_solver_warm_start = 0
+        self.__qp_solver_warm_start = None
         self.__qp_solver_cond_ric_alg = 1
         self.__qp_solver_ric_alg = 1
         self.__qp_solver_mu0 = 0.0
@@ -140,6 +141,8 @@ class AcadosOcpOptions:
         self.__store_iterates: bool = False
         self.__timeout_max_time = 0.
         self.__timeout_heuristic = 'LAST'
+        self.__with_oscillation_detection: bool = False
+        self.__force_full_step: bool = False
         self.__with_anderson_acceleration: bool = False
         self.__anderson_activation_threshold: float = 1e1
 
@@ -175,13 +178,14 @@ class AcadosOcpOptions:
         ::
 
             HPIPM status   | acados status
-            -----------------------------------------
-            SUCCESS        | ACADOS_SUCCESS       0
-            MAXIT          | ACADOS_MAXITER       2
-            MINSTEP        | ACADOS_MINSTEP       3
-            NAN            | ACADOS_NAN           1
-            INCONS_EQ      | ACADOS_INFEASIBLE    9
-            ELSE           | ACADOS_UNKNOWN      -1
+            -------------------------------------------------
+            SUCCESS        | ACADOS_SUCCESS             0
+            MAX_ITER       | ACADOS_MAXITER             2
+            MIN_STEP       | ACADOS_MINSTEP             3
+            NAN_SOL        | ACADOS_NAN_DETECTED        1
+            INCONS_EQ      | ACADOS_INFEASIBLE          9
+            ELSE           | ACADOS_UNKNOWN            -1
+                             (e.g. FAILED_REG, the regularization of a singular Hessian failed)
 
 
         qpOASES status mapping:
@@ -782,9 +786,9 @@ class AcadosOcpOptions:
     def nlp_solver_warm_start_first_qp(self):
         """
         Flag indicating whether the first QP in an NLP solve should be warm started.
-        If the warm start should be done using the NLP iterate, see property nlp_solver_warm_start_first_qp_from_nlp.
+        If the warm start should be done using the NLP iterate, see :py:attr:`nlp_solver_warm_start_first_qp_from_nlp`.
 
-        The warm start level of the QP solver is controlled by the property qp_solver_warm_start.
+        The warm start level of the QP solver is controlled by :py:attr:`qp_solver_warm_start`.
 
         Type: bool.
         Default: False.
@@ -801,10 +805,12 @@ class AcadosOcpOptions:
     @property
     def nlp_solver_warm_start_first_qp_from_nlp(self):
         """
-        Only relevant if `nlp_solver_warm_start_first_qp` is True.
+        Only relevant if :py:attr:`nlp_solver_warm_start_first_qp` is True.
         If True first QP will be initialized using values from NLP iterate, otherwise from previous QP solution.
 
-        Note: for now only works with HPIPM and partial condensing with N = qp_solver_partial_cond_N
+        The warm start level of the QP solver is controlled by :py:attr:`qp_solver_warm_start`.
+
+        Note: for now only works with HPIPM and partial condensing with N = :py:attr:`qp_solver_cond_N`
         Type: bool.
         Default: False.
         """
@@ -905,6 +911,27 @@ class AcadosOcpOptions:
     @sim_method_jac_reuse.setter
     def sim_method_jac_reuse(self, sim_method_jac_reuse):
         self.__sim_method_jac_reuse = use_int_or_cast_to_1d_nparray(sim_method_jac_reuse, 'sim_method_jac_reuse')
+
+    @property
+    def sim_method_jac_reuse_refresh_ratio(self):
+        """
+        Fraction of the previous Newton step above which a reused jacobian
+        is evaluated and factorized again (IRK and GNSF, with sim_method_jac_reuse = 1).
+        Where the jacobian at the Newton seed differs strongly from the one at the
+        solution, the simplified iteration stalls or diverges; a refresh after a step
+        that contracted by less than this ratio restores convergence.
+        Type: float >= 0; 0.0: never refresh.
+        Default: 0.0
+        """
+        return self.__sim_method_jac_reuse_refresh_ratio
+
+    @sim_method_jac_reuse_refresh_ratio.setter
+    def sim_method_jac_reuse_refresh_ratio(self, sim_method_jac_reuse_refresh_ratio):
+        if isinstance(sim_method_jac_reuse_refresh_ratio, float) and sim_method_jac_reuse_refresh_ratio >= 0:
+            self.__sim_method_jac_reuse_refresh_ratio = sim_method_jac_reuse_refresh_ratio
+        else:
+            raise ValueError('Invalid sim_method_jac_reuse_refresh_ratio value. '
+                             'sim_method_jac_reuse_refresh_ratio must be a nonnegative float.')
 
     @property
     def sim_method_exploit_singly_implicit(self):
@@ -1021,20 +1048,22 @@ class AcadosOcpOptions:
         """
         Controls the QP solver warm start level.
         The very first QP in an NLP solve is by default not warm started, i.e. the QP warm start level for the first QP solve is set to 0.
-        To warm start also the first QP, set nlp_solver_warm_start_first_qp.
-        Also see nlp_solver_warm_start_first_qp_from_nlp.
+        To warm start also the first QP, set :py:attr:`nlp_solver_warm_start_first_qp`.
+        Also see :py:attr:`nlp_solver_warm_start_first_qp_from_nlp`.
 
         0: no warm start; 1: warm start; 2: hot start; 3: very hot start
 
         What warm/hot start means in detail depends on the QP solver being used.
 
         For HPIPM:
-        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
-        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option. NOTE: this is the same as 0, as acados resets the initial guess of primal variables to zero, as QPs have primal variables in delta space.
+
+        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`qp_solver_t0_init`.
+        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`qp_solver_t0_init`. NOTE: this is the same as 0, as acados resets the initial guess of primal variables to zero, as QPs have primal variables in delta space.
         - 2: t and lam are clipped with 0.1 from below, otherwise QP initialization is exactly what is in qp_out before
         - 3: QP initialization is exactly what is in qp_out before
 
         For DAQP and qpOASES, as common in active-set solver literature.
+
         - 0: cold
         - 1: warm
         - 2: hot
@@ -1042,10 +1071,11 @@ class AcadosOcpOptions:
         For Clarabel: does nothing
 
         For OSQP:
+
         - 0: cold
         - 1: warm
 
-        Default: 0
+        Default: None, which is 1 for active-set (DAQP, qpOASES) and 0 otherwise.
         """
         return self.__qp_solver_warm_start
 
@@ -1130,15 +1160,17 @@ class AcadosOcpOptions:
     def qp_solver_t0_init(self):
         """
         For HPIPM QP solver: Initialization scheme of lambda and t slacks within HPIPM.
-        Complementarity slackness condition: lambda * t = mu0, mu0 settable via `mu0`.
+        Complementarity slackness condition: lambda * t = mu0, mu0 settable via :py:attr:`qp_solver_mu0`.
         Values:
+
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
-        When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
+        When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start < 2.
+        NOTE: Only used if :py:attr:`qp_solver_warm_start` < 2.
 
         Type: int >= 0
         Default: 2
@@ -1147,10 +1179,10 @@ class AcadosOcpOptions:
 
     @qp_solver_t0_init.setter
     def qp_solver_t0_init(self, qp_solver_t0_init):
-        if qp_solver_t0_init in [0, 1, 2]:
+        if qp_solver_t0_init in [0, 1, 2, 3]:
             self.__qp_solver_t0_init = qp_solver_t0_init
         else:
-            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid qp_solver_t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def tau_min(self):
@@ -1158,6 +1190,11 @@ class AcadosOcpOptions:
         Minimum value for the barrier parameter tau.
         Relevant if an interior point method is used as a (sub)solver, right now this is only HPIPM.
         If no interior point method is used, this is set to 0.
+        Exception: with PARTIAL_CONDENSING_DAQP, tau_min > 0 only smooths the solution sensitivities (the QP solutions
+        stay exact). Set it only on the solver used for the sensitivities: an SQP method with it might not converge.
+        HPIPM differentiates the solution of the barrier problem. DAQP instead differentiates at the exact solution, with
+        each active inequality constraint (multiplier lam) replaced by a quadratic penalty with weight lam^2/tau_min.
+        The sensitivities of, e.g., a saturated input are then nonzero. Inactive constraints are not smoothed.
 
         Default: 0
         """
@@ -1176,6 +1213,7 @@ class AcadosOcpOptions:
         For PARTIAL_CONDENSING_DAQP with binary constraints (`idxbinu`, `idxbinx`, `idxbing`):
         the stages at which the binary constraints are enforced by branch and bound.
         Values:
+
         - -1: all stages
         - k > 0: only the stages t < k, relaxed to their ranges at the others
         - 0: relaxed at all stages (no branch and bound, with multipliers, e.g. for the AS-RTI preparation)
@@ -1252,7 +1290,7 @@ class AcadosOcpOptions:
         """
         QP solver: maximum number of iterations.
         Type: int > 0
-        Default: 50
+        Default: None, which is set to 2000 for active-set and first-order methods (DAQP, qpOASES, OSQP) and 50 otherwise.
         """
         return self.__qp_solver_iter_max
 
@@ -1278,6 +1316,49 @@ class AcadosOcpOptions:
             self.__as_rti_iter = as_rti_iter
         else:
             raise ValueError('Invalid as_rti_iter value. as_rti_iter must be a nonnegative int.')
+
+    @property
+    def with_oscillation_detection(self):
+        """
+        Flag indicating whether oscillations of the NLP residual should be detected.
+        If the residual does not decrease sufficiently over a window of iterations, a Levenberg-Marquardt damping
+        is activated, and increased on every further detection; while the residual decreases, the damping is halved.
+        Supported for nlp_solver_type SQP, SQP_WITH_FEASIBLE_QP and DDP.
+
+        Type: bool
+        Default: False
+        """
+        return self.__with_oscillation_detection
+
+    @with_oscillation_detection.setter
+    def with_oscillation_detection(self, with_oscillation_detection):
+        if not isinstance(with_oscillation_detection, bool):
+            raise TypeError('Invalid with_oscillation_detection value, must be bool.')
+        self.__with_oscillation_detection = with_oscillation_detection
+
+    @property
+    def force_full_step(self):
+        """
+        If True, the full QP step is always taken, i.e. the step size is 1.0 in every iteration.
+        This bypasses the globalization strategy specified in ``globalization``, including second-order corrections and
+        ``globalization_fixed_step_length``, as well as Anderson acceleration.
+
+        Regularization and (adaptive) Levenberg-Marquardt terms are not affected, as they define the QP and not the step size.
+
+        Only supported for nlp_solver_type SQP and SQP_WITH_FEASIBLE_QP, not for DDP and SQP_RTI.
+
+        Can be changed between solver calls using ``AcadosOcpSolver.options_set('force_full_step', value)``.
+
+        Type: bool
+        Default: False
+        """
+        return self.__force_full_step
+
+    @force_full_step.setter
+    def force_full_step(self, force_full_step):
+        if not isinstance(force_full_step, bool):
+            raise TypeError('Invalid force_full_step value, must be bool.')
+        self.__force_full_step = force_full_step
 
     @property
     def with_anderson_acceleration(self):
@@ -1623,6 +1704,7 @@ class AcadosOcpOptions:
         default: None.
 
         If None is given:
+
         - in case of FUNNEL_L1PEN_LINESEARCH, value is set to 1e-17.
         - in case of MERIT_BACKTRACKING, value is set to 0.05.
         """
@@ -1729,12 +1811,13 @@ class AcadosOcpOptions:
     @property
     def globalization_eps_sufficient_descent(self):
         """
-        Factor for sufficient descent (Armijo) conditon, see also globalization_line_search_use_sufficient_descent.
+        Factor for sufficient descent (Armijo) condition, see also globalization_line_search_use_sufficient_descent.
 
         Type: float,
         Default: None.
 
         If None is given:
+
         - in case of FUNNEL_L1PEN_LINESEARCH, value is set to 1e-6.
         - in case of MERIT_BACKTRACKING, value is set to 1e-4.
         """
@@ -2202,6 +2285,7 @@ class AcadosOcpOptions:
         Default: 0
 
         Meaning of different print levels:
+
         - Level 1: Print iteration log
         - Level 2: Print high level debug output in funnel globalization
         - Level 3: Print QP stats, print more detailed debug output in funnel, including objective values and infeasibilities.
@@ -2436,13 +2520,14 @@ class AcadosOcpQpOptions:
         ::
 
             HPIPM status   | acados status
-            -----------------------------------------
-            SUCCESS        | ACADOS_SUCCESS       0
-            MAXIT          | ACADOS_MAXITER       2
-            MINSTEP        | ACADOS_MINSTEP       3
-            NAN            | ACADOS_NAN           1
-            INCONS_EQ      | ACADOS_INFEASIBLE    9
-            ELSE           | ACADOS_UNKNOWN      -1
+            -------------------------------------------------
+            SUCCESS        | ACADOS_SUCCESS             0
+            MAX_ITER       | ACADOS_MAXITER             2
+            MIN_STEP       | ACADOS_MINSTEP             3
+            NAN_SOL        | ACADOS_NAN_DETECTED        1
+            INCONS_EQ      | ACADOS_INFEASIBLE          9
+            ELSE           | ACADOS_UNKNOWN            -1
+                             (e.g. FAILED_REG, the regularization of a singular Hessian failed)
 
 
         qpOASES status mapping:
@@ -2577,12 +2662,14 @@ class AcadosOcpQpOptions:
         0: no warm start; 1: warm start; 2: hot start; 3: very hot start
 
         For HPIPM:
-        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
-        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to t0_init option.
+
+        - 0: primal variables set to 0, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpHpipmOptions.t0_init`.
+        - 1: primal guess is kept, equality multipliers pi set to 0; for inequalities: t, lam set according to :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpHpipmOptions.t0_init`.
         - 2: t and lam are clipped with 0.1 from below, otherwise QP initialization is exactly what is in qp_out before
         - 3: QP initialization is exactly what is in qp_out before
 
         For DAQP and qpOASES, as common in active-set solver literature.
+
         - 0: cold
         - 1: warm
         - 2: hot
@@ -2590,6 +2677,7 @@ class AcadosOcpQpOptions:
         For Clarabel: does nothing
 
         For OSQP:
+
         - 0: cold
         - 1: warm
 
@@ -2685,6 +2773,7 @@ class AcadosOcpQpOptions:
         """
         Setting print level of feasibility LP based on simplex, set with_simplex_feas_detect = 1.
         Print levels:
+
             - 0: no printing,
             - 1: print warning & final report,
             - 2: print LP in, print simplex iterations and basis
@@ -2738,6 +2827,9 @@ class AcadosOcpQpOptions:
             self.cond_N = N_horizon
         if self.cond_N > N_horizon:
             raise ValueError("cond_N > N_horizon is not supported.")
+        if (self.qp_solver.startswith('PARTIAL_CONDENSING_') and N_horizon > 0
+                and self.cond_N == 0 and self.cond_block_size is None):
+            raise ValueError("cond_N = 0 requires an explicit cond_block_size for a nonzero horizon.")
 
         if self.cond_block_size is not None:
             if sum(self.cond_block_size) != N_horizon:
@@ -2771,7 +2863,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     _fields = ['hpipm_mode'] + AcadosOcpQpOptions._fields + [
                'mu0', 't0_init', 'alpha_min', 'tol_dual_gap', 'reg_prim',
                'lam_min', 't_min', 'lam0_min', 't0_min', 'tau_min',
-               'm_safe', 'pred_corr', 'comp_res_exit', 'comp_res_pred', 'split_step',
+               'm_safe', 'pred_corr', 'mehr_prob', 'comp_res_exit', 'comp_res_pred', 'split_step',
                't_lam_min', 'update_fact_exit']
     _ocp_fields = ['ric_alg', 'comp_dual_sol_eq', 'var_init_scheme']
     _double_fields = AcadosOcpQpOptions._double_fields + [
@@ -2795,6 +2887,7 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
         self.__tau_min = None
         self.__m_safe = None
         self.__pred_corr = None
+        self.__mehr_prob = None
         self.__comp_dual_sol_eq = None
         self.__comp_res_exit = None
         self.__comp_res_pred = None
@@ -2886,15 +2979,17 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
     def t0_init(self):
         """
         For HPIPM QP solver: Initialization scheme of lambda and t slacks within HPIPM.
-        Complementarity slackness condition: lambda * t = mu0, mu0 settable via `mu0`.
+        Complementarity slackness condition: lambda * t = mu0, mu0 settable via :py:attr:`mu0`.
         Values:
+
         - 0: initialize lambda = sqrt(mu0), t = sqrt(mu0)
         - 1: initialize lambda = mu0, t = 1
         - 2: heuristic for primal feasibility -> slacks init from constraint residuals (clipped with 0.1 from below), bounds and general constraints are adjusted such that soft constraints start feasible, multipliers are set as mu0/t (clipped with 0.1 from below)
+        - 3: initialize lambda = mu0^(3/4), t = mu0^(1/4)
 
-        When using larger value for tau_min, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
+        When using larger value for :py:attr:`tau_min`, it is beneficial to not use 2, as the initialization of (t, lambda) might be too far off from the central path and prevent convergence.
 
-        NOTE: Only used if qp_solver_warm_start < 2.
+        NOTE: Only used if :py:attr:`~acados_template.acados_ocp_options.AcadosOcpQpOptions.warm_start` < 2.
 
         Type: int >= 0
         Default: :code:`None`
@@ -2903,10 +2998,10 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
 
     @t0_init.setter
     def t0_init(self, t0_init):
-        if t0_init in [0, 1, 2]:
+        if t0_init in [0, 1, 2, 3]:
             self.__t0_init = t0_init
         else:
-            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2].')
+            raise ValueError('Invalid t0_init value. Must be in [0, 1, 2, 3].')
 
     @property
     def alpha_min(self):
@@ -3079,6 +3174,27 @@ class AcadosOcpQpHpipmOptions(AcadosOcpQpOptions):
             self.__pred_corr = pred_corr
         else:
             raise ValueError(f'Invalid pred_corr value. pred_corr must be in [0, 1], got {pred_corr}.')
+
+    @property
+    def mehr_prob(self):
+        """
+        HPIPM: use Mehrotra probing.
+        0: no probing,
+        1: only at iterations with regularized Hessian,
+        2: always,
+        3: heuristic, if at iterations with regularized Hessian, or if step size is short and either Hessian is ever regularized or iteration within 6.
+
+        Type: int in [0, 1, 2, 3]
+        Default: None
+        """
+        return self.__mehr_prob
+
+    @mehr_prob.setter
+    def mehr_prob(self, mehr_prob):
+        if mehr_prob in [0, 1, 2, 3]:
+            self.__mehr_prob = mehr_prob
+        else:
+            raise ValueError(f'Invalid mehr_prob value. mehr_prob must be in [1, 2, 3], got {mehr_prob}.')
 
     @property
     def comp_dual_sol_eq(self):

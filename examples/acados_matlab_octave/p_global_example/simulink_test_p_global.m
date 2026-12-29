@@ -59,7 +59,7 @@ xtraj = xtraj(:)';
 utraj = ocp_solver.get('u');
 utraj = utraj(:)';
 
-%% build s funtion
+%% build s function
 cd(ocp.code_gen_options.code_export_directory);
 make_sfun;
 cd ..;

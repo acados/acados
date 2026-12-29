@@ -8,7 +8,6 @@
 import numpy as np
 from acados_template import AcadosModel, AcadosOcp
 import casadi as ca
-from typing import Optional
 
 import sys
 sys.path.insert(0, '../chain_mass')
@@ -95,9 +94,9 @@ def cost_expr_ext_cost_e(model: AcadosModel):
 def export_parametric_ocp(
     nx: int,
     nu: int,
-    param: Optional[dict[str, np.ndarray]] = None,
+    param: dict[str, np.ndarray] | None = None,
     name: str = "lti",
-    learnable_params: Optional[list[str]] = None,
+    learnable_params: list[str] | None = None,
 ) -> AcadosOcp:
 
     if learnable_params is None:

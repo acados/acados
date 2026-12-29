@@ -5,21 +5,19 @@
 # This file is part of acados.
 #
 # Licensed under the 2-Clause BSD License.
-import sys
-
-sys.path.insert(0, '../pendulum_on_cart/common')
-
 from acados_template import AcadosOcp, AcadosOcpSolver, ACADOS_INFTY
 from pendulum_model import export_pendulum_ode_model
 import numpy as np
 import scipy.linalg
 from utils import plot_pendulum
+import pytest
 
 PLOT = False
 
-def main(constraint_variant='one_sided',
-         qp_solver='PARTIAL_CONDENSING_HPIPM',
-         qp_solver_warm_start=0):
+def run_one_sided_experiment(
+        constraint_variant='one_sided',
+        qp_solver='PARTIAL_CONDENSING_HPIPM',
+        qp_solver_warm_start=0):
 
     # create ocp object to formulate the OCP
     ocp = AcadosOcp()
@@ -113,8 +111,7 @@ def main(constraint_variant='one_sided',
     status = ocp_solver.solve()
     ocp_solver.print_statistics()
 
-    if status != expected_status:
-        raise Exception(f"expected status {expected_status}, got {status} for constraint_variant {constraint_variant}.")
+    assert status == expected_status
 
     # get solution
     iterate = ocp_solver.get_iterate()
@@ -122,7 +119,7 @@ def main(constraint_variant='one_sided',
     simU0[:] = iterate.u
     solutions = [ocp_solver.get_flat_iterate()]
 
-    lambdas = [ocp_solver.get(i, "lam") for i in range(1, N_horizon)]
+    lambdas = iterate.lam[1:N_horizon]
     for lam in lambdas:
         assert np.all(lam >= 0)
 
@@ -157,8 +154,7 @@ def main(constraint_variant='one_sided',
 
         # check solving with updated bounds
         status = ocp_solver.solve()
-        if status != 0:
-            raise Exception(f"expected status 0 after updating bounds, got {status}.")
+        assert status == 0
         lam = ocp_solver.get(stage, "lam")
         assert lam[i_infty_new] == 0
         assert lam[i_infty] >= 0
@@ -168,8 +164,7 @@ def main(constraint_variant='one_sided',
         ocp_solver.constraints_set(stage, "lbx", -ACADOS_INFTY)
         ocp_solver.constraints_set(stage, "ubu", Fmax)
         status = ocp_solver.solve()
-        if status != 0:
-            raise Exception(f"expected status 0 after restoring bounds, got {status}.")
+        assert status == 0
         lam = ocp_solver.get(stage, "lam")
         assert lam[i_infty] == 0
         assert lam[i_infty_new] >= 0
@@ -181,18 +176,34 @@ def main(constraint_variant='one_sided',
     ocp_solver = None
     return solutions
 
-if __name__ == "__main__":
-    ref_solutions = main(constraint_variant='one_sided', qp_solver='PARTIAL_CONDENSING_HPIPM')
 
-    for qp_solver in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'FULL_CONDENSING_DAQP', 'PARTIAL_CONDENSING_OSQP', 'PARTIAL_CONDENSING_CLARABEL', 'FULL_CONDENSING_QPOASES']:
-        for qp_solver_warm_start in [0, 1]:
-            for constraint_variant in ['one_sided', 'one_sided_wrong_infty']:
-                print(80*'-')
-                print(f'constraint_variant = {constraint_variant}, qp_solver = {qp_solver}, qp_solver_warm_start = {qp_solver_warm_start}')
-                solutions = main(constraint_variant=constraint_variant, qp_solver=qp_solver, qp_solver_warm_start=qp_solver_warm_start)
-                if constraint_variant == 'one_sided':
-                    for sol, sol_ref in zip(solutions, ref_solutions):
-                        diff_primal, diff_dual = (sol - sol_ref).primal_dual_inf_norm()
-                        assert diff_primal < 1e-6, f"Difference between primal variables is {diff_primal}"
+@pytest.fixture(scope="module")
+def reference_solutions():
+    return run_one_sided_experiment()
 
-    # main(constraint_variant='one_sided', qp_solver='PARTIAL_CONDENSING_HPIPM')
+
+QP_SOLVERS = [
+    'FULL_CONDENSING_HPIPM',
+    'PARTIAL_CONDENSING_HPIPM',
+    'FULL_CONDENSING_DAQP',
+    'PARTIAL_CONDENSING_OSQP',
+    'PARTIAL_CONDENSING_CLARABEL',
+    'FULL_CONDENSING_QPOASES',
+]
+
+
+@pytest.mark.parametrize("qp_solver", QP_SOLVERS)
+@pytest.mark.parametrize("qp_solver_warm_start", [0, 1])
+@pytest.mark.parametrize(
+    "constraint_variant", ["one_sided", "one_sided_wrong_infty"])
+def test_one_sided_constraints(
+        constraint_variant, qp_solver, qp_solver_warm_start, reference_solutions):
+    solutions = run_one_sided_experiment(
+        constraint_variant=constraint_variant,
+        qp_solver=qp_solver,
+        qp_solver_warm_start=qp_solver_warm_start,
+    )
+    if constraint_variant == 'one_sided':
+        for solution, reference in zip(solutions, reference_solutions):
+            diff_primal, _ = (solution - reference).primal_dual_inf_norm()
+            assert diff_primal < 1e-6

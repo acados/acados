@@ -8,7 +8,7 @@
 from __future__ import annotations
 import os, json, hashlib, warnings
 import numpy as np
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING
 from copy import deepcopy
 import casadi as ca
 from .acados_model import AcadosModel
@@ -60,6 +60,7 @@ class AcadosSimOptions:
         self.__output_z = True
         self.__exact_z_output = False
         self.__sim_method_jac_reuse = 0
+        self.__sim_method_jac_reuse_refresh_ratio = 0.0
         self.__exploit_singly_implicit = True
         self.__with_batch_functionality: bool = False
 
@@ -216,6 +217,27 @@ class AcadosSimOptions:
             raise ValueError('Invalid sim_method_jac_reuse value. sim_method_jac_reuse must be 0 or 1.')
 
     @property
+    def sim_method_jac_reuse_refresh_ratio(self):
+        """
+        Fraction of the previous Newton step above which a reused jacobian
+        is evaluated and factorized again (IRK and GNSF, with sim_method_jac_reuse = 1).
+        Where the jacobian at the Newton seed differs strongly from the one at the
+        solution, the simplified iteration stalls or diverges; a refresh after a step
+        that contracted by less than this ratio restores convergence.
+        Type: float >= 0; 0.0: never refresh.
+        Default: 0.0
+        """
+        return self.__sim_method_jac_reuse_refresh_ratio
+
+    @sim_method_jac_reuse_refresh_ratio.setter
+    def sim_method_jac_reuse_refresh_ratio(self, sim_method_jac_reuse_refresh_ratio):
+        if isinstance(sim_method_jac_reuse_refresh_ratio, float) and sim_method_jac_reuse_refresh_ratio >= 0:
+            self.__sim_method_jac_reuse_refresh_ratio = sim_method_jac_reuse_refresh_ratio
+        else:
+            raise ValueError('Invalid sim_method_jac_reuse_refresh_ratio value. '
+                             'sim_method_jac_reuse_refresh_ratio must be a nonnegative float.')
+
+    @property
     def exploit_singly_implicit(self):
         """Boolean determining if jacobians are reused in singly implicit methods (True or False). Default: True"""
         return self.__exploit_singly_implicit
@@ -302,7 +324,7 @@ class AcadosSim:
     code_gen_opts = RemovedAttribute("AcadosSim.code_gen_options")
 
     def __init__(self,
-            acados_lib_path: Optional[str] = None,
+            acados_lib_path: str | None = None,
             ):
 
 
@@ -324,7 +346,7 @@ class AcadosSim:
         self.__parameter_values = np.array([])
         self.__problem_class = 'SIM'
 
-        self.__ros_opts: Optional[AcadosSimRosOptions] = None
+        self.__ros_opts: AcadosSimRosOptions | None = None
 
         if acados_lib_path is not None:
             self.code_gen_options.acados_lib_path = acados_lib_path
@@ -363,7 +385,7 @@ class AcadosSim:
                             f'Expected numpy array, got {type(parameter_values)}.')
 
     @property
-    def ros_opts(self) -> Optional[AcadosSimRosOptions]:
+    def ros_opts(self) -> AcadosSimRosOptions | None:
         """Options to configure ROS 2 nodes and topics."""
         return self.__ros_opts
 
@@ -637,6 +659,7 @@ class AcadosSim:
         sim.solver_options.newton_tol = ocp.solver_options.sim_method_newton_tol
 
         sim.solver_options.sim_method_jac_reuse = ocp.solver_options.sim_method_jac_reuse[0]
+        sim.solver_options.sim_method_jac_reuse_refresh_ratio = ocp.solver_options.sim_method_jac_reuse_refresh_ratio
         sim.name = ocp.name + '_sim'
 
         sim.code_gen_options = deepcopy(ocp.code_gen_options)

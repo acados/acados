@@ -805,7 +805,7 @@ void ocp_qp_clarabel_opts_set(void *config_, void *opts_, const char *field, voi
     if (!opts->first_run)
     {
 #ifndef ACADOS_SILENT
-        printf("\nWARNING: ocp_qp_clarabel_opts_set: attempting to set field: %s. However, options cannot be changed after first run, option is NOT updated. \n", field);
+        printf("\nWARNING: ocp_qp_clarabel_opts_set: setting field %s after the first solver call is not implemented, option is NOT updated.\n", field);
 #endif
         return;
     }

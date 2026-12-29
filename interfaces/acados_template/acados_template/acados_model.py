@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, Tuple, List
 import inspect, warnings
 
 import casadi as ca
@@ -775,7 +774,10 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess(self):
-        """CasADi expression for custom hessian (only for external cost);
+        """CasADi expression for custom hessian (only for external cost).
+        Either the Hessian wrt (u, x), of shape (nu+nx, nu+nx), in which case the terms involving
+        algebraic variables z are computed exactly, or, with algebraic variables, the Hessian wrt (u, x, z),
+        of shape (nu+nx+nz, nu+nx+nz).
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess
@@ -786,7 +788,7 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess_e(self):
-        """CasADi expression for custom hessian (only for external cost), terminal;
+        """CasADi expression for custom hessian (only for external cost), terminal, of shape (nx, nx);
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess_e
@@ -797,7 +799,10 @@ class AcadosModel():
 
     @property
     def cost_expr_ext_cost_custom_hess_0(self):
-        """CasADi expression for custom hessian (only for external cost), initial;
+        """CasADi expression for custom hessian (only for external cost), initial.
+        Either the Hessian wrt (u, x), of shape (nu+nx, nu+nx), in which case the terms involving
+        algebraic variables z are computed exactly, or, with algebraic variables, the Hessian wrt (u, x, z),
+        of shape (nu+nx+nz, nu+nx+nz).
         Default: :code:`[]`
         """
         return self.__cost_expr_ext_cost_custom_hess_0
@@ -1023,7 +1028,7 @@ class AcadosModel():
             raise ValueError(f"Jacobian of f_impl[nx:] with respect to xdot should be zero, got\n{jac_xdot}")
 
 
-    def make_consistent(self, dims: Union[AcadosOcpDims, AcadosSimDims], mixed_dynamics: bool = False) -> None:
+    def make_consistent(self, dims: AcadosOcpDims | AcadosSimDims, mixed_dynamics: bool = False) -> None:
 
         if self.name is None:
             raise ValueError("Please set AcadosModel.name, got None.")
@@ -1076,17 +1081,27 @@ class AcadosModel():
 
             if dims.nx_cont == 0:
                 dims.nu_cont = dims.nu
-            elif not is_empty(self.f_impl_expr):
-                jac_x = ca.jacobian(self.f_impl_expr, self.x)
-                depends_on_discrete_states = jac_x[:, :dims.nx_discr].sparsity().nnz() > 0
-                dims.nu_cont = dims.nu + dims.nx_discr if depends_on_discrete_states else dims.nu
-            elif self.gnsf_model is not None:
-                dims.nu_cont = casadi_length(self.gnsf_model.u)
-                if not dims.nu <= dims.nu_cont <= dims.nu + dims.nx_discr:
-                    raise ValueError(
-                        "With mixed dynamics, gnsf_model.u must contain model.u and "
-                        "between zero and nx_discr discrete-state inputs."
-                    )
+            elif not is_empty(self.f_impl_expr) or self.gnsf_model is not None:
+                # the continuous dynamics get (u, x_discr[:k]) as controls, where x_discr[:k] is the
+                # shortest prefix of the discrete states that contains all discrete states f_impl depends on
+                n_discr_inputs = 0
+                if not is_empty(self.f_impl_expr):
+                    jac_x = ca.jacobian(self.f_impl_expr, self.x)
+                    discrete_state_cols = jac_x[:, :dims.nx_discr].sparsity().get_col()
+                    if discrete_state_cols:
+                        n_discr_inputs = max(discrete_state_cols) + 1
+
+                if self.gnsf_model is None:
+                    dims.nu_cont = dims.nu + n_discr_inputs
+                else:
+                    # an existing gnsf_model fixes the inputs, which may be a longer prefix than necessary
+                    dims.nu_cont = casadi_length(self.gnsf_model.u)
+                    if not dims.nu + n_discr_inputs <= dims.nu_cont <= dims.nu + dims.nx_discr:
+                        raise ValueError(
+                            "With mixed dynamics, gnsf_model.u must contain model.u and the first k discrete states, "
+                            f"with {n_discr_inputs} <= k <= nx_discr = {dims.nx_discr}, "
+                            f"got gnsf_model.u of length {dims.nu_cont} with nu = {dims.nu}."
+                        )
             else:
                 raise ValueError(
                     "With mixed dynamics, model.f_impl_expr must be provided unless "
@@ -1161,7 +1176,7 @@ class AcadosModel():
         return
 
 
-    def substitute(self, var: Union[ca.SX, ca.MX], expr_new: Union[ca.SX, ca.MX]) -> None:
+    def substitute(self, var: ca.SX | ca.MX, expr_new: ca.SX | ca.MX) -> None:
         """
         Substitutes the variables var with expr_new in all symbolic CasADi expressions within AcadosModel
         """
@@ -1254,7 +1269,7 @@ class AcadosModel():
         self.disc_dyn_expr = rk_fun(self.x, up, dt)
 
 
-    def serialize(self) -> Tuple[str, List[str]]:
+    def serialize(self) -> tuple[str, list[str]]:
         """
         Serialize the CasADi expressions.
         """

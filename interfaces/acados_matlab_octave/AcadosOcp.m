@@ -1456,8 +1456,8 @@ classdef AcadosOcp < handle
                 end
             end
 
-            if ~ismember(opts.qp_solver_t0_init, [0, 1, 2])
-                error('qp_solver_t0_init must be one of [0, 1, 2].');
+            if ~ismember(opts.qp_solver_t0_init, [0, 1, 2, 3])
+                error('qp_solver_t0_init must be one of [0, 1, 2, 3].');
             end
 
             if opts.tau_min > 0 && isempty(strfind(opts.qp_solver, 'HPIPM'))
@@ -1479,6 +1479,20 @@ classdef AcadosOcp < handle
                 if strcmp(opts.nlp_solver_type, "SQP_RTI")
                     error('qpscaling_scale_constraints and qpscaling_scale_objective not supported for SQP_RTI solver.');
                 end
+            end
+
+            % QP solver defaults
+            active_set = ~isempty(strfind(opts.qp_solver, 'DAQP')) || ~isempty(strfind(opts.qp_solver, 'QPOASES'));
+            first_order = strcmp(opts.qp_solver, 'PARTIAL_CONDENSING_OSQP');
+            if isempty(opts.qp_solver_iter_max)
+                if active_set || first_order
+                    opts.qp_solver_iter_max = 2000;
+                else
+                    opts.qp_solver_iter_max = 50;
+                end
+            end
+            if isempty(opts.qp_solver_warm_start)
+                opts.qp_solver_warm_start = double(active_set);
             end
 
             % Set default parameters for globalization
@@ -1581,6 +1595,16 @@ classdef AcadosOcp < handle
                     error('ZORO only supported for N_horizon > 0.');
                 end
                 self.zoro_description.make_consistent(self.dims, self.code_gen_options);
+            end
+
+            % oscillation detection
+            if opts.with_oscillation_detection && strcmp(opts.nlp_solver_type, "SQP_RTI")
+                error('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.');
+            end
+
+            % force full step
+            if opts.force_full_step && (strcmp(opts.nlp_solver_type, "DDP") || strcmp(opts.nlp_solver_type, "SQP_RTI"))
+                error(['force_full_step is not supported for ', opts.nlp_solver_type, ' solver, only for SQP and SQP_WITH_FEASIBLE_QP.']);
             end
 
             % Anderson acceleration

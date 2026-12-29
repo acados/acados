@@ -11,4 +11,4 @@
 2. [`Python` Interface](../python_interface/index.md)
 3. [`MATLAB` + `Simulink` and `Octave` interface](../matlab_octave_interface/index.md)
 
-These interfaces are described on individual subpages for readibility.
+These interfaces are described on individual subpages for readability.

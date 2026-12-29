@@ -5,13 +5,16 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
 
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel
 
 import casadi as ca
 import numpy as np
+from test_paths import add_example_paths
+
+add_example_paths()
+
+import pytest
 
 
 def create_linear_model() -> AcadosModel:
@@ -25,7 +28,13 @@ def create_linear_model() -> AcadosModel:
     model.disc_dyn_expr = A_mat @ model.x + 0.5 * model.u
     return model
 
-def main(regularize_method: str):
+@pytest.mark.parametrize("regularize_method", [
+    "NO_REGULARIZE",
+    "MIRROR",
+    "CONVEXIFY",
+    "PROJECT",
+])
+def test_regularization(regularize_method):
     ocp = AcadosOcp()
 
     # set model
@@ -109,12 +118,3 @@ def main(regularize_method: str):
 
     # clear solver
     ocp_solver = None
-
-    return sol
-
-
-if __name__ == '__main__':
-    main(regularize_method='NO_REGULARIZE')
-    main(regularize_method='MIRROR')
-    main(regularize_method='CONVEXIFY')
-    main(regularize_method='PROJECT')

@@ -12,7 +12,7 @@ close all;
 clc
 %restoredefaultpath
 
-%% perpare the MATLAB path to include CASADI
+%% prepare the MATLAB path to include CASADI
 %tmp = path();
 %if(isempty(strfind(strrep(tmp,'\','/'),'D:\temp_Axel\casadi-mat2014')))
 %    addpath(path,'D:\temp_Axel\casadi-mat2014')

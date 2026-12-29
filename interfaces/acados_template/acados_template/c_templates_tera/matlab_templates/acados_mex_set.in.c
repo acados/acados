@@ -30,7 +30,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int acados_size;
     mxArray *mex_field;
     char fun_name[20] = "ocp_set";
-    char buffer [500]; // for error messages
+    char buffer [1000]; // for error messages
 
     char *ptr_field_name = NULL;
     int field_name_length = 0;
@@ -680,6 +680,22 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         double qp_mu0 = (double) value[0];
         ocp_nlp_solver_opts_set(config, opts, "qp_mu0", &qp_mu0);
     }
+    else if (!strcmp(field, "force_full_step"))
+    {
+        acados_size = 1;
+        MEX_DIM_CHECK_VEC(fun_name, field, matlab_size, acados_size);
+        // NOTE: mxGetScalar also handles logical values, for which reading value[0] as double is out of bounds.
+        bool force_full_step = mxGetScalar(prhs[2]) != 0;
+        if (force_full_step && plan->nlp_solver == DDP)
+        {
+            MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "ddp")
+        }
+        if (force_full_step && plan->nlp_solver == SQP_RTI)
+        {
+            MEX_FIELD_NOT_SUPPORTED_FOR_SOLVER(fun_name, field, "sqp_rti")
+        }
+        ocp_nlp_solver_opts_set(config, opts, "force_full_step", &force_full_step);
+    }
     else if (!strcmp(field, "anderson_activation_threshold"))
     {
         acados_size = 1;
@@ -724,7 +740,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
  constr_lbu, constr_ubu, cost_y_ref[_e], sl, su, x, xdot, u, pi, lam, z, \
  cost_Vu, cost_Vx, cost_Vz, cost_W, cost_Z, cost_Zl, cost_Zu, cost_z,\
  cost_zl, cost_zu, init_x, init_u, init_z, init_xdot, init_gnsf_phi,\
- init_pi, nlp_solver_max_iter, qp_warm_start, qp_solver_mu0, qp_print_level, warm_start_first_qp, print_level, reset");
+ init_pi, nlp_solver_max_iter, qp_warm_start, qp_solver_mu0, qp_print_level, warm_start_first_qp, print_level, force_full_step, reset");
     }
 
     return;

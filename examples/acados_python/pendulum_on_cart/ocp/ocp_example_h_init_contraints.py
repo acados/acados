@@ -14,7 +14,7 @@ import numpy as np
 import scipy.linalg
 from utils import plot_pendulum
 
-# contraint to test and compare
+# constraint to test and compare
 # * non-linear constraint expression
 # * non-linear constraint expression + relaxing the initial state constraints
 # * state bounds constraint

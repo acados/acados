@@ -1,3 +1,10 @@
+%
+% Copyright (c) The acados authors.
+%
+% This file is part of acados.
+%
+% Licensed under the 2-Clause BSD License.
+
 function [ocp, x0] = create_parametric_ocp_qp(N, np)
     import casadi.*
 

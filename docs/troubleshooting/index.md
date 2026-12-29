@@ -10,7 +10,27 @@ As a first step, check the [solver status](https://docs.acados.org/python_interf
 
 Next, check the NLP residuals by calling `solver.print_statistics()` in Python and `solver.print('stat')` in MATLAB/Octave.
 
-In order to asses the QP solver status, you need to check the corresponding QP solver status definitions. For `HPIPM`, they are given [here](https://github.com/giaf/hpipm/blob/deb7808e49a3cc2b1bdb721cba23f13869c0a35c/include/hpipm_common.h#L57).
+In order to assess the QP solver status, look at the QP solver status of the last NLP solver call: in Python, `solver.get_stats('qp_stat')` returns it for each NLP solver iteration, and `solver.print_statistics()` shows it in the column `qp_stat`.
+These are acados status codes, not the QP solver's own: the status of the QP solver is mapped to them.
+The mappings for `HPIPM` and `qpOASES` are listed in the description of the option [`qp_solver`](https://docs.acados.org/python_interface/index.html#acados_template.acados_ocp_options.AcadosOcpOptions.qp_solver).
+A status of a QP solver that has no acados equivalent is reported as `ACADOS_UNKNOWN` (-1); for HPIPM, the definitions of its own statuses are in [`hpipm_common.h`](https://github.com/giaf/hpipm/blob/master/include/hpipm_common.h).
+
+The acados status codes are:
+
+| code | name |
+|-----:|------|
+| -1 | `ACADOS_UNKNOWN` |
+| 0 | `ACADOS_SUCCESS` |
+| 1 | `ACADOS_NAN_DETECTED` |
+| 2 | `ACADOS_MAXITER` |
+| 3 | `ACADOS_MINSTEP` |
+| 4 | `ACADOS_QP_FAILURE` |
+| 5 | `ACADOS_READY` |
+| 6 | `ACADOS_UNBOUNDED` |
+| 7 | `ACADOS_TIMEOUT` |
+| 8 | `ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED` |
+| 9 | `ACADOS_INFEASIBLE` |
+| 10 | `ACADOS_INFEASIBILITY_DETECTION_FAILED` |
 
 ### Solver initialization
 Use the `set` method of `AcadosOcpSolver` to provide different initializations.

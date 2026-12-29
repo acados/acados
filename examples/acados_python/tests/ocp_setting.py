@@ -6,7 +6,9 @@
 # Licensed under the 2-Clause BSD License.
 
 import sys
-sys.path.insert(0, '../pendulum_on_cart/common')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "pendulum_on_cart" / "common"))
 
 from acados_template import *
 from pendulum_model import export_pendulum_ode_model
@@ -276,7 +278,7 @@ if COST_MODULE in {'LINEAR_LS', 'NONLINEAR_LS'}:
     ocp_solver.cost_set(N, "yref", np.array([0, 0, 0, 0]))
 
 # dump result to JSON file for unit testing
-test_file_name = 'test_data/pendulum_ocp_formulations/test_ocp_' + COST_MODULE + \
+test_file_name = str(Path(__file__).parent / 'test_data/pendulum_ocp_formulations/test_ocp_' ) + COST_MODULE + \
                     '_' + COST_MODULE_N + '_' + QP_SOLVER + \
                     '_' + INTEGRATOR_TYPE + \
                     '_' + SOLVER_TYPE + \
@@ -310,16 +312,15 @@ else:
     W = scipy.linalg.block_diag(Q, R)
 
     for i in range(N):
-        x = ocp_solver.get(i, "x")
-        u = ocp_solver.get(i, "u")
+        x = iterate.x[i]
+        u = iterate.u[i]
 
         y = Vx @ x + Vu @ u
         cost =  0.5 * (y.T @ W @ y)
         # print("stage ", i, " y ", y, " unscaled cost acados style ", cost, "scaled ", cost * Tf/N)
         total_cost += Tf/N * cost
 
-    i = N
-    x = ocp_solver.get(i, "x")
+    x = iterate.x[N]
     cost = .5 * (x.T @ Q @ x)
     # print("stage ", i, " x ", x, " unscaled cost acados style ", cost, "scaled ", cost * Tf/N)
     total_cost += cost

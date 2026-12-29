@@ -132,12 +132,16 @@ typedef struct
     // && jac_reuse=false
     int newton_iter;
     bool jac_reuse;
+    // with jac_reuse: evaluate and factorize the Jacobian again when a Newton
+    // step is larger than this fraction of the previous one (IRK and GNSF);
+    // 0: never (default)
+    double jac_reuse_refresh_ratio;
     // Newton_scheme *scheme;
 
     // If this is true, reuse jacobian eval in SDIRK and ESDIRK methods
     bool exploit_singly_implicit;
 
-    double newton_tol; // optinally used in implicit integrators
+    double newton_tol; // optionally used in implicit integrators
 
     // workspace
     void *work;

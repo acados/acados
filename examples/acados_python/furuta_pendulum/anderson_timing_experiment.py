@@ -23,7 +23,7 @@ def timings_experiment(variant, with_abs_cost):
         if anderson_activation_threshold == 0.0:
             time_glob_base = avg_time_glob_per_iter
         else:
-            print(f"addtional time for AA per iteration: {avg_time_glob_per_iter - time_glob_base:.4f} microseconds")
+            print(f"additional time for AA per iteration: {avg_time_glob_per_iter - time_glob_base:.4f} microseconds")
         label = "without Anderson" if anderson_activation_threshold == 0 else "with Anderson"
         print(f"{label} - average time per iteration: {avg_timing_per_iter:.4f}, glob: {avg_time_glob_per_iter:.4f} in microseconds over {n_rep} repetitions")
 

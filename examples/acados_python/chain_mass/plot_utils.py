@@ -240,7 +240,7 @@ def get_plot_lims(a):
 def animate_chain_position(simX, xPosFirstMass, Ts=0.1, yPosWall=None):
     '''
     Creates animation of the chain, where simX contains the state trajectory.
-    dt defines the time gap (in seconds) between two succesive entries.
+    dt defines the time gap (in seconds) between two successive entries.
     '''
 
     # chain positions
@@ -319,7 +319,7 @@ def animate_chain_position(simX, xPosFirstMass, Ts=0.1, yPosWall=None):
 def animate_chain_position_3D(simX, xPosFirstMass, Ts=0.1):
     '''
     Create 3D animation of the chain, where simX contains the state trajectory.
-    dt defines the time gap (in seconds) between two succesive entries.
+    dt defines the time gap (in seconds) between two successive entries.
     '''
 
     # chain positions

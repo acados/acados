@@ -4,7 +4,7 @@ import numpy as np
 import scipy.linalg
 from utils import plot_robot
 
-X0 = np.array([0.0, 0.0, 0.0, 0.0, 0.0])  # Intital state
+X0 = np.array([0.0, 0.0, 0.0, 0.0, 0.0])  # Initial state
 F_max = 10  # Define the max force allowed
 T_horizon = 2.0  # Define the prediction horizon
 

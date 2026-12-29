@@ -198,7 +198,7 @@ def create_solver(solver_name: str, soften_obstacle: bool, soften_terminal: bool
         ocp.constraints.idxsh_e = np.array([0])
         Zh = 1e6 * np.ones(1)
         zh = 1e4 * np.ones(1)
-        # initial: no obstacle constraint, no addtional slack
+        # initial: no obstacle constraint, no additional slack
         ocp.cost.zl_0 = ocp.cost.zl
         ocp.cost.zu_0 = ocp.cost.zu
         ocp.cost.Zl_0 = ocp.cost.Zl

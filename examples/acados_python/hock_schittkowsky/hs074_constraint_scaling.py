@@ -89,7 +89,7 @@ def solve_problem_with_constraint_scaling(scale_constraints, nlp_solver_type):
         print(f"Constraints scaling factors: {constr_scale}")
 
     if scale_constraints:
-        assert status == 0, "Scaling of the constraints was not succesful!"
+        assert status == 0, "Scaling of the constraints was not successful!"
     else:
         assert status == 4, "Problem should not be solvable without scaling!"
     del ocp_solver

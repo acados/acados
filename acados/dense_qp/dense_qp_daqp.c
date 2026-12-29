@@ -22,6 +22,7 @@
 #include "daqp/include/api.h"
 #include "daqp/include/daqp.h"
 #include "daqp/include/utils.h"
+#include "daqp/include/auxiliary.h"
 
 // acados
 #include "acados/dense_qp/dense_qp_common.h"
@@ -77,6 +78,7 @@ void dense_qp_daqp_opts_initialize_default(void *config_, dense_qp_dims *dims, v
     dense_qp_daqp_opts *opts = (dense_qp_daqp_opts *) opts_;
     daqp_default_settings(opts->daqp_opts);
     opts->warm_start=1;
+    opts->tol_comp = 1e-8;
     return;
 }
 
@@ -108,8 +110,8 @@ void dense_qp_daqp_opts_set(void *config_, void *opts_, const char *field, void 
     }
     else if (!strcmp(field, "tol_comp"))
     {
-        // Complementary slackness is implicitly
-        // handled by the working set
+        // met by the working set up to rounding, which the refinement removes
+        opts->tol_comp = *(double *) value;
     }
     else if (!strcmp(field, "iter_max"))
     {
@@ -363,6 +365,7 @@ void *dense_qp_daqp_memory_assign(void *config_, dense_qp_dims *dims, void *opts
     mem->constraint_value = (struct blasfeo_dvec *) c_ptr;
     c_ptr += sizeof(struct blasfeo_dvec);
     mem->matrices_initialized = 0;
+    mem->status = ACADOS_SUCCESS;
 
     assert((size_t) c_ptr % 8 == 0 && "memory not 8-byte aligned!");
 
@@ -439,6 +442,11 @@ void dense_qp_daqp_memory_get(void *config_, void *mem_, const char *field, void
     {
         int *tmp_ptr = value;
         *tmp_ptr = mem->iter;
+    }
+    else if (!strcmp(field, "status"))
+    {
+        int *tmp_ptr = value;
+        *tmp_ptr = mem->status;
     }
     else
     {
@@ -836,6 +844,34 @@ static void dense_qp_daqp_ldp_to_qp_solution(dense_qp_daqp_memory *mem)
 
 
 
+// Refine x from the residuals of the active constraints, unless complementarity is within tol (it is otherwise
+// limited to about eps*|lam|*|grad|)
+static void dense_qp_daqp_refine(const dense_qp_in *qp_in, dense_qp_daqp_memory *mem, double tol)
+{
+    DAQPWorkspace *work = mem->daqp_work;
+    int nv = qp_in->dim->nv, nb = qp_in->dim->nb, ng = qp_in->dim->ng;
+    double *r = mem->constraint_value->pa;  // (scratch)
+    for (int i = 0; i < work->n_active; i++)
+    {
+        int id = work->WS[i];
+        double ax = 0;
+        if (id < nb)
+            ax = work->x[qp_in->idxb[id]];
+        else if (id < nb + ng)
+            for (int j = 0; j < nv; j++) ax += BLASFEO_DMATEL(qp_in->Ct, j, id-nb) * work->x[j];
+        else
+            for (int j = 0; j < nv; j++) ax += BLASFEO_DMATEL(qp_in->A, id-nb-ng, j) * work->x[j];
+        r[id] = ax - (DAQP_IS_LOWER(id) ? mem->blower[id] : mem->bupper[id]);
+    }
+    if (daqp_refine_step(work, r, mem->rhs_factor->pa, tol) != DAQP_EXIT_OPTIMAL)
+        return;
+    blasfeo_dtrsv_ltn(nv, mem->H_factor, 0, 0, mem->rhs_factor, 0, mem->v_factor, 0);  // x += L^-T du
+    for (int j = 0; j < nv; j++)
+        work->x[j] += BLASFEO_DVECEL(mem->v_factor, j);
+}
+
+
+
 static void dense_qp_daqp_fill_output(dense_qp_daqp_memory *mem, const dense_qp_out *qp_out, const dense_qp_in *qp_in)
 {
     int *idxs = mem->idxs;
@@ -945,13 +981,16 @@ int dense_qp_daqp(void* config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void 
         info->num_iter = 0;
         memory->time_qp_solver_call = info->solve_QP_time;
         memory->iter = 0;
-        return map_daqp_status_to_acados_status(daqp_status);
+        memory->status = map_daqp_status_to_acados_status(daqp_status);
+        return memory->status;
     }
 
     // === Solve starts ===
     acados_tic(&qp_timer);
     daqp_status = daqp_ldp(work);
     dense_qp_daqp_ldp_to_qp_solution(memory);
+    if (daqp_status > 0)
+        dense_qp_daqp_refine(qp_in, memory, opts->tol_comp);
 
     // extract primal and dual solution
     dense_qp_daqp_fill_output(memory,qp_out,qp_in);
@@ -967,7 +1006,8 @@ int dense_qp_daqp(void* config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void 
     info->num_iter = memory->daqp_work->iterations;
     memory->time_qp_solver_call = info->solve_QP_time;
     memory->iter = memory->daqp_work->iterations;
-    return map_daqp_status_to_acados_status(daqp_status);
+    memory->status = map_daqp_status_to_acados_status(daqp_status);
+    return memory->status;
 }
 
 

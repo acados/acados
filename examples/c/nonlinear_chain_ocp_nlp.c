@@ -1120,7 +1120,7 @@ int main()
 // 			nonlin_constr_generic.evaluate = &nonlin_constr_nm6;
 // 			break;
 // 		default:
-// 			printf("\nnonlin constr not implemented for this numer of masses\n\n");
+// 			printf("\nnonlin constr not implemented for this number of masses\n\n");
 // 			exit(1);
 // 	}
 // #endif

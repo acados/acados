@@ -33,7 +33,7 @@ jobs:
   ext_dep_off_test:
     needs: check_open_pr
     if: ${{ needs.check_open_pr.outputs.has_open_pr != 'true' }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
     - uses: actions/checkout@v2

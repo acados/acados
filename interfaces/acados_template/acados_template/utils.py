@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, Optional, List
 import json
 import os
 import shutil
@@ -70,6 +69,20 @@ class RemovedAttribute:
 
     def __set__(self, obj, value):
         self._raise()
+
+
+def check_ext_cost_custom_hess_shape(custom_hess, name: str, dims) -> None:
+    """
+    The custom Hessian of an external cost is either wrt (u, x) or, with algebraic variables, wrt (u, x, z).
+    """
+    nunx = dims.nu + dims.nx
+    allowed_shapes = [(nunx, nunx)]
+    if dims.nz > 0:
+        allowed_shapes.append((nunx + dims.nz, nunx + dims.nz))
+    if custom_hess.shape not in allowed_shapes:
+        if dims.nz > 0:
+            raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]} or (nu+nx+nz, nu+nx+nz) = {allowed_shapes[1]}, got {custom_hess.shape}.')
+        raise ValueError(f'{name} should have shape (nu+nx, nu+nx) = {allowed_shapes[0]}, got {custom_hess.shape}.')
 
 
 def check_if_square(mat: np.ndarray, name: str):
@@ -314,7 +327,7 @@ def is_tera_version_sufficient(tera_path: str, required_version: str) -> bool:
         return False
 
 
-def get_tera(tera_version: Optional[str] = None) -> str:
+def get_tera(tera_version: str | None = None) -> str:
     if tera_version is None:
         tera_version = TERA_DEFAULT_VERSION
     tera_path = get_tera_exec_path()
@@ -405,7 +418,7 @@ def render_template(in_file, out_file, output_dir, json_path, template_glob=None
                   "To fix this. Run the following in a Python file:\n" \
                   "from acados_template import get_tera\n",
                   "get_tera()\n\n",
-                  "2) ROS templates are not compatibile with old tera version. Only relevant if you try generating a ROS node.")
+                  "2) ROS templates are not compatible with old tera version. Only relevant if you try generating a ROS node.")
             raise RuntimeError(f'Rendering of {in_file} failed!\n\nAttempted to execute OS command:\n{os_cmd}\n\n')
 
 
@@ -482,7 +495,7 @@ def J_to_idx_slack(J):
     return idx
 
 
-def check_idx(idx: Optional[np.ndarray], n: int, name: str) -> np.ndarray:
+def check_idx(idx: np.ndarray | None, n: int, name: str) -> np.ndarray:
     """
     Sanity checks on idx values for fields of dimension n.
     If idx is None, np.arange(n) is returned.
@@ -559,7 +572,7 @@ def cast_to_1d_nparray(val, name) -> np.ndarray:
 
     return val
 
-def use_int_or_cast_to_1d_nparray(val, name) -> Union[int, np.ndarray]:
+def use_int_or_cast_to_1d_nparray(val, name) -> int | np.ndarray:
     if isinstance(val, int):
         return val
     else:
@@ -629,7 +642,7 @@ def acados_dae_model_json_dump(model):
     print("dumped ", model.name, " dae to file:", json_file, "\n")
 
 
-def print_casadi_expression(f: Union[MX, SX, DM]):
+def print_casadi_expression(f: MX | SX | DM):
     for ii in range(casadi_length(f)):
         print(f[ii,:])
 
@@ -669,6 +682,20 @@ def str_to_status_ipopt(status_str):
         "Infeasible_Problem_Detected": 9,
     }
     return str_dict.get(status_str, -1)
+
+
+def fatrop_return_flag_to_status(flag: int) -> int:
+    """
+    Map fatrop's IpSolverReturnFlag to an acados status (acados/utils/types.h):
+
+    - Success (0), StopAtAcceptablePoint (2) -> 0 (ACADOS_SUCCESS)
+    - MaxIterExceeded (1) -> 2 (ACADOS_MAXITER)
+    - LocalInfeasibility (3) -> 9 (ACADOS_INFEASIBLE)
+    - LineSearchFailed (4) -> 3 (ACADOS_MINSTEP)
+    - ErrorInStepComputation (5) -> 4 (ACADOS_QP_FAILURE, the linear system could not be solved)
+    - Unknown (6) and errors (< 0) -> -1 (ACADOS_UNKNOWN)
+    """
+    return {0: 0, 1: 2, 2: 0, 3: 9, 4: 3, 5: 4}.get(flag, -1)
 
 OCP_COMPARE_IGNORED_FIELD_PATHS = [
     ('external_function_files_model',),
@@ -823,11 +850,11 @@ class AcadosOcpQpDiagnostics:
     min_eigv_global: float
     min_abs_eigv_global: float
     condition_number_global: float
-    max_eigv_stage: List[float]
-    min_eigv_stage: List[float]
-    condition_number_stage: List[float]
-    min_eigv_P_global: Optional[float] = None
-    min_abs_eigv_P_global: Optional[float] = None
+    max_eigv_stage: list[float]
+    min_eigv_stage: list[float]
+    condition_number_stage: list[float]
+    min_eigv_P_global: float | None = None
+    min_abs_eigv_P_global: float | None = None
 
     def __getitem__(self, key: str):
         if key not in self.__dataclass_fields__ or getattr(self, key) is None:

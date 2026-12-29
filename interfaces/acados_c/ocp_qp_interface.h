@@ -260,6 +260,10 @@ int ocp_qp_solve(ocp_qp_solver *solver, ocp_qp_in *qp_in, ocp_qp_out *qp_out);
 void ocp_qp_inf_norm_residuals(ocp_qp_dims *dims, ocp_qp_in *qp_in, ocp_qp_out *qp_out,
                                double *res);
 
+/// Like ocp_qp_inf_norm_residuals, using the original dimensions of a condensing solver.
+void ocp_qp_xcond_solver_inf_norm_residuals(ocp_qp_xcond_solver_dims *dims, ocp_qp_in *qp_in,
+                                            ocp_qp_out *qp_out, double *res);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

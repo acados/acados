@@ -6,7 +6,6 @@
 # Licensed under the 2-Clause BSD License.
 
 import os
-from typing import Optional, Union
 import numpy as np
 
 from ctypes import (POINTER, byref, c_char_p, c_double, c_int, c_void_p, cast)
@@ -47,7 +46,7 @@ class AcadosOcpQpSolver:
         """Return the status of the last solver call."""
         return self._status
 
-    def __init__(self, qp: AcadosOcpQp, opts: Optional[AcadosOcpQpOptions] = None, verbose: bool = False, acados_lib_path: str = None):
+    def __init__(self, qp: AcadosOcpQp, opts: AcadosOcpQpOptions | None = None, verbose: bool = False, acados_lib_path: str = None):
 
         self.__solver_created = False
         self.__N = qp.N
@@ -136,6 +135,9 @@ class AcadosOcpQpSolver:
         # int ocp_qp_solve(ocp_qp_solver *solver, ocp_qp_in *qp_in, ocp_qp_out *qp_out)
         self.__acados_lib.ocp_qp_solve.argtypes = [c_void_p, c_void_p, c_void_p]
         self.__acados_lib.ocp_qp_solve.restype = c_int
+
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals.argtypes = [c_void_p, c_void_p, c_void_p, POINTER(c_double)]
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals.restype = None
 
         # void ocp_qp_out_get(ocp_qp_out *out, int stage, const char *field, void *value)
         self.__acados_lib.ocp_qp_out_get.argtypes = [c_void_p, c_int, c_char_p, c_void_p]
@@ -368,7 +370,7 @@ class AcadosOcpQpSolver:
 
     def print_statistics(self):
         """
-        Print iteration statistics in user freindly format, currently for HPIPM only.
+        Print iteration statistics in user friendly format, currently for HPIPM only.
         """
         full_stat = self.get_stats("statistics")
         print('\niter\tres_stat\tres_eq\t\tres_ineq\tres_comp\tdual_gap\talpha_prim\talpha_dual\tobj')
@@ -383,7 +385,7 @@ class AcadosOcpQpSolver:
                 f'{full_stat[i, 5]:e}\t'
                 f'{full_stat[i, 12]:e}')
 
-    def get_stats(self, field_: str) -> Union[int, float, np.ndarray]:
+    def get_stats(self, field_: str) -> int | float | np.ndarray:
         """
         Field supports: ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot', 'iter', 'statistics',
         'simplex_iter', 'simplex_status', 'simplex_time', 'simplex_setup_time']
@@ -458,8 +460,19 @@ class AcadosOcpQpSolver:
         return cost
 
 
-    def get_residuals(self, recompute=False):
-        raise NotImplementedError("get_residuals() not implemented yet.")
+    def get_residuals(self):
+        """
+        Evaluate the inf norms of the QP residuals externally current QP data and iterate.
+        In the order [stationarity, dynamics, inequality, complementarity].
+        The inequality and complementarity residuals use the QP
+        output's inequality slacks t.
+
+        :return: Array of four residual norms.
+        """
+        out = np.zeros(4, dtype=np.float64)
+        out_data = cast(out.ctypes.data, POINTER(c_double))
+        self.__acados_lib.ocp_qp_xcond_solver_inf_norm_residuals(self.c_dims, self.c_in, self.c_out, out_data)
+        return out
 
 
     def set(self, stage_: int, field_: str, value_: np.ndarray):

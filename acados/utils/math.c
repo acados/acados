@@ -701,7 +701,7 @@ void padeapprox(int m, int row, double *A)
     }
     else
     {
-        printf("%s\n", "Wrong Pade approximatin degree");
+        printf("%s\n", "Wrong Pade approximating degree");
         exit(1);
     }
     double *D = malloc(row * row * sizeof(double));

@@ -13,7 +13,6 @@ import warnings
 
 import casadi as ca
 import numpy as np
-from typing import Dict
 
 from .utils import get_shared_lib_ext, get_acados_path, get_os_str, RemovedAttribute
 from sysconfig import get_paths
@@ -27,7 +26,7 @@ class AcadosCodeGenOptions:
         acados_path = get_acados_path()
 
         self.__acados_include_path = os.path.join(acados_path, 'include').replace(os.sep, '/')
-        self.__acados_link_libs: Dict[str, str] = {}
+        self.__acados_link_libs: dict[str, str] = {}
 
         self.__shared_lib_ext = get_shared_lib_ext()
         self.__os = get_os_str()
@@ -67,7 +66,7 @@ class AcadosCodeGenOptions:
         self.__acados_include_path = os.path.abspath(path).replace(os.sep, '/')
 
     @property
-    def acados_link_libs(self) -> Dict[str, str]:
+    def acados_link_libs(self) -> dict[str, str]:
         return self.__acados_link_libs
 
     @property

@@ -1276,7 +1276,7 @@ void ocp_nlp_constraints_bgh_update_qp_matrices(void *config_, void *dims_, void
         jac_tran_out.ai = 0;
         jac_tran_out.aj = ng;
 
-        struct blasfeo_dmat_args jac_z_tran_out; // Jacobian dhdz treated separately
+        struct blasfeo_dmat_args jac_z_tran_out = {NULL, 0, 0}; // Jacobian dhdz treated separately
         if (nz > 0)
         {
             jac_z_tran_out.A = &work->tmp_nz_nh;
@@ -1328,11 +1328,14 @@ void ocp_nlp_constraints_bgh_update_qp_matrices(void *config_, void *dims_, void
             model->nl_constr_h_fun_jac_hess->evaluate(model->nl_constr_h_fun_jac_hess,
                     ext_fun_type_in, ext_fun_in, ext_fun_type_out, ext_fun_out);
 
-            // tmp_nv_nv += dzdxu^T * (hess_z * dzdxu)
-            blasfeo_dgemm_nt(nz, nu+nx, nz, 1.0, &work->hess_z, 0, 0, memory->dzduxt, 0, 0,
-                             0.0, &work->tmp_nz_nv, 0, 0, &work->tmp_nz_nv, 0, 0);
-            blasfeo_dgemm_nn(nu+nx, nu+nx, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nv, 0, 0,
-                             1.0, &work->tmp_nv_nv, 0, 0, &work->tmp_nv_nv, 0, 0);
+            if (nz > 0)
+            {
+                // tmp_nv_nv += dzdxu^T * (hess_z * dzdxu)
+                blasfeo_dgemm_nt(nz, nu+nx, nz, 1.0, &work->hess_z, 0, 0, memory->dzduxt, 0, 0,
+                                 0.0, &work->tmp_nz_nv, 0, 0, &work->tmp_nz_nv, 0, 0);
+                blasfeo_dgemm_nn(nu+nx, nu+nx, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nv, 0, 0,
+                                 1.0, &work->tmp_nv_nv, 0, 0, &work->tmp_nv_nv, 0, 0);
+            }
 
             // TODO(oj): test and use the following
             // More efficient to compute as: ( dzduxt * hess_z' ) * dzduxt, exploiting symmetry
@@ -1346,11 +1349,14 @@ void ocp_nlp_constraints_bgh_update_qp_matrices(void *config_, void *dims_, void
             // tmp_nv_nv: h hessian contribution
             blasfeo_dgead(nu+nx, nu+nx, 1.0, &work->tmp_nv_nv, 0, 0, memory->RSQrq, 0, 0);
 
-            // tmp_nv_nh = dzduxt * jac_z_tran
-            blasfeo_dgemm_nn(nu+nx, nh, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nh, 0, 0, 0.0,
-                             &work->tmp_nv_nh, 0, 0, &work->tmp_nv_nh, 0, 0);
-            // update DCt
-            blasfeo_dgead(nu+nx, nh, 1.0, &work->tmp_nv_nh, 0, 0, memory->DCt, ng, 0);
+            if (nz > 0)
+            {
+                // tmp_nv_nh = dzduxt * jac_z_tran
+                blasfeo_dgemm_nn(nu+nx, nh, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nh, 0, 0, 0.0,
+                                 &work->tmp_nv_nh, 0, 0, &work->tmp_nv_nh, 0, 0);
+                // update DCt
+                blasfeo_dgead(nu+nx, nh, 1.0, &work->tmp_nv_nh, 0, 0, memory->DCt, 0, ng);
+            }
         }
         else
         {
@@ -1382,16 +1388,19 @@ void ocp_nlp_constraints_bgh_update_qp_matrices(void *config_, void *dims_, void
             // (dhdx + dhdz*dzdx)*(x - \bar{x}) +
             // (dhdu + dhdz*dzdu)*(u - \bar{u})
 
-            // tmp_nv_nh = dzduxt * jac_z_tran
-            blasfeo_dgemm_nn(nu+nx, nh, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nh, 0, 0, 0.0,
-                             &work->tmp_nv_nh, 0, 0, &work->tmp_nv_nh, 0, 0);
-            // update DCt
-            blasfeo_dgead(nu+nx, nh, 1.0, &work->tmp_nv_nh, 0, 0, memory->DCt, ng, 0);
+            if (nz > 0)
+            {
+                // tmp_nv_nh = dzduxt * jac_z_tran
+                blasfeo_dgemm_nn(nu+nx, nh, nz, 1.0, memory->dzduxt, 0, 0, &work->tmp_nz_nh, 0, 0, 0.0,
+                                 &work->tmp_nv_nh, 0, 0, &work->tmp_nv_nh, 0, 0);
+                // update DCt
+                blasfeo_dgead(nu+nx, nh, 1.0, &work->tmp_nv_nh, 0, 0, memory->DCt, 0, ng);
+            }
         }
     }
 
     // TODO: move this!
-    if (nz > 0)
+    if (nz > 0 && nh > 0)
     {
         // update memory->fun wrt z
         // fun[0:] -= tmp_nv_nh^T * ux

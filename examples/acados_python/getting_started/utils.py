@@ -14,8 +14,8 @@ def plot_pendulum(t, u_max, U, X_true, latexify=False, plt_show=True, time_label
     Params:
         t: time values of the discretization
         u_max: maximum absolute value of u
-        U: arrray with shape (N_sim-1, nu) or (N_sim, nu)
-        X_true: arrray with shape (N_sim, nx)
+        U: array with shape (N_sim-1, nu) or (N_sim, nu)
+        X_true: array with shape (N_sim, nx)
         latexify: latex style plots
     """
 

@@ -137,6 +137,9 @@ int ocp_nlp_sqp_rti(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 //
 void ocp_nlp_sqp_rti_config_initialize_default(void *config_);
 //
+void ocp_nlp_sqp_rti_memory_reset_internal_state(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
+    void *opts_, void *mem_, void *work_);
+//
 int ocp_nlp_sqp_rti_precompute(void *config_, void *dims_,
     void *nlp_in_, void *nlp_out_, void *opts_, void *mem_, void *work_);
 //

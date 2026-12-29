@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Optional, Union
 import numpy as np
 
 from scipy.linalg import block_diag
@@ -25,7 +24,7 @@ from .ros2.ocp_node import AcadosOcpRosOptions
 from .acados_simulink_opts import AcadosOcpSimulinkOptions
 
 
-from .utils import RemovedAttribute
+from .utils import RemovedAttribute, check_ext_cost_custom_hess_shape
 from .utils import (format_class_dict, make_object_json_dumpable, render_template, verify_weighting_matrix,
                     is_column, is_empty, casadi_length, ns_from_idxs_rev,
                     check_casadi_version, cast_to_1d_nparray, ACADOS_INFTY, hash_class_instance,
@@ -65,7 +64,7 @@ class AcadosOcp:
     code_gen_opts = RemovedAttribute("AcadosOcp.code_gen_options")
 
     def __init__(self,
-            acados_lib_path: Optional[str] = None,
+            acados_lib_path: str | None = None,
             ):
 
         # problem description
@@ -83,14 +82,14 @@ class AcadosOcp:
         self.code_gen_options = AcadosCodeGenOptions()
         """Code generation options, type :py:class:`acados_template.acados_code_gen_options.AcadosCodeGenOptions`"""
 
-        self.zoro_description: Optional[ZoroDescription] = None
+        self.zoro_description: ZoroDescription | None = None
         """zoRO - zero order robust optimization - description: for advanced users."""
 
         self.__name = None
         self.__parameter_values = np.array([])
         self.__p_global_values = np.array([])
         self.__problem_class = 'OCP'
-        self.__ros_opts: Optional[AcadosOcpRosOptions] = None
+        self.__ros_opts: AcadosOcpRosOptions | None = None
 
         self.__simulink_opts = None
 
@@ -147,7 +146,7 @@ class AcadosOcp:
         self.__name = name
 
     @property
-    def ros_opts(self) -> Optional[AcadosOcpRosOptions]:
+    def ros_opts(self) -> AcadosOcpRosOptions | None:
         """Options to configure ROS 2 nodes and topics."""
         return self.__ros_opts
 
@@ -158,7 +157,7 @@ class AcadosOcp:
         self.__ros_opts = ros_opts
 
     @property
-    def simulink_opts(self) -> Optional[AcadosOcpSimulinkOptions]:
+    def simulink_opts(self) -> AcadosOcpSimulinkOptions | None:
         """Options to configure Simulink block inputs and outputs.
         Should be None or instance of AcadosOcpSimulinkOptions.
         """
@@ -174,7 +173,7 @@ class AcadosOcp:
             raise TypeError('Invalid simulink_opts value, expected AcadosOcpSimulinkOptions or None or empty list.\n')
 
     @property
-    def zoro_description(self) -> Optional[ZoroDescription]:
+    def zoro_description(self) -> ZoroDescription | None:
         """Options for zoRO algorithm."""
         return self.__zoro_description
 
@@ -261,8 +260,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost_0) == 1:
                 raise ValueError('cost_expr_ext_cost_0 should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess_0):
-                if model.cost_expr_ext_cost_custom_hess_0.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess_0 should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess_0, 'cost_expr_ext_cost_custom_hess_0', dims)
 
 
     def _make_consistent_cost_path(self, verbose: bool = True):
@@ -334,8 +332,7 @@ class AcadosOcp:
             if not casadi_length(model.cost_expr_ext_cost) == 1:
                 raise ValueError('cost_expr_ext_cost should be scalar-valued.')
             if not is_empty(model.cost_expr_ext_cost_custom_hess):
-                if model.cost_expr_ext_cost_custom_hess.shape != (dims.nx+dims.nu, dims.nx+dims.nu):
-                    raise ValueError('cost_expr_ext_cost_custom_hess should have shape (nx+nu, nx+nu).')
+                check_ext_cost_custom_hess_shape(model.cost_expr_ext_cost_custom_hess, 'cost_expr_ext_cost_custom_hess', dims)
 
 
     def _make_consistent_cost_terminal(self, verbose: bool = True):
@@ -1099,7 +1096,7 @@ class AcadosOcp:
         if opts.nlp_solver_type == "SQP_WITH_FEASIBLE_QP":
             raise ValueError('cost_discretization == INTEGRATOR is not compatible with SQP_WITH_FEASIBLE_QP yet.')
 
-    def make_consistent(self, mocp_info: Optional[dict]=None, verbose: bool=True) -> None:
+    def make_consistent(self, mocp_info: dict | None=None, verbose: bool=True) -> None:
         """
         Detect dimensions, perform sanity checks
         """
@@ -1268,7 +1265,7 @@ class AcadosOcp:
 
         if self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj:
             if dims.np_global == 0:
-                raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
+                raise ValueError('with_solution_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got empty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
                 raise ValueError('with_solution_sens_wrt_params is only compatible with EXTERNAL and LINEAR_LS cost_type' + suffix)
             if opts.N_horizon > 0 and opts.integrator_type != "DISCRETE":
@@ -1276,12 +1273,12 @@ class AcadosOcp:
             for horizon_type, constraint in bgp_type_constraint_pairs:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_solution_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
-            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-                raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+            if opts.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+                raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if self.code_gen_options.with_value_sens_wrt_params:
             if dims.np_global == 0:
-                raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got emty p_global.')
+                raise ValueError('with_value_sens_wrt_params is only compatible if global parameters `p_global` are provided. Sensitivities wrt parameters have been refactored to use p_global instead of p in https://github.com/acados/acados/pull/1316. Got empty p_global.')
             if any([cost_type not in ["EXTERNAL", "LINEAR_LS"] for cost_type in cost_types_to_check]):
                 raise ValueError('with_value_sens_wrt_params is only compatible with EXTERNAL cost_type' + suffix)
             if opts.N_horizon > 0 and opts.integrator_type != "DISCRETE":
@@ -1290,8 +1287,8 @@ class AcadosOcp:
                 if constraint is not None and any(ca.which_depends(constraint, model.p_global)):
                     raise NotImplementedError(f"with_value_sens_wrt_params is not supported for BGP constraints that depend on p_global. Got dependency on p_global for {horizon_type} constraint.")
 
-        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver:
-            raise ValueError('tau_min > 0 is only compatible with HPIPM.')
+        if opts.tau_min > 0 and "HPIPM" not in opts.qp_solver and opts.qp_solver != 'PARTIAL_CONDENSING_DAQP':
+            raise ValueError('tau_min > 0 is only compatible with HPIPM and PARTIAL_CONDENSING_DAQP.')
 
         if opts.nlp_solver_type == "DDP":
             if opts.N_horizon == 0:
@@ -1321,6 +1318,14 @@ class AcadosOcp:
 
         if opts.with_simplex_feas_detect and opts.qp_solver != "FULL_CONDENSING_HPIPM":
             raise ValueError("with_simplex_feas_detect is only supported for FULL_CONDENSING_HPIPM.")
+
+        # QP solver defaults: the active-set solver DAQP needs more iterations than interior-point solvers and gains from warm starts
+        active_set = ('DAQP' in opts.qp_solver) or 'QPOASES' in opts.qp_solver
+        first_order = opts.qp_solver == 'PARTIAL_CONDENSING_OSQP'
+        if opts.qp_solver_iter_max is None:
+            opts.qp_solver_iter_max = 2000 if active_set or first_order else 50
+        if opts.qp_solver_warm_start is None:
+            opts.qp_solver_warm_start = 1 if active_set else 0
 
         # Set default parameters for globalization
         ddp_with_merit_or_funnel = opts.globalization == 'FUNNEL_L1PEN_LINESEARCH' or (opts.nlp_solver_type == "DDP" and opts.globalization == 'MERIT_BACKTRACKING')
@@ -1377,6 +1382,14 @@ class AcadosOcp:
         # nlp_solver_warm_start_first_qp_from_nlp
         if opts.nlp_solver_warm_start_first_qp_from_nlp and (opts.qp_solver != "PARTIAL_CONDENSING_HPIPM" or opts.qp_solver_cond_N != opts.N_horizon):
             raise NotImplementedError('nlp_solver_warm_start_first_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N.')
+
+        # oscillation detection
+        if opts.with_oscillation_detection and opts.nlp_solver_type == "SQP_RTI":
+            raise NotImplementedError('with_oscillation_detection is not supported for SQP_RTI, only for SQP, SQP_WITH_FEASIBLE_QP and DDP.')
+
+        # force full step
+        if opts.force_full_step and opts.nlp_solver_type in ["DDP", "SQP_RTI"]:
+            raise NotImplementedError(f'force_full_step is not supported for {opts.nlp_solver_type} solver, only for SQP and SQP_WITH_FEASIBLE_QP.')
 
         # Anderson acceleration
         if opts.with_anderson_acceleration:
@@ -1618,7 +1631,7 @@ class AcadosOcp:
             json.dump(ocp_dict, f, default=make_object_json_dumpable, indent=4, sort_keys=True)
         return
 
-    def generate_external_functions(self, context: Optional[GenerateContext] = None) -> GenerateContext:
+    def generate_external_functions(self, context: GenerateContext | None = None) -> GenerateContext:
 
         if context is None:
             context = GenerateContext(self.model.p_global, self.name, self.code_gen_options)
@@ -1796,16 +1809,16 @@ class AcadosOcp:
 
 
     def translate_cost_to_external_cost(self,
-                                        p: Optional[Union[ca.SX, ca.MX]] = None,
-                                        p_values: Optional[np.ndarray] = None,
-                                        p_global: Optional[Union[ca.SX, ca.MX]] = None,
-                                        p_global_values: Optional[np.ndarray] = None,
-                                        yref_0: Optional[Union[ca.SX, ca.MX]] = None,
-                                        yref: Optional[Union[ca.SX, ca.MX]] = None,
-                                        yref_e: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W_0: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W: Optional[Union[ca.SX, ca.MX]] = None,
-                                        W_e: Optional[Union[ca.SX, ca.MX]] = None,
+                                        p: ca.SX | ca.MX | None = None,
+                                        p_values: np.ndarray | None = None,
+                                        p_global: ca.SX | ca.MX | None = None,
+                                        p_global_values: np.ndarray | None = None,
+                                        yref_0: ca.SX | ca.MX | None = None,
+                                        yref: ca.SX | ca.MX | None = None,
+                                        yref_e: ca.SX | ca.MX | None = None,
+                                        W_0: ca.SX | ca.MX | None = None,
+                                        W: ca.SX | ca.MX | None = None,
+                                        W_e: ca.SX | ca.MX | None = None,
                                         cost_hessian: str = 'EXACT',
                                         ):
         """
@@ -1856,18 +1869,18 @@ class AcadosOcp:
         self.translate_terminal_cost_term_to_external(yref_e, W_e, cost_hessian)
 
 
-    def translate_initial_cost_term_to_external(self, yref_0: Optional[Union[ca.SX, ca.MX]] = None, W_0: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_initial_cost_term_to_external(self, yref_0: ca.SX | ca.MX | None = None, W_0: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='initial', yref=yref_0, W=W_0, cost_hessian=cost_hessian)
 
 
-    def translate_intermediate_cost_term_to_external(self, yref: Optional[Union[ca.SX, ca.MX]] = None, W: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_intermediate_cost_term_to_external(self, yref: ca.SX | ca.MX | None = None, W: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='path', yref=yref, W=W, cost_hessian=cost_hessian)
 
 
-    def translate_terminal_cost_term_to_external(self, yref_e: Optional[Union[ca.SX, ca.MX]] = None, W_e: Optional[Union[ca.SX, ca.MX]] = None, cost_hessian: str = 'EXACT'):
+    def translate_terminal_cost_term_to_external(self, yref_e: ca.SX | ca.MX | None = None, W_e: ca.SX | ca.MX | None = None, cost_hessian: str = 'EXACT'):
         self._translate_cost_term_to_external(stage_type='terminal', yref=yref_e, W=W_e, cost_hessian=cost_hessian)
 
-    def _translate_cost_term_to_external(self, stage_type: str, yref: Optional[Union[ca.SX, ca.MX]], W: Optional[Union[ca.SX, ca.MX]], cost_hessian: str):
+    def _translate_cost_term_to_external(self, stage_type: str, yref: ca.SX | ca.MX | None, W: ca.SX | ca.MX | None, cost_hessian: str):
         """Generic helper to translate a cost term (initial/path/terminal) to EXTERNAL.
 
         stage_type: one of 'initial', 'path', 'terminal'
@@ -2013,7 +2026,7 @@ class AcadosOcp:
         return inner_jac.T @ outer_hess @ inner_jac
 
 
-    def _add_L2_penalty_stage(self, constr_expr: Union[ca.SX, ca.MX], violation_expr: Union[ca.SX, ca.MX], weight: float, residual_name: str, suffix: str):
+    def _add_L2_penalty_stage(self, constr_expr: ca.SX | ca.MX, violation_expr: ca.SX | ca.MX, weight: float, residual_name: str, suffix: str):
         """Add L2 penalty to cost stage identified by suffix ('', '_0', '_e')."""
 
         yref_attr = f'yref{suffix}'
@@ -2067,10 +2080,10 @@ class AcadosOcp:
 
     def formulate_constraint_as_L2_penalty(
         self,
-        constr_expr: Union[ca.SX, ca.MX],
+        constr_expr: ca.SX | ca.MX,
         weight: float,
-        upper_bound: Optional[float],
-        lower_bound: Optional[float],
+        upper_bound: float | None,
+        lower_bound: float | None,
         residual_name: str = "new_residual",
         constraint_type: str = "path",
     ) -> None:
@@ -2104,10 +2117,10 @@ class AcadosOcp:
 
     def formulate_constraint_as_Huber_penalty(
         self,
-        constr_expr: Union[ca.SX, ca.MX],
+        constr_expr: ca.SX | ca.MX,
         weight: float,
-        upper_bound: Optional[float] = None,
-        lower_bound: Optional[float] = None,
+        upper_bound: float | None = None,
+        lower_bound: float | None = None,
         residual_name: str = "new_residual",
         huber_delta: float = 1.0,
         use_xgn: bool = True,
@@ -2139,8 +2152,8 @@ class AcadosOcp:
 
 
 
-    def _add_Huber_penalty_stage(self, constr_expr: Union[ca.SX, ca.MX], weight: float,
-                                 upper_bound: Optional[float], lower_bound: Optional[float],
+    def _add_Huber_penalty_stage(self, constr_expr: ca.SX | ca.MX, weight: float,
+                                 upper_bound: float | None, lower_bound: float | None,
                                  residual_name: str, huber_delta: float, use_xgn: bool, min_hess: float,
                                  suffix: str):
         """Generic Huber penalty addition for a stage identified by `suffix` ('', '_0', '_e')."""
@@ -2530,7 +2543,7 @@ class AcadosOcp:
         :param parametric: if True, check also if parametric sensitivities are available.
         :param verbose: verbosity to pass to `make_consistent` if `make_consistent` has not been called yet.
 
-        :raises NotImplementedError: if the QP solver is not HPIPM.
+        :raises NotImplementedError: if the QP solver is not HPIPM or PARTIAL_CONDENSING_DAQP.
         :raises ValueError: if the Hessian approximation or regularization method is not set correctly for parametric sensitivities.
         """
         if self.solver_options.qp_solver_cond_N is None:
@@ -2540,14 +2553,16 @@ class AcadosOcp:
 
         # NOTE: checks ordered by severity of potential errors
         # 1) strictly necessary conditions: avoiding segfaults in C
-        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM']:
-            raise NotImplementedError("Parametric sensitivities are only available with HPIPM as QP solver.")
+        if self.solver_options.qp_solver not in ['FULL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP']:
+            raise NotImplementedError("Parametric sensitivities are only available with HPIPM or PARTIAL_CONDENSING_DAQP as QP solver.")
 
         if parametric:
             if forward and not self.code_gen_options.with_solution_sens_wrt_params_forw:
                 raise ValueError("Forward parametric sensitivities are only available if with_solution_sens_wrt_params_forw is set to True.")
             if not forward and not self.code_gen_options.with_solution_sens_wrt_params_adj:
                 raise ValueError("Adjoint parametric sensitivities are only available if with_solution_sens_wrt_params_adj is set to True.")
+        elif self.solver_options.qp_solver == 'PARTIAL_CONDENSING_DAQP' and not (self.code_gen_options.with_solution_sens_wrt_params_forw or self.code_gen_options.with_solution_sens_wrt_params_adj):
+            raise ValueError("Solution sensitivities with PARTIAL_CONDENSING_DAQP are only available if with_solution_sens_wrt_params_forw or with_solution_sens_wrt_params_adj is set to True.")
 
         # 2) almost certainly wrong sensitivities
         # use of QP scaling
@@ -2652,7 +2667,7 @@ class AcadosOcp:
         return constraint_expr, lower, upper
 
 
-    def _get_cost_expression(self, stage: str, yref: Optional[ca.SX] = None):
+    def _get_cost_expression(self, stage: str, yref: ca.SX | None = None):
         """
         Compute the cost expression for a given stage.
 
@@ -2701,15 +2716,15 @@ class AcadosOcp:
         return cost_dot
 
 
-    def get_initial_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_initial_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("initial", yref)
 
 
-    def get_path_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_path_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("path", yref)
 
 
-    def get_terminal_cost_expression(self, yref: Optional[ca.SX] = None):
+    def get_terminal_cost_expression(self, yref: ca.SX | None = None):
         return self._get_cost_expression("terminal", yref)
 
 
@@ -2805,7 +2820,7 @@ class AcadosOcp:
 
         self.solver_options.tf = self.solver_options.N_horizon
 
-    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: Optional[np.ndarray] = None, idxu: Optional[np.ndarray] = None):
+    def reformulate_with_history(self, N_x_history: int = 0, N_u_history: int = 0, idxx: np.ndarray | None = None, idxu: np.ndarray | None = None):
         """
         Formulate an augmented state that remembers the previous N_x_history states and the previous N_u_history controls.
         The arrays idxx and idxu can be used to select only a subset of the states and controls.
@@ -2934,7 +2949,7 @@ class AcadosOcp:
             self.solver_options.integrator_type = f"{self.solver_options.integrator_type}_WITH_DISCRETE"
 
             if casadi_length(self.model.disc_dyn_expr) > 0:
-                warnings.wan("Reformulation will override non-empy model.disc_dyn_expr.")
+                warnings.warn("Reformulation will override non-empty model.disc_dyn_expr.", UserWarning, stacklevel=2)
                 self.model.disc_dyn_expr = []
 
         self.model.disc_dyn_expr = ca.vertcat(*x_hist_next, *u_hist_next, self.model.disc_dyn_expr)
@@ -2945,13 +2960,14 @@ class AcadosOcp:
             new_labels = []
             for i in range(1, N_x_history + 1):
                 new_labels += [f"{x_labels[j]}_prev{i}" for j in idxx]
-            new_labels += list(x_labels)
             u_labels = getattr(self.model, "u_labels", None)
             if u_labels is not None and len(u_labels) == nu:
                 for i in range(1, N_u_history + 1):
                     new_labels += [f"{u_labels[j]}_prev{i}" for j in idxu]
             else:
                 new_labels += [f"u_prev{i}_{j}" for i in range(1, N_u_history + 1) for j in idxu]
+            # the original state comes last
+            new_labels += list(x_labels)
             self.model.x_labels = new_labels
 
         return (x_blocks, u_blocks)
@@ -2963,8 +2979,8 @@ class AcadosOcp:
         b_hist: list,
         min_uptime: int = 0,
         min_downtime: int = 0,
-        max_uptime: Optional[int] = None,
-        max_downtime: Optional[int] = None,
+        max_uptime: int | None = None,
+        max_downtime: int | None = None,
     ) -> np.ndarray:
         """
         Formulate minimum/maximum uptime/downtime constraints for a binary signal b as linear path constraints.

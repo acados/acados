@@ -146,6 +146,34 @@ static const double p_global_init[] = {
     return capsule;
 }
 
+int {{ name }}_acados_update_time_steps({{ name }}_solver_capsule* capsule, int N, double* new_time_steps)
+{
+{% if solver_options.N_horizon == 0 %}
+    printf("\nacados_update_time_steps() not implemented, since N_horizon = 0!\n\n");
+    exit(1);
+{% else %}
+    if (N != capsule->nlp_solver_plan->N) {
+        fprintf(stderr, "{{ name }}_acados_update_time_steps: given number of time steps (= %d) " \
+            "differs from the currently allocated number of " \
+            "time steps (= %d)!\n" \
+            "Please recreate with new discretization and provide a new vector of time_stamps!\n",
+            N, capsule->nlp_solver_plan->N);
+        return 1;
+    }
+
+    ocp_nlp_config * nlp_config = capsule->nlp_config;
+    ocp_nlp_dims * nlp_dims = capsule->nlp_dims;
+    ocp_nlp_in * nlp_in = capsule->nlp_in;
+
+    for (int i = 0; i < N; i++)
+    {
+        ocp_nlp_in_set(nlp_config, nlp_dims, nlp_in, i, "Ts", &new_time_steps[i]);
+        ocp_nlp_cost_model_set(nlp_config, nlp_dims, nlp_in, i, "scaling", &new_time_steps[i]);
+    }
+    return 0;
+{% endif %}
+}
+
 
 int {{ name }}_acados_free_capsule({{ name }}_solver_capsule *capsule)
 {
@@ -354,7 +382,7 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
         ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, i, "nbxe", &nbxe[i]);
     }
 
-{# set module depedent dimension -- INITIAL NODE #}
+{# set module dependent dimension -- INITIAL NODE #}
 {%- if cost[0].cost_type_0 == "NONLINEAR_LS" or cost[0].cost_type_0 == "LINEAR_LS" or cost[0].cost_type_0 == "CONVEX_OVER_NONLINEAR"%}
     ocp_nlp_dims_set_cost(nlp_config, nlp_dims, 0, "ny", &ny[0]);
 {%- endif %}
@@ -368,7 +396,7 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, 0, "nsphi", &nsphi[0]);
 {%- endif %}
 
-{# set module depedent dimension -- PATH #}
+{# set module dependent dimension -- PATH #}
 {%- for jj in range(end=n_phases) %}{# phases loop !#}
     for (int i = {{ cost_start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
     {
@@ -385,36 +413,40 @@ ocp_nlp_dims* {{ name }}_acados_create_setup_dimensions({{ name }}_solver_capsul
       {%- endif %}
     }
 
-  {%- if mocp_opts.integrator_type[jj] is starting_with("GNSF") and phases_dims[jj].nx_cont > 0 -%}
-    // GNSF specific dimensions
-    int gnsf_nx1 = {{ model[jj].gnsf_model.dims.nx1 }};
-    int gnsf_nz1 = {{ model[jj].gnsf_model.dims.nz1 }};
-    int gnsf_nout = {{ model[jj].gnsf_model.dims.nout }};
-    int gnsf_ny = {{ model[jj].gnsf_model.dims.ny }};
-    int gnsf_nuhat = {{ model[jj].gnsf_model.dims.nuhat }};
-
-    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+  {%- if mocp_opts.integrator_type[jj] is starting_with("GNSF") and phases_dims[jj].nx_cont > 0 %}
     {
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nx1", &gnsf_nx1);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nz1", &gnsf_nz1);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nout", &gnsf_nout);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_ny", &gnsf_ny);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
+        // GNSF specific dimensions
+        int gnsf_nx1 = {{ model[jj].gnsf_model.dims.nx1 }};
+        int gnsf_nz1 = {{ model[jj].gnsf_model.dims.nz1 }};
+        int gnsf_nout = {{ model[jj].gnsf_model.dims.nout }};
+        int gnsf_ny = {{ model[jj].gnsf_model.dims.ny }};
+        int gnsf_nuhat = {{ model[jj].gnsf_model.dims.nuhat }};
+
+        for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        {
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nx1", &gnsf_nx1);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nz1", &gnsf_nz1);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nout", &gnsf_nout);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_ny", &gnsf_ny);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "gnsf_nuhat", &gnsf_nuhat);
+        }
     }
   {%- endif %}
-  {%- if mocp_opts.integrator_type[jj] in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] -%}
-    int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
-    int nu_cont = {{ phases_dims[jj].nu_cont }};
-    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+  {%- if mocp_opts.integrator_type[jj] in ["IRK_WITH_DISCRETE", "GNSF_WITH_DISCRETE"] %}
     {
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
-        ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+        int nx_cont = {{ phases_dims[jj].nx_cont }}; // NOTE: this needs to be set after nx and nu
+        int nu_cont = {{ phases_dims[jj].nu_cont }};
+        for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        {
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nx_cont", &nx_cont);
+            ocp_nlp_dims_set_dynamics(nlp_config, nlp_dims, i, "nu_cont", &nu_cont);
+        }
     }
   {%- endif %}
 {%- endfor %}{# phases loop !#}
 
 
-{# set module depedent dimension -- TERMINAL #}
+{# set module dependent dimension -- TERMINAL #}
 {%- if constraints_e.constr_type_e == "BGH" %}
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, N, "nh", &nh[N]);
     ocp_nlp_dims_set_constraints(nlp_config, nlp_dims, N, "nsh", &nsh[N]);
@@ -507,6 +539,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     // convex-over-nonlinear cost
     MAP_CASADI_FNC(conl_cost_0_fun, {{ model[0].name }}_conl_cost_0_fun);
     MAP_CASADI_FNC(conl_cost_0_fun_jac_hess, {{ model[0].name }}_conl_cost_0_fun_jac_hess);
+    MAP_CASADI_FNC(conl_cost_0_grad, {{ model[0].name }}_conl_cost_0_grad);
 
 {%- elif cost[0].cost_type_0 == "EXTERNAL" %}
     // external cost
@@ -531,6 +564,10 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     {%- else %}
     capsule->ext_cost_0_fun_jac_hess.fun = &{{ cost[0].cost_function_ext_cost_0 }};
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_create(&capsule->ext_cost_0_fun_jac_hess, &ext_fun_opts);
+    {%- endif %}
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    MAP_CASADI_FNC(ext_cost_0_grad_p, {{ model[0].name }}_cost_ext_cost_0_grad_p);
     {%- endif %}
 {%- endif %}
 
@@ -560,13 +597,13 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     }
     {% endif %}
     {%- if code_gen_options.with_solution_sens_wrt_params_forw %}
-    capsule->nl_constr_h_jac_p_hess_xu_p_{ jj } = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    capsule->nl_constr_h_jac_p_hess_xu_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
     for (int i = 0; i < n_cost_path; i++) {
         MAP_CASADI_FNC(nl_constr_h_jac_p_hess_xu_p_{{ jj }}[i], {{ model[jj].name }}_constr_h_jac_p_hess_xu_p);
     }
     {%- endif %}
     {%- if code_gen_options.with_value_sens_wrt_params %}
-    capsule->nl_constr_h_adj_p_{ jj } = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    capsule->nl_constr_h_adj_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
     for (int i = 0; i < n_cost_path; i++) {
         MAP_CASADI_FNC(nl_constr_h_adj_p_{{ jj }}[i], {{ model[jj].name }}_constr_h_adj_p);
     }
@@ -709,6 +746,14 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         {%- endif %}
     }
 
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    capsule->discr_dyn_phi_adj_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_path);
+    for (int i = 0; i < n_path; i++)
+    {
+        MAP_CASADI_FNC(discr_dyn_phi_adj_p_{{ jj }}[i], {{ model[jj].name }}_dyn_disc_phi_adj_p);
+    }
+    {%- endif %}
+
   {%- if solver_options.hessian_approx == "EXACT" %}
     capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }} = (external_function_external_param_{{ model[jj].dyn_ext_fun_type }} *) malloc(sizeof(external_function_external_param_{{ model[jj].dyn_ext_fun_type }})*n_path);
     for (int i = 0; i < n_path; i++)
@@ -751,14 +796,13 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
 {%- elif cost[jj].cost_type == "CONVEX_OVER_NONLINEAR" %}
     // convex-over-nonlinear cost
     capsule->conl_cost_fun_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    capsule->conl_cost_fun_jac_hess_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    capsule->conl_cost_grad_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
     for (int i = 0; i < n_cost_path; i++)
     {
         MAP_CASADI_FNC(conl_cost_fun_{{ jj }}[i], {{ model[jj].name }}_conl_cost_fun);
-    }
-    capsule->conl_cost_fun_jac_hess_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
-    for (int i = 0; i < n_cost_path; i++)
-    {
         MAP_CASADI_FNC(conl_cost_fun_jac_hess_{{ jj }}[i], {{ model[jj].name }}_conl_cost_fun_jac_hess);
+        MAP_CASADI_FNC(conl_cost_grad_{{ jj }}[i], {{ model[jj].name }}_conl_cost_grad);
     }
 
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
@@ -795,6 +839,14 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_create(&capsule->ext_cost_fun_jac_hess_{{ jj }}[i], &ext_fun_opts);
         {%- endif %}
     }
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    capsule->ext_cost_grad_p_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
+    for (int i = 0; i < n_cost_path; i++)
+    {
+        MAP_CASADI_FNC(ext_cost_grad_p_{{ jj }}[i], {{ model[jj].name }}_cost_ext_cost_grad_p);
+    }
+    {%- endif %}
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
     capsule->slack_penalty_fun_zZ_{{ jj }} = (external_function_external_param_casadi *) malloc(sizeof(external_function_external_param_casadi)*n_cost_path);
@@ -836,6 +888,7 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     // convex-over-nonlinear cost
     MAP_CASADI_FNC(conl_cost_e_fun, {{ model_e.name }}_conl_cost_e_fun);
     MAP_CASADI_FNC(conl_cost_e_fun_jac_hess, {{ model_e.name }}_conl_cost_e_fun_jac_hess);
+    MAP_CASADI_FNC(conl_cost_e_grad, {{ model_e.name }}_conl_cost_e_grad);
 
 {%- elif cost_e.cost_type_e == "EXTERNAL" %}
     // external cost - function
@@ -860,6 +913,10 @@ void {{ name }}_acados_create_setup_functions({{ name }}_solver_capsule* capsule
     {%- else %}
     capsule->ext_cost_e_fun_jac_hess.fun = &{{ cost_e.cost_function_ext_cost_e }};
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_create(&capsule->ext_cost_e_fun_jac_hess, &ext_fun_opts);
+    {%- endif %}
+
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    MAP_CASADI_FNC(ext_cost_e_grad_p, {{ model_e.name }}_cost_ext_cost_e_grad_p);
     {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
@@ -1254,7 +1311,7 @@ void {{ name }}_acados_create_setup_nlp_in_numerical_values({{ name }}_solver_ca
 {%- endif %}
 {%- endif %}{# idxs* formulation initial #}
 
-    /* Path related delarations */
+    /* Path related declarations */
     int i_fun;
 
     // cost
@@ -2170,10 +2227,14 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
 {%- elif cost[0].cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun", &capsule->conl_cost_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_fun_jac_hess", &capsule->conl_cost_0_fun_jac_hess);
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "conl_cost_grad", &capsule->conl_cost_0_grad);
 {%- elif cost[0].cost_type_0 == "EXTERNAL" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun", &capsule->ext_cost_0_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun_jac", &capsule->ext_cost_0_fun_jac);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_fun_jac_hess", &capsule->ext_cost_0_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "ext_cost_grad_p", &capsule->ext_cost_0_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model[0].has_slack_cost_expr.initial %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, 0, "slack_penalty_fun_zZ", &capsule->slack_penalty_fun_zZ_0);
@@ -2204,7 +2265,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
                                   "nl_constr_phi_o_r_fun_phi_jac_ux_z_phi_hess_r_jac_ux", &capsule->phi_0_constraint_fun_jac_hess);
 {% endif %}
 
-    /* Path related delarations */
+    /* Path related declarations */
     int i_fun;
 
 {%- for jj in range(end=n_phases) %}{# phases loop !#}
@@ -2253,6 +2314,10 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun", &capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }}[i_fun]);
+        {%- if code_gen_options.with_value_sens_wrt_params %}
+        ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_adj_p",
+                                   &capsule->discr_dyn_phi_adj_p_{{ jj }}[i_fun]);
+        {%- endif %}
         {%- if solver_options.hessian_approx == "EXACT" %}
         ocp_nlp_dynamics_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "disc_dyn_fun_jac_hess",
                                    &capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }}[i_fun]);
@@ -2278,6 +2343,7 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         i_fun = i - {{ cost_start_idx[jj] }};
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun", &capsule->conl_cost_fun_{{ jj }}[i_fun]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_fun_jac_hess", &capsule->conl_cost_fun_jac_hess_{{ jj }}[i_fun]);
+        ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "conl_cost_grad", &capsule->conl_cost_grad_{{ jj }}[i_fun]);
     }
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
     for (int i = {{ cost_start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
@@ -2286,6 +2352,9 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun", &capsule->ext_cost_fun_{{ jj }}[i_fun]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun_jac", &capsule->ext_cost_fun_jac_{{ jj }}[i_fun]);
         ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_fun_jac_hess", &capsule->ext_cost_fun_jac_hess_{{ jj }}[i_fun]);
+        {%- if code_gen_options.with_value_sens_wrt_params %}
+        ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, i, "ext_cost_grad_p", &capsule->ext_cost_grad_p_{{ jj }}[i_fun]);
+        {%- endif %}
     }
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
@@ -2347,11 +2416,15 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun", &capsule->conl_cost_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_fun_jac_hess", &capsule->conl_cost_e_fun_jac_hess);
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "conl_cost_grad", &capsule->conl_cost_e_grad);
 
 {%- elif cost_e.cost_type_e == "EXTERNAL" %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun", &capsule->ext_cost_e_fun);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun_jac", &capsule->ext_cost_e_fun_jac);
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_fun_jac_hess", &capsule->ext_cost_e_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "ext_cost_grad_p", &capsule->ext_cost_e_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
     ocp_nlp_cost_model_set_external_param_fun(nlp_config, nlp_dims, nlp_in, N, "slack_penalty_fun_zZ", &capsule->slack_penalty_fun_zZ_e);
@@ -2383,364 +2456,20 @@ void {{ name }}_acados_create_setup_nlp_in({{ name }}_solver_capsule* capsule, i
 }
 
 
-/**
- * Internal function for {{ name }}_acados_create: step 6
- */
-void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
+static void {{ name }}_acados_create_set_opts({{ name }}_solver_capsule* capsule)
 {
     const int N = capsule->nlp_solver_plan->N;
     ocp_nlp_config* nlp_config = capsule->nlp_config;
     void *nlp_opts = capsule->nlp_opts;
 
+{%- include "common/opts_set_common.in.c" %}
+
+    /* Stage varying options */
     // declare
     bool tmp_bool;
     int newton_iter_val;
     double newton_tol_val;
-    /************************************************
-    *  opts
-    ************************************************/
-
-{% if solver_options.hessian_approx == "EXACT" %}
-    int nlp_solver_exact_hessian = 1;
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "exact_hess", &nlp_solver_exact_hessian);
-
-    int exact_hess_dyn = {{ solver_options.exact_hess_dyn }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "exact_hess_dyn", &exact_hess_dyn);
-
-    int exact_hess_cost = {{ solver_options.exact_hess_cost }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "exact_hess_cost", &exact_hess_cost);
-
-    int exact_hess_constr = {{ solver_options.exact_hess_constr }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "exact_hess_constr", &exact_hess_constr);
-{%- endif %}
-
-    int fixed_hess = {{ solver_options.fixed_hess }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "fixed_hess", &fixed_hess);
-
-{%- if solver_options.globalization == "FIXED_STEP" %}
-    double globalization_fixed_step_length = {{ solver_options.globalization_fixed_step_length }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_fixed_step_length", &globalization_fixed_step_length);
-{% else %}
-    double globalization_alpha_min = {{ solver_options.globalization_alpha_min }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_alpha_min", &globalization_alpha_min);
-
-    double globalization_alpha_reduction = {{ solver_options.globalization_alpha_reduction }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_alpha_reduction", &globalization_alpha_reduction);
-{%- endif %}
-
-
-{# globalization specific options #}
-{%- if solver_options.globalization == "MERIT_BACKTRACKING" %}
-    // ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization", "merit_backtracking");
-
-    int globalization_line_search_use_sufficient_descent = {{ solver_options.globalization_line_search_use_sufficient_descent }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "globalization_line_search_use_sufficient_descent", &globalization_line_search_use_sufficient_descent);
-
-    int globalization_use_SOC = {{ solver_options.globalization_use_SOC }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "globalization_use_SOC", &globalization_use_SOC);
-
-    double globalization_eps_sufficient_descent = {{ solver_options.globalization_eps_sufficient_descent }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "globalization_eps_sufficient_descent", &globalization_eps_sufficient_descent);
-{%- elif solver_options.globalization == "FUNNEL_L1PEN_LINESEARCH" %}
-    // ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization", "funnel_l1pen_linesearch");
-
-    double globalization_funnel_init_increase_factor = {{ solver_options.globalization_funnel_init_increase_factor }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_init_increase_factor", &globalization_funnel_init_increase_factor);
-
-    double globalization_funnel_init_upper_bound = {{ solver_options.globalization_funnel_init_upper_bound }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_init_upper_bound", &globalization_funnel_init_upper_bound);
-
-    double globalization_funnel_sufficient_decrease_factor = {{ solver_options.globalization_funnel_sufficient_decrease_factor }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_sufficient_decrease_factor", &globalization_funnel_sufficient_decrease_factor);
-
-    double globalization_funnel_kappa = {{ solver_options.globalization_funnel_kappa }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_kappa", &globalization_funnel_kappa);
-
-    double globalization_funnel_initial_penalty_parameter = {{ solver_options.globalization_funnel_initial_penalty_parameter }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_initial_penalty_parameter", &globalization_funnel_initial_penalty_parameter);
-
-    bool globalization_funnel_use_merit_fun_only = {{ solver_options.globalization_funnel_use_merit_fun_only }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "globalization_funnel_use_merit_fun_only", &globalization_funnel_use_merit_fun_only);
-{%- endif %}
-
-    int with_solution_sens_wrt_params_forw = {{ code_gen_options.with_solution_sens_wrt_params_forw }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "with_solution_sens_wrt_params_forw", &with_solution_sens_wrt_params_forw);
-
-    int with_solution_sens_wrt_params_adj = {{ code_gen_options.with_solution_sens_wrt_params_adj }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "with_solution_sens_wrt_params_adj", &with_solution_sens_wrt_params_adj);
-
-    int with_value_sens_wrt_params = {{ code_gen_options.with_value_sens_wrt_params }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "with_value_sens_wrt_params", &with_value_sens_wrt_params);
-
-    double solution_sens_qp_t_lam_min = {{ solver_options.solution_sens_qp_t_lam_min }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "solution_sens_qp_t_lam_min", &solution_sens_qp_t_lam_min);
-
-    int globalization_full_step_dual = {{ solver_options.globalization_full_step_dual }};
-    ocp_nlp_solver_opts_set(nlp_config, capsule->nlp_opts, "globalization_full_step_dual", &globalization_full_step_dual);
-
-    {%- if solver_options.nlp_solver_warm_start_first_qp_from_nlp %}
-    int nlp_solver_warm_start_first_qp = {{ solver_options.nlp_solver_warm_start_first_qp }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_first_qp", &nlp_solver_warm_start_first_qp);
-    {%- endif %}
-
-    {%- if solver_options.nlp_solver_warm_start_first_qp_from_nlp %}
-    int nlp_solver_warm_start_first_qp_from_nlp = {{ solver_options.nlp_solver_warm_start_first_qp_from_nlp }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "warm_start_first_qp", &nlp_solver_warm_start_first_qp_from_nlp);
-    {%- endif %}
-
-    double levenberg_marquardt = {{ solver_options.levenberg_marquardt }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "levenberg_marquardt", &levenberg_marquardt);
-
-    /* options QP solver */
-{%- if solver_options.qp_solver is starting_with("PARTIAL_CONDENSING") %}
-    int qp_solver_cond_N;
-
-    {%- if solver_options.qp_solver_cond_N -%}
-    const int qp_solver_cond_N_ori = {{ solver_options.qp_solver_cond_N }};
-    qp_solver_cond_N = N < qp_solver_cond_N_ori ? N : qp_solver_cond_N_ori; // use the minimum value here
-    {%- else %}
-    // NOTE: there is no condensing happening here!
-    qp_solver_cond_N = N;
-    {%- endif %}
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_cond_N", &qp_solver_cond_N);
-
-    {%- if solver_options.qp_solver_cond_block_size -%}
-    int* qp_solver_cond_block_size = malloc((qp_solver_cond_N+1) * sizeof(int));
-    {%- for i in range(end=solver_options.qp_solver_cond_N+1) %}
-    qp_solver_cond_block_size[{{ i }}] = {{ solver_options.qp_solver_cond_block_size[i] }};
-    {%- endfor %}
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_cond_block_size", qp_solver_cond_block_size);
-    free(qp_solver_cond_block_size);
-    {%- endif %}
-{%- endif %}
-
-{%- if solver_options.regularize_method == "PROJECT" or solver_options.regularize_method == "MIRROR" or solver_options.regularize_method == "CONVEXIFY" or solver_options.regularize_method == "GERSHGORIN_LEVENBERG_MARQUARDT"%}
-    double reg_epsilon = {{ solver_options.reg_epsilon }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "reg_epsilon", &reg_epsilon);
-{%- endif %}
-
-{%- if solver_options.regularize_method == "PROJECT" or solver_options.regularize_method == "MIRROR" %}
-    double reg_max_cond_block = {{ solver_options.reg_max_cond_block }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "reg_max_cond_block", &reg_max_cond_block);
-
-    double reg_min_epsilon = {{ solver_options.reg_min_epsilon }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "reg_min_epsilon", &reg_min_epsilon);
-
-    bool reg_adaptive_eps = {{ solver_options.reg_adaptive_eps }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "reg_adaptive_eps", &reg_adaptive_eps);
-{%- endif %}
-
-    int nlp_solver_ext_qp_res = {{ solver_options.nlp_solver_ext_qp_res }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "ext_qp_res", &nlp_solver_ext_qp_res);
-
-    bool store_iterates = {{ solver_options.store_iterates }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "store_iterates", &store_iterates);
-
-{%- if solver_options.nlp_solver_type == "SQP" or solver_options.nlp_solver_type == "SQP_WITH_FEASIBLE_QP" %}
-    int log_primal_step_norm = {{ solver_options.log_primal_step_norm }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "log_primal_step_norm", &log_primal_step_norm);
-
-    int log_dual_step_norm = {{ solver_options.log_dual_step_norm }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "log_dual_step_norm", &log_dual_step_norm);
-
-    double nlp_solver_tol_min_step_norm = {{ solver_options.nlp_solver_tol_min_step_norm }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_min_step_norm", &nlp_solver_tol_min_step_norm);
-{%- endif %}
-
-{%- if solver_options.qp_solver == "FULL_CONDENSING_HPIPM" %}
-    int qp_with_simplex_feas_detect = {{ solver_options.with_simplex_feas_detect }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_with_simplex_feas_detect", &qp_with_simplex_feas_detect);
-    int qp_simplex_print_level = {{ solver_options.simplex_print_level }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_print_level", &qp_simplex_print_level);
-    int qp_simplex_max_iter = {{ solver_options.simplex_max_iter }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_max_iter", &qp_simplex_max_iter);
-{%- endif %}
-
-{%- if solver_options.qp_solver is containing("HPIPM") %}
-    // set HPIPM mode: should be done before setting other QP solver options
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");
-
-{% if solver_options.qp_solver_mu0 > 0 %}
-    double qp_solver_mu0 = {{ solver_options.qp_solver_mu0 }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_mu0", &qp_solver_mu0);
-{%- endif %}
-
-    int qp_solver_t0_init = {{ solver_options.qp_solver_t0_init }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_t0_init", &qp_solver_t0_init);
-
-{% if solver_options.qp_solver_itref_corr_max >= 0 %}
-    int qp_solver_itref_corr_max = {{ solver_options.qp_solver_itref_corr_max }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_itref_corr_max", &qp_solver_itref_corr_max);
-{%- endif %}
-
-{% if solver_options.qp_solver_lq_fact >= 0 %}
-    int qp_solver_lq_fact = {{ solver_options.qp_solver_lq_fact }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_lq_fact", &qp_solver_lq_fact);
-{%- endif %}
-{%- endif %}
-
-{% if solver_options.tau_min > 0 %}
-    double tau_min = {{ solver_options.tau_min }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tau_min", &tau_min);
-{%- endif %}
-
-{%- if solver_options.nlp_solver_type == "SQP_WITH_FEASIBLE_QP" %}
-double byrd_omojokon_slack_relaxation_factor = {{ solver_options.byrd_omojokon_slack_relaxation_factor }};
-ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "byrd_omojokon_slack_relaxation_factor", &byrd_omojokon_slack_relaxation_factor);
-
-bool use_constraint_hessian_in_feas_qp = {{ solver_options.use_constraint_hessian_in_feas_qp }};
-ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "use_constraint_hessian_in_feas_qp", &use_constraint_hessian_in_feas_qp);
-
-int search_direction_mode = {{ solver_options.search_direction_mode }};
-ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "search_direction_mode", &search_direction_mode);
-
-bool allow_direction_mode_switch_to_nominal = {{ solver_options.allow_direction_mode_switch_to_nominal }};
-ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_nominal", &allow_direction_mode_switch_to_nominal);
-{%- endif %}
-
-{% if solver_options.nlp_solver_type == "SQP" or solver_options.nlp_solver_type == "DDP" or solver_options.nlp_solver_type == "SQP_WITH_FEASIBLE_QP" %}
-    // set SQP specific options
-    double nlp_solver_tol_stat = {{ solver_options.nlp_solver_tol_stat }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_stat", &nlp_solver_tol_stat);
-
-    double nlp_solver_tol_eq = {{ solver_options.nlp_solver_tol_eq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_eq", &nlp_solver_tol_eq);
-
-    double nlp_solver_tol_ineq = {{ solver_options.nlp_solver_tol_ineq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_ineq", &nlp_solver_tol_ineq);
-
-    double nlp_solver_tol_comp = {{ solver_options.nlp_solver_tol_comp }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "tol_comp", &nlp_solver_tol_comp);
-
-    int nlp_solver_max_iter = {{ solver_options.nlp_solver_max_iter }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "max_iter", &nlp_solver_max_iter);
-
-    // set options for adaptive Levenberg-Marquardt Update
-    bool with_adaptive_levenberg_marquardt = {{ solver_options.with_adaptive_levenberg_marquardt }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_adaptive_levenberg_marquardt", &with_adaptive_levenberg_marquardt);
-
-    double adaptive_levenberg_marquardt_lam = {{ solver_options.adaptive_levenberg_marquardt_lam }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "adaptive_levenberg_marquardt_lam", &adaptive_levenberg_marquardt_lam);
-
-    double adaptive_levenberg_marquardt_mu_min = {{ solver_options.adaptive_levenberg_marquardt_mu_min }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "adaptive_levenberg_marquardt_mu_min", &adaptive_levenberg_marquardt_mu_min);
-
-    double adaptive_levenberg_marquardt_mu0 = {{ solver_options.adaptive_levenberg_marquardt_mu0 }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "adaptive_levenberg_marquardt_mu0", &adaptive_levenberg_marquardt_mu0);
-
-    double adaptive_levenberg_marquardt_obj_scalar = {{ solver_options.adaptive_levenberg_marquardt_obj_scalar }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "adaptive_levenberg_marquardt_obj_scalar", &adaptive_levenberg_marquardt_obj_scalar);
-
-    bool eval_residual_at_max_iter = {{ solver_options.eval_residual_at_max_iter }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "eval_residual_at_max_iter", &eval_residual_at_max_iter);
-
-    // QP scaling
-    double qpscaling_ub_max_abs_eig = {{ solver_options.qpscaling_ub_max_abs_eig }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qpscaling_ub_max_abs_eig", &qpscaling_ub_max_abs_eig);
-
-    double qpscaling_lb_norm_inf_grad_obj = {{ solver_options.qpscaling_lb_norm_inf_grad_obj }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qpscaling_lb_norm_inf_grad_obj", &qpscaling_lb_norm_inf_grad_obj);
-
-    qpscaling_scale_objective_type qpscaling_scale_objective = {{ solver_options.qpscaling_scale_objective }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qpscaling_scale_objective", &qpscaling_scale_objective);
-
-    ocp_nlp_qpscaling_constraint_type qpscaling_scale_constraints = {{ solver_options.qpscaling_scale_constraints }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qpscaling_scale_constraints", &qpscaling_scale_constraints);
-
-    // NLP QP tol strategy
-    ocp_nlp_qp_tol_strategy_t nlp_qp_tol_strategy = {{ solver_options.nlp_qp_tol_strategy }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_strategy", &nlp_qp_tol_strategy);
-
-    double nlp_qp_tol_reduction_factor = {{ solver_options.nlp_qp_tol_reduction_factor }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_reduction_factor", &nlp_qp_tol_reduction_factor);
-
-    double nlp_qp_tol_safety_factor = {{ solver_options.nlp_qp_tol_safety_factor }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_safety_factor", &nlp_qp_tol_safety_factor);
-
-    double nlp_qp_tol_min_stat = {{ solver_options.nlp_qp_tol_min_stat }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_min_stat", &nlp_qp_tol_min_stat);
-
-    double nlp_qp_tol_min_eq = {{ solver_options.nlp_qp_tol_min_eq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_min_eq", &nlp_qp_tol_min_eq);
-
-    double nlp_qp_tol_min_ineq = {{ solver_options.nlp_qp_tol_min_ineq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_min_ineq", &nlp_qp_tol_min_ineq);
-
-    double nlp_qp_tol_min_comp = {{ solver_options.nlp_qp_tol_min_comp }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "nlp_qp_tol_min_comp", &nlp_qp_tol_min_comp);
-
-{%- if (solver_options.nlp_solver_type == "SQP" or solver_options.nlp_solver_type == "SQP_WITH_FEASIBLE_QP") and solver_options.timeout_max_time > 0 %}
-    double timeout_max_time = {{ solver_options.timeout_max_time }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "timeout_max_time", &timeout_max_time);
-
-    ocp_nlp_timeout_heuristic_t timeout_heuristic = {{ solver_options.timeout_heuristic }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "timeout_heuristic", &timeout_heuristic);
-{%- endif %}
-
-{%- elif solver_options.nlp_solver_type == "SQP_RTI" %}
-    int as_rti_iter = {{ solver_options.as_rti_iter }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "as_rti_iter", &as_rti_iter);
-
-    int as_rti_level = {{ solver_options.as_rti_level }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "as_rti_level", &as_rti_level);
-
-    int rti_log_residuals = {{ solver_options.rti_log_residuals }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_residuals", &rti_log_residuals);
-
-    int rti_log_only_available_residuals = {{ solver_options.rti_log_only_available_residuals }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_only_available_residuals", &rti_log_only_available_residuals);
-{%- endif %}
-
-    bool with_anderson_acceleration = {{ solver_options.with_anderson_acceleration }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "with_anderson_acceleration", &with_anderson_acceleration);
-
-    double anderson_activation_threshold = {{ solver_options.anderson_activation_threshold }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "anderson_activation_threshold", &anderson_activation_threshold);
-
-    int qp_solver_iter_max = {{ solver_options.qp_solver_iter_max }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_iter_max", &qp_solver_iter_max);
-
-{# NOTE: qp_solver tolerances must be set after NLP ones, since the setter for NLP tolerances sets the QP tolerances to the same values. #}
-    {%- if solver_options.qp_solver_tol_stat %}
-    double qp_solver_tol_stat = {{ solver_options.qp_solver_tol_stat }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_tol_stat", &qp_solver_tol_stat);
-    {%- endif %}
-
-    {%- if solver_options.qp_solver_tol_eq %}
-    double qp_solver_tol_eq = {{ solver_options.qp_solver_tol_eq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_tol_eq", &qp_solver_tol_eq);
-    {%- endif %}
-
-    {%- if solver_options.qp_solver_tol_ineq %}
-    double qp_solver_tol_ineq = {{ solver_options.qp_solver_tol_ineq }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_tol_ineq", &qp_solver_tol_ineq);
-    {%- endif %}
-
-    {%- if solver_options.qp_solver_tol_comp %}
-    double qp_solver_tol_comp = {{ solver_options.qp_solver_tol_comp }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_tol_comp", &qp_solver_tol_comp);
-    {%- endif %}
-
-    {%- if solver_options.qp_solver_warm_start %}
-    int qp_solver_warm_start = {{ solver_options.qp_solver_warm_start }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_warm_start", &qp_solver_warm_start);
-    {%- endif %}
-
-    int print_level = {{ solver_options.print_level }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "print_level", &print_level);
-
-{%- if solver_options.qp_solver is containing('PARTIAL_CONDENSING') %}
-    int qp_solver_cond_ric_alg = {{ solver_options.qp_solver_cond_ric_alg }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_cond_ric_alg", &qp_solver_cond_ric_alg);
-{% endif %}
-
-{%- if solver_options.qp_solver == 'PARTIAL_CONDENSING_HPIPM' %}
-    int qp_solver_ric_alg = {{ solver_options.qp_solver_ric_alg }};
-    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_ric_alg", &qp_solver_ric_alg);
-{% endif %}
-
-
-    /* Stage varying options */
+    double jac_reuse_refresh_ratio_val;
     int ext_cost_num_hess;
     bool output_z_val = true;
     bool sens_algebraic_val = true;
@@ -2797,6 +2526,11 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     newton_tol_val = {{ solver_options.sim_method_newton_tol }};
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
         ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_newton_tol", &newton_tol_val);
+
+    // sim_method_jac_reuse_refresh_ratio
+    jac_reuse_refresh_ratio_val = {{ solver_options.sim_method_jac_reuse_refresh_ratio }};
+    for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
+        ocp_nlp_solver_opts_set_at_stage(nlp_config, nlp_opts, i, "dynamics_jac_reuse_refresh_ratio", &jac_reuse_refresh_ratio_val);
 
     // possibly varying: sim_method_num_steps, sim_method_num_stages, sim_method_jac_reuse, sim_method_exploit_singly_implicit
     for (int i = {{ start_idx[jj] }}; i < {{ end_idx[jj] }}; i++)
@@ -2929,6 +2663,10 @@ ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "allow_direction_mode_switch_to_no
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_rel_subopt", &qp_solver_rel_subopt);
     double qp_solver_abs_subopt = {{ solver_options.qp_solver_abs_subopt | default(value=0.0) }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_abs_subopt", &qp_solver_abs_subopt);
+{%- if code_gen_options.with_solution_sens_wrt_params_forw or code_gen_options.with_solution_sens_wrt_params_adj %}
+    int qp_sensitivities = 1;  // memory for solution sensitivities
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_sensitivities", &qp_sensitivities);
+{%- endif %}
 {%- endif %}
 }
 
@@ -3063,7 +2801,10 @@ int {{ name }}_acados_reset({{ name }}_solver_capsule* capsule, int reset_qp_sol
     // reset integrator memory
     ocp_nlp_solver_reset_integrator_memory(nlp_solver, nlp_in, nlp_out);
 
-{%- if solver_options.qp_solver == 'PARTIAL_CONDENSING_HPIPM' %}
+    // reset internal solver memory: globalization, adaptive Levenberg-Marquardt, oscillation detection, timeout heuristic
+    ocp_nlp_solver_reset_internal_memory(nlp_solver, nlp_in, nlp_out);
+
+{%- if solver_options.qp_solver in ['PARTIAL_CONDENSING_HPIPM', 'PARTIAL_CONDENSING_DAQP', 'FULL_CONDENSING_DAQP'] %}
     // get qp_status: if NaN -> reset memory
     int qp_status;
     ocp_nlp_get(capsule->nlp_solver, "qp_status", &qp_status);
@@ -3263,10 +3004,14 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- elif cost[0].cost_type_0 == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi_free(&capsule->conl_cost_0_fun);
     external_function_external_param_casadi_free(&capsule->conl_cost_0_fun_jac_hess);
+    external_function_external_param_casadi_free(&capsule->conl_cost_0_grad);
 {%- elif cost[0].cost_type_0 == "EXTERNAL" %}
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun);
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun_jac);
     external_function_external_param_{{ cost[0].cost_ext_fun_type_0 }}_free(&capsule->ext_cost_0_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi_free(&capsule->ext_cost_0_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model[0].has_slack_cost_expr.initial %}
     external_function_external_param_casadi_free(&capsule->slack_penalty_fun_zZ_0);
@@ -3366,12 +3111,18 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_{{ jj }}[i_fun]);
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }}[i_fun]);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+        external_function_external_param_casadi_free(&capsule->discr_dyn_phi_adj_p_{{ jj }}[i_fun]);
+    {%- endif %}
     {%- if solver_options.hessian_approx == "EXACT" %}
         external_function_external_param_{{ model[jj].dyn_ext_fun_type }}_free(&capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }}[i_fun]);
     {%- endif %}
     }
     free(capsule->discr_dyn_phi_fun_{{ jj }});
     free(capsule->discr_dyn_phi_fun_jac_ut_xt_{{ jj }});
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    free(capsule->discr_dyn_phi_adj_p_{{ jj }});
+    {%- endif %}
     {%- if solver_options.hessian_approx == "EXACT" %}
     free(capsule->discr_dyn_phi_fun_jac_ut_xt_hess_{{ jj }});
     {%- endif %}
@@ -3398,19 +3149,27 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
     {
         external_function_external_param_casadi_free(&capsule->conl_cost_fun_{{ jj }}[i_fun]);
         external_function_external_param_casadi_free(&capsule->conl_cost_fun_jac_hess_{{ jj }}[i_fun]);
+        external_function_external_param_casadi_free(&capsule->conl_cost_grad_{{ jj }}[i_fun]);
     }
     free(capsule->conl_cost_fun_{{ jj }});
     free(capsule->conl_cost_fun_jac_hess_{{ jj }});
+    free(capsule->conl_cost_grad_{{ jj }});
 {%- elif cost[jj].cost_type == "EXTERNAL" %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - cost_start_idx[jj] }}; i_fun++)
     {
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_{{ jj }}[i_fun]);
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_jac_{{ jj }}[i_fun]);
         external_function_external_param_{{ cost[jj].cost_ext_fun_type }}_free(&capsule->ext_cost_fun_jac_hess_{{ jj }}[i_fun]);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+        external_function_external_param_casadi_free(&capsule->ext_cost_grad_p_{{ jj }}[i_fun]);
+    {%- endif %}
     }
     free(capsule->ext_cost_fun_{{ jj }});
     free(capsule->ext_cost_fun_jac_{{ jj }});
     free(capsule->ext_cost_fun_jac_hess_{{ jj }});
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    free(capsule->ext_cost_grad_p_{{ jj }});
+    {%- endif %}
 {%- endif %}
 {%- if model[jj].has_slack_cost_expr.path %}
     for (int i_fun = 0; i_fun < {{ end_idx[jj] - cost_start_idx[jj] }}; i_fun++)
@@ -3485,10 +3244,14 @@ int {{ name }}_acados_free({{ name }}_solver_capsule* capsule)
 {%- elif cost_e.cost_type_e == "CONVEX_OVER_NONLINEAR" %}
     external_function_external_param_casadi_free(&capsule->conl_cost_e_fun);
     external_function_external_param_casadi_free(&capsule->conl_cost_e_fun_jac_hess);
+    external_function_external_param_casadi_free(&capsule->conl_cost_e_grad);
 {%- elif cost_e.cost_type_e == "EXTERNAL" %}
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun);
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun_jac);
     external_function_external_param_{{ cost_e.cost_ext_fun_type_e }}_free(&capsule->ext_cost_e_fun_jac_hess);
+    {%- if code_gen_options.with_value_sens_wrt_params %}
+    external_function_external_param_casadi_free(&capsule->ext_cost_e_grad_p);
+    {%- endif %}
 {%- endif %}
 {%- if model_e.has_slack_cost_expr.terminal %}
     external_function_external_param_casadi_free(&capsule->slack_penalty_fun_zZ_e);

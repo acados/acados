@@ -46,6 +46,8 @@ typedef struct
     int (*needs_objective_value)();
     int (*needs_qp_objective_value)();
     void (*initialize_memory)(void *config_, void *dims_, void *nlp_mem_, void *nlp_opts_);
+    // reset all internal memory of the globalization module, such that the next solver call does not depend on previous calls
+    void (*memory_reset)(void *config_, void *dims_, void *nlp_opts_, void *nlp_mem_, void *nlp_work_);
 } ocp_nlp_globalization_config;
 
 //
@@ -77,6 +79,12 @@ void ocp_nlp_globalization_opts_initialize_default(void *config, void *dims, voi
 // void ocp_nlp_globalization_opts_update(void *config, void *dims, void *opts);
 //
 void ocp_nlp_globalization_opts_set(void *config_, void *opts_, const char *field, void* value);
+
+
+/************************************************
+ * functions
+ ************************************************/
+void ocp_nlp_globalization_take_full_step(void *nlp_config_, void *nlp_dims_, void *nlp_in_, void *nlp_out_, void *nlp_mem_, void *solver_mem, void *nlp_work_, void *nlp_opts_);
 
 
 #ifdef __cplusplus

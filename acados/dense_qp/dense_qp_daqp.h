@@ -30,6 +30,7 @@ typedef struct dense_qp_daqp_opts_
     DAQPSettings* daqp_opts;
     int warm_start;
     int print_level;
+    double tol_comp;  // refine the active constraints when complementarity exceeds it
 } dense_qp_daqp_opts;
 
 
@@ -48,6 +49,7 @@ typedef struct dense_qp_daqp_memory_
 
     double time_qp_solver_call;
     int iter;
+    int status;
     int matrices_initialized;
     DAQPWorkspace * daqp_work;
     struct blasfeo_dmat *H_factor;

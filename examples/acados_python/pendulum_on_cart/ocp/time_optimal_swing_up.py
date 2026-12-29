@@ -110,7 +110,7 @@ def main(scale_objective: bool, use_clarabel: bool = False):
     # create solver
     ocp_solver = AcadosOcpSolver(ocp, verbose=False)
 
-    # intialize
+    # initialize
     T0 = 1.0
     for i in range(N):
         ocp_solver.set(i, "x", np.array([0.0, np.pi, 0.0, 0.0, T0]))

@@ -196,7 +196,7 @@ int main()
     int nu_ = 2;
     int ny_ = 4;
 
-    int np = 1; // number of local parametrs for each dynamics model function
+    int np = 1; // number of local parameters for each dynamics model function
 
     /************************************************
     * problem dimensions
@@ -703,7 +703,7 @@ int main()
             ocp_nlp_cost_model_set(config, dims, nlp_in, i, "Vx", Vx);
         else
             ocp_nlp_cost_model_set(config, dims, nlp_in, i, "Vx", VxN);
-        // printf("setted Cyt x=\n");
+        // printf("set Cyt x=\n");
         // blasfeo_print_dmat(nx[i]+ nu[i], ny[i], &cost[i]->Cyt,0, 0);
 
         // W

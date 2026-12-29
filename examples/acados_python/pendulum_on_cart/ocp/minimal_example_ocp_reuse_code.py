@@ -4,7 +4,7 @@
 # There are two use-cases demonstrated here. One use-case is to change
 # the length of the time-stamp vector (this results in a different
 # N). Another use-case is to change the final time but keep the number
-# of shooting nodes identical. Reusing the exported code with variing
+# of shooting nodes identical. Reusing the exported code with varying
 # N can be useful especially in a c-only application where the process
 # of code-generation should only be done once.
 #

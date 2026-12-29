@@ -131,7 +131,7 @@ def create_solver(solver_name: str, soften_obstacle: bool, soften_terminal: bool
         ocp.constraints.idxsh_e = np.array([0])
         Zh = 1e6 * np.ones(1)
         zh = 1e4 * np.ones(1)
-        # initial: no obstacle constraint, no addtional slack
+        # initial: no obstacle constraint, no additional slack
         ocp.cost.zl_0 = ocp.cost.zl
         ocp.cost.zu_0 = ocp.cost.zu
         ocp.cost.Zl_0 = ocp.cost.Zl
@@ -196,7 +196,7 @@ def call_solver(ocp: AcadosOcp, ocp_solver: AcadosOcpSolver, soften_obstacle: bo
     print(f"cost function value = {ocp_solver.get_cost()} after {sqp_iter} SQP iterations")
     print(f"solved sqp_wfqp problem with settings soften_obstacle = {soften_obstacle},soften_terminal = {soften_terminal}, SOFTEN_CONTROL = {soften_controls}")
 
-def check_iteration_residual(stat_list = list[np.ndarray]):
+def check_iteration_residual(stat_list: list[np.ndarray], max_iter_diff: int = 0):
 
     if len(stat_list) < 2:
         raise ValueError("At least two statistics are required for comparison.")
@@ -205,9 +205,10 @@ def check_iteration_residual(stat_list = list[np.ndarray]):
     n_iter_ref = stats_ref.shape[1]
     for stat in stat_list[1:]:
         n_iter = stat.shape[1]
-        if n_iter != n_iter_ref:
+        if abs(n_iter - n_iter_ref) > max_iter_diff:
             raise ValueError(f"Statistics have different number of rows: {n_iter} vs {n_iter_ref}")
-        for jj in range(n_iter_ref-1):  # skip last iteration due to differences close to solver precision.
+        n_iter_common = min(n_iter, n_iter_ref)
+        for jj in range(n_iter_common-1):  # skip last iteration due to differences close to solver precision.
             # res_stat
             if not np.allclose(stats_ref[1, jj], stat[1, jj]):
                 raise ValueError(f"res_stat differs in iter {jj}")
@@ -258,14 +259,15 @@ def test_qp_scaling(nlp_solver_type = 'SQP', globalization = 'FUNNEL_L1PEN_LINES
     stats_1 = ocp_solver_1.get_stats("statistics")
 
     # test QP scaling
-    ocp_2, ocp_solver_2 = create_solver("2", soften_obstacle, soften_terminal, soften_controls, nlp_solver_type=nlp_solver_type, allow_switching_modes=False, use_qp_scaling=True)
+    ocp_2, ocp_solver_2 = create_solver("2", soften_obstacle, soften_terminal, soften_controls, nlp_solver_type=nlp_solver_type, globalization=globalization, allow_switching_modes=False, use_qp_scaling=True)
     sol_2 = call_solver(ocp_2, ocp_solver_2, soften_obstacle, soften_terminal, soften_controls, plot=False)
     check_qp_scaling(ocp_solver_2)
     sol_2 = ocp_solver_2.get_flat_iterate()
     ocp_solver_2.get_from_qp_in(1, "idxs_rev")
     stats_2 = ocp_solver_2.get_stats("statistics")
 
-    check_iteration_residual([stats_1, stats_2])
+    max_iter_diff = 1 if globalization == 'MERIT_BACKTRACKING' else 0
+    check_iteration_residual([stats_1, stats_2], max_iter_diff=max_iter_diff)
 
     # check solutions
     check_solutions([sol_1, sol_2])

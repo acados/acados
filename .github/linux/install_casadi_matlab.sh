@@ -7,7 +7,7 @@
 # Licensed under the 2-Clause BSD License.
 
 # CASADI_VERSION='3.5.3'; # Latest version with Octave 4.2.2 binaries
-CASADI_VERSION='3.8.1';
+CASADI_VERSION='3.8.2';
 MATLAB_VERSION='2018b';
 
 _CASADI_GITHUB_RELEASES="https://github.com/casadi/casadi/releases/download/${CASADI_VERSION}";

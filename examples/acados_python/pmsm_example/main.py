@@ -451,8 +451,8 @@ def run_simulation(qp_solver="FULL_CONDENSING_HPIPM", show_plots=False, verbose=
     print("iq0 = ", x0Start[1])
 
     # get initial condition for real simulation
-    simXR[0, 0] = x0Start[0]
-    simXR[0, 1] = x0Start[1]
+    xvec = np.array(x0Start, dtype=float).reshape(nx, 1)
+    simXR[0, :] = xvec.ravel()
 
     xvec = np.array([[x0Start[0]], [x0Start[1]]])
 
@@ -531,8 +531,7 @@ def run_simulation(qp_solver="FULL_CONDENSING_HPIPM", show_plots=False, verbose=
             solver.cost_set(j, "W", nlp_cost.W)
         solver.cost_set(N, "W", nlp_cost.W_e)
 
-        simXR[i + 1, 0] = xvec[0]
-        simXR[i + 1, 1] = xvec[1]
+        simXR[i + 1, :] = xvec.ravel()
 
     del solver
 
