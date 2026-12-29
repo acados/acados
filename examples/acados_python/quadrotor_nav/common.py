@@ -11,7 +11,6 @@ import numpy as np
 import casadi as ca
 import os
 from pathlib import Path
-from typing import Union
 
 '''Global variables'''
 
@@ -119,7 +118,7 @@ def quat2rpy(qoid):
     return [r_d, p_d, y_d]
 
 
-def InterpolLuT(s: Union[ca.MX, float]):
+def InterpolLuT(s: ca.MX | float):
     ''' 3rd bspline interpolation of curve x, y, zeta based on longitudinal progress (s)
     <-- xref, yref, zref : position reference curve interpol function'''
 
@@ -129,7 +128,7 @@ def InterpolLuT(s: Union[ca.MX, float]):
 
     return x_ref_curve(s), y_ref_curve(s), z_ref_curve(s)
 
-def projFrenSerretBasis(s: Union[ca.MX, float]):
+def projFrenSerretBasis(s: ca.MX | float):
     ''' project to the Frenet Serret space
     <-- kap_impl : Curvature
     <-- tau_impl : torsion

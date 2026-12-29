@@ -8,7 +8,7 @@
 from .acados_ocp_solver import AcadosOcpSolver
 from .acados_ocp import AcadosOcp
 from .acados_ocp_iterate import AcadosOcpFlattenedBatchIterate
-from typing import Optional, List, Tuple, Sequence, Union, Dict
+from typing import Sequence
 from ctypes import (POINTER, c_int, c_void_p, cast, c_double, c_char_p)
 import numpy as np
 import time
@@ -32,11 +32,11 @@ class AcadosOcpBatchSolver():
 
     """
 
-    __ocp_solvers : List[AcadosOcpSolver]
+    __ocp_solvers : list[AcadosOcpSolver]
 
     def __init__(self, ocp: AcadosOcp, N_batch_init: int,
                  num_threads_in_batch_solve: int = 1,
-                 json_file: Optional[str] = None,
+                 json_file: str | None = None,
                  build: bool = True, generate: bool = True,
                  verbose: bool = True, check_code_reuse_possible: bool = True,
                  save_p_global: bool = False):
@@ -165,7 +165,7 @@ class AcadosOcpBatchSolver():
         return self.__n_batch_current
 
 
-    def solve(self, n_batch: Optional[int] = None) -> None:
+    def solve(self, n_batch: int | None = None) -> None:
         """
         Call solve for the first `n_batch` solvers. Or `n_batch_current` if `n_batch` is None.
         """
@@ -184,7 +184,7 @@ class AcadosOcpBatchSolver():
             solver._status = s
 
 
-    def setup_qp_matrices_and_factorize(self, n_batch: Optional[int] = None) -> None:
+    def setup_qp_matrices_and_factorize(self, n_batch: int | None = None) -> None:
         """
         Call setup_qp_matrices_and_factorize for the first `n_batch` solvers. Or `n_batch_current` if `n_batch` is None.
         """
@@ -204,8 +204,8 @@ class AcadosOcpBatchSolver():
 
 
     def eval_adjoint_solution_sensitivity(self,
-                                          seed_x: Optional[Sequence[Tuple[int, np.ndarray]]],
-                                          seed_u: Optional[Sequence[Tuple[int, np.ndarray]]],
+                                          seed_x: Sequence[tuple[int, np.ndarray]] | None,
+                                          seed_u: Sequence[tuple[int, np.ndarray]] | None,
                                           with_respect_to: str = "p_global",
                                           sanity_checks: bool = True,
                                           ) -> np.ndarray:
@@ -319,7 +319,7 @@ class AcadosOcpBatchSolver():
 
 
     def eval_solution_sensitivity(self,
-                                  stages: Union[int, List[int]],
+                                  stages: int | list[int],
                                   with_respect_to: str,
                                   return_sens_x: bool = False,
                                   return_sens_u: bool = True,
@@ -328,7 +328,7 @@ class AcadosOcpBatchSolver():
                                   return_sens_su: bool = False,
                                   return_sens_sl: bool = False,
                                   sanity_checks: bool = True,
-                                  ) -> Dict:
+                                  ) -> dict:
         """
         Evaluate forward sensitivities of the current batched solutions with respect to the initial state or global parameters.
 
@@ -481,7 +481,7 @@ class AcadosOcpBatchSolver():
         return out
 
 
-    def get(self, stage_: int, field_: str, n_batch: Optional[int] = None) -> np.ndarray:
+    def get(self, stage_: int, field_: str, n_batch: int | None = None) -> np.ndarray:
         """
         Get field values at one stage for a batch of solvers.
 
@@ -565,7 +565,7 @@ class AcadosOcpBatchSolver():
         getattr(self.__shared_lib, f"{self.__name}_acados_batch_set_flat")(self.__ocp_solvers_pointer, field, value_data, N_data, n_batch, self.__num_threads_in_batch_solve)
 
 
-    def get_flat(self, field_: str, n_batch: Optional[int] = None) -> np.ndarray:
+    def get_flat(self, field_: str, n_batch: int | None = None) -> np.ndarray:
         """
         Get concatenation of all stages of a field of the solver. If `n_batch` is None, the batch size is given by `n_batch_current`.
 
@@ -595,7 +595,7 @@ class AcadosOcpBatchSolver():
         return out
 
 
-    def get_flat_iterate(self, n_batch: Optional[int] = None) -> AcadosOcpFlattenedBatchIterate:
+    def get_flat_iterate(self, n_batch: int | None = None) -> AcadosOcpFlattenedBatchIterate:
         """
         Returns the current iterate of the first `n_batch` OCP solvers as an AcadosOcpFlattenedBatchIterate.
         The batch size is given by `n_batch_current` if `n_batch` is None.
@@ -723,7 +723,7 @@ class AcadosOcpBatchSolver():
         for i, solver in enumerate(self.ocp_solvers[:n_batch]):
             solver.set_p_global_and_precompute_dependencies(data_[i])
 
-    def reset(self, n_batch: Optional[int] = None, reset_qp_solver_mem: bool = True, reset_numerical_values: bool = False, reset_solver_options: bool = False, reset_x_to_x0_bar: bool = False):
+    def reset(self, n_batch: int | None = None, reset_qp_solver_mem: bool = True, reset_numerical_values: bool = False, reset_solver_options: bool = False, reset_x_to_x0_bar: bool = False):
         """
         Resets the first n_batch solvers.
         """

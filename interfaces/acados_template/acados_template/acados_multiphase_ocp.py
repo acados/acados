@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, List, Optional
 import numpy as np
 import casadi as ca
 from copy import deepcopy
@@ -26,7 +25,7 @@ from .utils import RemovedAttribute
 from .utils import hash_class_instance, make_object_json_dumpable, format_class_dict, render_template, is_empty, is_none_or_empty_list
 
 
-def find_non_default_fields_of_obj(obj: Union[AcadosOcpCost, AcadosOcpConstraints, AcadosOcpOptions], stage_type='all') -> list:
+def find_non_default_fields_of_obj(obj: AcadosOcpCost | AcadosOcpConstraints | AcadosOcpOptions, stage_type='all') -> list:
 
     all_fields = [field for field in dir(obj) if not field.startswith("_")
                   and not isinstance(getattr(type(obj), field, None), RemovedAttribute)]
@@ -186,7 +185,7 @@ class AcadosMultiphaseOcp:
 
     def __init__(self,
             N_list: list,
-            acados_lib_path: Optional[str] = None,
+            acados_lib_path: str | None = None,
             ):
         if not isinstance(N_list, list) or len(N_list) < 1:
             raise TypeError("N_list must be a list of integers.")
@@ -209,7 +208,7 @@ class AcadosMultiphaseOcp:
         # TODO rename to dims
         self.phases_dims = [AcadosOcpDims() for _ in range(n_phases)]
 
-        self.dummy_ocp_list: List[AcadosOcp] = []
+        self.dummy_ocp_list: list[AcadosOcp] = []
 
         # NOTE: this is the same for AcadosOcp
         self.solver_options = AcadosOcpOptions()
@@ -282,7 +281,7 @@ class AcadosMultiphaseOcp:
         self.__p_global_values = p_global_values
 
     @property
-    def simulink_opts(self) -> Optional[AcadosOcpSimulinkOptions]:
+    def simulink_opts(self) -> AcadosOcpSimulinkOptions | None:
         """
         Options to configure Simulink block inputs and outputs.
         Should be None or instance of AcadosOcpSimulinkOptions.

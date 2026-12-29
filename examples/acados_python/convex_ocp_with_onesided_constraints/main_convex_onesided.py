@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import List
 from acados_template import AcadosOcp, AcadosOcpSolver, AcadosModel, latexify_plot, ACADOS_INFTY, AcadosOcpFlattenedIterate, AcadosOcpIterates
 import numpy as np
 from matplotlib import pyplot as plt
@@ -267,7 +266,7 @@ def solve_ocp(modification=1, constraint_formulation="BGH", hessian_approx="EXAC
     del ocp_solver
     return iterates, residual
 
-def convergence_plot(ll_iterates: List[AcadosOcpIterates], labels: List[str], solution: AcadosOcpFlattenedIterate):
+def convergence_plot(ll_iterates: list[AcadosOcpIterates], labels: list[str], solution: AcadosOcpFlattenedIterate):
     latexify_plot()
     plt.figure()
     for iterates, label in zip(ll_iterates, labels):

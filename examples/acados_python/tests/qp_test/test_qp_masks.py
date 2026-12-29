@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Optional
 from pathlib import Path
 
 from acados_template import AcadosOcpQp, AcadosOcpQpSolver, AcadosOcpQpOptions, AcadosOcpIterate
@@ -36,7 +35,7 @@ OPTION_COMBINATIONS = [
 ]
 
 
-def create_solver(qp: AcadosOcpQp, qp_solver: str, warm_start: int = 0, tol: Optional[float] = None) -> AcadosOcpQpSolver:
+def create_solver(qp: AcadosOcpQp, qp_solver: str, warm_start: int = 0, tol: float | None = None) -> AcadosOcpQpSolver:
     opts = AcadosOcpQpOptions()
     opts.qp_solver = qp_solver
     opts.iter_max = 4000
