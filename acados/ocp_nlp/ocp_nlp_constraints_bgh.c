@@ -349,9 +349,9 @@ void *ocp_nlp_constraints_bgh_model_assign(void *config, void *dims_, void *raw_
     // default initialization to zero
     blasfeo_dvecse(2*nb+2*ng+2*nh+2*ns, 0.0, &model->d, 0);
 
-    // default initialization
+    // default initialization: -1 marks an equality index that has not been set
     for(ii=0; ii<nbue+nbxe+nge+nhe; ii++)
-        model->idxe[ii] = 0;
+        model->idxe[ii] = -1;
 
     model->use_idxs_rev = 0;
 
@@ -1637,6 +1637,30 @@ void ocp_nlp_constraints_bgh_precompute(void *config_, void *dims_, void *model_
 {
     ocp_nlp_constraints_bgh_dims *dims = dims_;
     ocp_nlp_constraints_bgh_model *model = model_;
+
+    // the equality constraints need their indices (idxbue, idxbxe, idxge, idxhe): an index
+    // that has not been set would make an other constraint an equality
+    int ne = dims->nbue + dims->nbxe + dims->nge + dims->nhe;
+    int nc = dims->nb + dims->ng + dims->nh;
+    for (int ii = 0; ii < ne; ii++)
+    {
+        if (model->idxe[ii] < 0 || model->idxe[ii] >= nc)
+        {
+            printf("\nocp_nlp_constraints_bgh_precompute: the index of equality constraint %d is not set or out of range "
+                   "(got %d). Set idxbue, idxbxe, idxge and idxhe for nbue = %d, nbxe = %d, nge = %d, nhe = %d.\n",
+                   ii, model->idxe[ii], dims->nbue, dims->nbxe, dims->nge, dims->nhe);
+            exit(1);
+        }
+        for (int jj = 0; jj < ii; jj++)
+        {
+            if (model->idxe[jj] == model->idxe[ii])
+            {
+                printf("\nocp_nlp_constraints_bgh_precompute: equality constraints %d and %d have the same index %d.\n",
+                       jj, ii, model->idxe[ii]);
+                exit(1);
+            }
+        }
+    }
     // ocp_nlp_constraints_bgh_opts *opts = opts_;
     // ocp_nlp_constraints_bgh_memory *memory = memory_;
     // ocp_nlp_constraints_bgh_workspace *work = work_;
