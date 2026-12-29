@@ -94,6 +94,9 @@ int ocp_qp_partial_condensing_condense_rhs(void *in, void *out, void *opts, void
 //
 int ocp_qp_partial_expansion(void *in, void *out, void *opts, void *mem, void *work);
 //
+//
+void ocp_qp_partial_condensing_dims_get(void *config_, void *dims_, const char *field, void* value);
+//
 void ocp_qp_partial_condensing_config_initialize_default(void *config_);
 
 

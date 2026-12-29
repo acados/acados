@@ -15,6 +15,7 @@
 // acados
 #include "acados/dense_qp/dense_qp_common.h"
 #include "acados/ocp_qp/ocp_qp_common.h"
+#include "acados/ocp_qp/ocp_qp_partial_condensing.h"
 #include "acados/ocp_qp/ocp_qp_xcond_solver.h"
 #include "acados/utils/mem.h"
 #include "acados/utils/timing.h"
@@ -163,6 +164,17 @@ void ocp_qp_xcond_solver_dims_get_(void *config_, ocp_qp_xcond_solver_dims *dims
  * opts
  ************************************************/
 
+// number of constraints [nb, ng] of all stages of the QP
+static int ocp_qp_xcond_solver_num_constraints(ocp_qp_dims *dims)
+{
+    int m = 0;
+    for (int ii = 0; ii <= dims->N; ii++)
+        m += dims->nb[ii] + dims->ng[ii];
+    return m;
+}
+
+
+
 acados_size_t ocp_qp_xcond_solver_opts_calculate_size(void *config_, ocp_qp_xcond_solver_dims *dims)
 {
     ocp_qp_xcond_solver_config *config = config_;
@@ -179,6 +191,9 @@ acados_size_t ocp_qp_xcond_solver_opts_calculate_size(void *config_, ocp_qp_xcon
     size += xcond->opts_calculate_size(dims->xcond_dims);
 
     size += qp_solver->opts_calculate_size(qp_solver, xcond_qp_dims);
+
+    size += ocp_qp_xcond_solver_num_constraints(dims->orig_dims) * sizeof(int);  // binary_xcond
+
     size += 8;
     make_int_multiple_of(8, &size);
 
@@ -210,6 +225,10 @@ void *ocp_qp_xcond_solver_opts_assign(void *config_, ocp_qp_xcond_solver_dims *d
     opts->qp_solver_opts = qp_solver->opts_assign(qp_solver, xcond_qp_dims, c_ptr);
     c_ptr += qp_solver->opts_calculate_size(qp_solver, xcond_qp_dims);
 
+    opts->dims = dims;
+    opts->binary_xcond = (int *) c_ptr;
+    c_ptr += ocp_qp_xcond_solver_num_constraints(dims->orig_dims) * sizeof(int);
+
     assert((char *) raw_memory + ocp_qp_xcond_solver_opts_calculate_size(config_, dims) >= c_ptr);
 
     return (void *) opts;
@@ -234,6 +253,7 @@ void ocp_qp_xcond_solver_opts_initialize_default(void *config_, ocp_qp_xcond_sol
     qp_solver->opts_initialize_default(qp_solver, xcond_qp_dims, opts->qp_solver_opts);
 
     opts->initialize_next_xcond_qp_from_qp_out = false;
+    opts->binary_mapped = false;
 }
 
 
@@ -251,6 +271,13 @@ void ocp_qp_xcond_solver_opts_update(void *config_, ocp_qp_xcond_solver_dims *di
     ocp_qp_xcond_solver_opts *opts = (ocp_qp_xcond_solver_opts *) opts_;
     // xcond opts
     xcond->opts_update(dims->xcond_dims, opts->xcond_opts);
+    // the mapping of the binary flags holds without condensing only (N2 is set in xcond_dims here)
+    if (opts->binary_mapped && ((ocp_qp_dims *) xcond_qp_dims)->N != dims->orig_dims->N)
+    {
+        printf("\nerror: ocp_qp_xcond_solver_opts_update: binary constraints with nbxe[0] > 0 require "
+               "N2 = N, got N2 = %d, N = %d\n", ((ocp_qp_dims *) xcond_qp_dims)->N, dims->orig_dims->N);
+        exit(1);
+    }
     // qp solver opts
     qp_solver->opts_update(qp_solver, xcond_qp_dims, opts->qp_solver_opts);
 }
@@ -277,6 +304,52 @@ void ocp_qp_xcond_solver_opts_set_(void *config_, void *opts_, const char *field
     {
         bool* initialize_next_xcond_qp_from_qp_out = (bool *) value;
         opts->initialize_next_xcond_qp_from_qp_out = *initialize_next_xcond_qp_from_qp_out;
+    }
+    else if (!strcmp(field, "binary") && xcond->dims_get == &ocp_qp_partial_condensing_dims_get)
+    {
+        // The binary flags are given per constraint [nb, ng] of each stage of the QP. The QP that
+        // the QP solver gets has no bounds that are equalities (nbue, nbxe at stage 0): partial
+        // condensing eliminates them first. Map the flags to its constraints.
+        ocp_qp_dims *dims = opts->dims->orig_dims;
+        int *binary = (int *) value;
+        int eliminated = 0;
+        for (int ii = 0; ii <= dims->N; ii++)
+            eliminated += dims->nbue[ii] + (ii == 0 ? dims->nbxe[ii] : 0);
+        if (eliminated == 0)
+        {
+            qp_solver->opts_set(qp_solver, opts->qp_solver_opts, field, value);
+            return;
+        }
+        // with x0 eliminated (nbxe[0] = nbx[0]), stage 0 loses its state bounds; other eliminations
+        // depend on the indices of the equalities and are not supported. (N2 = N is checked in opts_update.)
+        if (eliminated != dims->nbx[0] || dims->nbxe[0] != dims->nbx[0])
+        {
+            printf("\nerror: ocp_qp_xcond_solver_opts_set: binary constraints with equality bounds are supported "
+                   "only with nbxe[0] = nbx[0] and nbue = 0 (got nbxe[0] = %d, nbx[0] = %d, and %d eliminated "
+                   "bounds in total)\n", dims->nbxe[0], dims->nbx[0], eliminated);
+            exit(1);
+        }
+        int c = 0, c_xcond = 0;
+        for (int ii = 0; ii <= dims->N; ii++)
+        {
+            for (int jj = 0; jj < dims->nb[ii] + dims->ng[ii]; jj++, c++)
+            {
+                // bounds [nbu, nbx]: the state bounds of stage 0 are eliminated
+                if (ii == 0 && jj >= dims->nbu[0] && jj < dims->nb[0])
+                {
+                    if (binary[c])
+                    {
+                        printf("\nerror: ocp_qp_xcond_solver_opts_set: state bound %d at stage 0 is binary, "
+                               "but it is an equality (nbxe[0] = nbx[0])\n", jj - dims->nbu[0]);
+                        exit(1);
+                    }
+                    continue;
+                }
+                opts->binary_xcond[c_xcond++] = binary[c];
+            }
+        }
+        qp_solver->opts_set(qp_solver, opts->qp_solver_opts, field, opts->binary_xcond);
+        opts->binary_mapped = true;
     }
     else // pass options to QP module
     {

@@ -33,6 +33,9 @@ typedef struct ocp_qp_xcond_solver_opts_
     void *xcond_opts;
     void *qp_solver_opts;
     bool initialize_next_xcond_qp_from_qp_out;
+    ocp_qp_xcond_solver_dims *dims;
+    int *binary_xcond;  // binary flags mapped to the constraints of the partially condensed QP
+    bool binary_mapped;  // binary_xcond is set, without the eliminated state bounds of stage 0
 } ocp_qp_xcond_solver_opts;
 
 
