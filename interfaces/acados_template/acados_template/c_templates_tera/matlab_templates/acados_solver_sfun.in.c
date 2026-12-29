@@ -945,6 +945,9 @@ static void mdlInitializeSizes (SimStruct *S)
 
     // one sample time
     ssSetNumSampleTimes(S, 1);
+
+    // allow use in a model referenced in normal mode
+    ssSetModelReferenceNormalModeSupport(S, MDL_START_AND_MDL_PROCESS_PARAMS_OK);
 }
 
 
