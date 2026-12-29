@@ -64,7 +64,8 @@ def main():
     ocp.simulink_opts = AcadosOcpSimulinkOptions() # modify those options, if you like.
 
     # create solver
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     simX = np.zeros((N+1, nx))
     simU = np.zeros((N, nu))

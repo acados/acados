@@ -85,7 +85,8 @@ ocp.solver_options.tol = 1e-4
 # set prediction horizon
 ocp.solver_options.tf = Tf
 
-ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+ocp.code_gen_options.json_file = 'acados_ocp.json'
+ocp_solver = AcadosOcpSolver(ocp)
 ocp_solver.options_set("globalization_line_search_use_sufficient_descent", 1)
 ocp_solver.options_set("globalization_full_step_dual", 1)
 

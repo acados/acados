@@ -57,7 +57,8 @@ def setup_solver(N: int, dt: float, u_max: float = 60):
 
     ocp.solver_options.tf = Tf
 
-    return AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    return AcadosOcpSolver(ocp)
 
 
 def main():

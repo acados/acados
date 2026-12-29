@@ -108,7 +108,8 @@ def test_reset(integrator_type, cost_type):
     ocp.solver_options.nlp_solver_type = 'SQP' # SQP_RTI
     ocp.solver_options.ext_cost_num_hess = ext_cost_use_num_hess
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'acados_ocp.json')
+    ocp.code_gen_options.json_file = 'acados_ocp.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     for reset_scenario in RESET_SCENARIOS:
         if reset_scenario == "NaNs":

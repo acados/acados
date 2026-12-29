@@ -83,7 +83,8 @@ def main(plot_solution = False):
     if SOLVE_FEASIBILITY_PROBLEM:
         ocp.translate_to_feasibility_problem(parametric_x0=True)
 
-    ocp_solver = AcadosOcpSolver(ocp, json_file = 'chen_allgoewer_acados.json')
+    ocp.code_gen_options.json_file = 'chen_allgoewer_acados.json'
+    ocp_solver = AcadosOcpSolver(ocp)
 
     for i in range(N):
         ocp_solver.cost_set(i, "scaling", 1.0)

@@ -147,7 +147,8 @@ def run_pcond_getters(N=20, cond_N=10, qp_solver_cond_block_size=None, x0_elimin
     os.makedirs(os.path.dirname(ocp.code_gen_options.code_export_directory), exist_ok=True)
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
 
-    solver = AcadosOcpSolver(ocp, json_file=json_path)
+    ocp.code_gen_options.json_file = json_path
+    solver = AcadosOcpSolver(ocp)
 
     assert solver.solve() == 0
     cond_N = ocp.solver_options.qp_solver_cond_N
@@ -184,7 +185,8 @@ def run_fcond_getters(N=20, x0_elimination=True, fig_title=None, with_legend=Tru
     os.makedirs(os.path.dirname(ocp.code_gen_options.code_export_directory), exist_ok=True)
     os.makedirs(os.path.dirname(json_path), exist_ok=True)
 
-    solver = AcadosOcpSolver(ocp, json_file=json_path)
+    ocp.code_gen_options.json_file = json_path
+    solver = AcadosOcpSolver(ocp)
 
     assert solver.solve() == 0
 

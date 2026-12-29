@@ -31,11 +31,13 @@ def main():
 
     ocp = create_minimal_ocp(export_dir, N, Tf_ocp, Fmax)
     ocp.code_gen_options.code_export_directory = c_generated_code_base + "_ocp"
-    ocp_solver = AcadosOcpSolver(ocp, json_file = str(os.path.join(export_dir, 'acados_ocp.json')))
+    ocp.code_gen_options.json_file = str(os.path.join(export_dir, 'acados_ocp.json'))
+    ocp_solver = AcadosOcpSolver(ocp)
 
     sim = create_minimal_sim(export_dir, Tf_sim)
     sim.code_gen_options.code_export_directory = c_generated_code_base + "_sim"
-    sim_solver = AcadosSimSolver(sim, json_file = str(os.path.join(export_dir, 'acados_sim.json')))
+    sim.code_gen_options.json_file = str(os.path.join(export_dir, 'acados_sim.json'))
+    sim_solver = AcadosSimSolver(sim)
 
     ros_mapper = RosTopicMapper.from_instances(ocp_solver, sim_solver)
     ros_mapper.package_name = "sim_ocp_mapper"

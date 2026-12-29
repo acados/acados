@@ -95,7 +95,8 @@ def main():
 
     export_dir = os.path.join(script_dir, 'ros_generated_ocp')
     ocp = create_minimal_ocp(export_dir, N, Tf, Fmax)
-    ocp_solver = AcadosOcpSolver(ocp, json_file = str(os.path.join(export_dir, 'acados_ocp.json')))
+    ocp.code_gen_options.json_file = str(os.path.join(export_dir, 'acados_ocp.json'))
+    ocp_solver = AcadosOcpSolver(ocp)
 
     simX = np.zeros((N+1, ocp.dims.nx))
     simU = np.zeros((N, ocp.dims.nu))
