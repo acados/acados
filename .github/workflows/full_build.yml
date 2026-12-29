@@ -112,6 +112,7 @@ jobs:
         pytest test_one_sided_constraints.py
         pytest test_globalization_one_sided_constraints.py
         pytest test_qpoases_max_dims.py
+        pytest test_qpoases_preset.py
 
     - name: time varying examples
       working-directory: ${{ github.workspace }}/examples/acados_python/time_varying

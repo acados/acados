@@ -97,6 +97,7 @@ void dense_qp_qpoases_opts_initialize_default(void *config_, dense_qp_dims *dims
     opts->use_precomputed_cholesky = 0;
     opts->hotstart = 0;
     opts->set_acado_opts = 1;
+    opts->preset = QPOASES_PRESET_MPC;
     opts->compute_t = 1;
     opts->tolerance = 1e-4;
 
@@ -170,6 +171,21 @@ void dense_qp_qpoases_opts_set(void *config_, void *opts_, const char *field, vo
     else if (!strcmp(field, "print_level"))
     {
         // TODO implement print_level
+    }
+    else if (!strcmp(field, "qpoases_preset"))
+    {
+        const char *preset = value;
+        if (!strcmp(preset, "MPC"))
+            opts->preset = QPOASES_PRESET_MPC;
+        else if (!strcmp(preset, "RELIABLE"))
+            opts->preset = QPOASES_PRESET_RELIABLE;
+        else if (!strcmp(preset, "DEFAULT"))
+            opts->preset = QPOASES_PRESET_DEFAULT;
+        else
+        {
+            printf("\nerror: dense_qp_qpoases_opts_set: qpoases_preset must be MPC, RELIABLE or DEFAULT, got %s\n", preset);
+            exit(1);
+        }
     }
     else
     {
@@ -428,6 +444,24 @@ static void set_masked_bounds_to_infty(dense_qp_in *qp, double *d_lb, double *d_
 
 
 
+
+static void dense_qp_qpoases_set_options(Options *options, const dense_qp_qpoases_opts *opts)
+{
+    switch (opts->preset)
+    {
+        case QPOASES_PRESET_RELIABLE:
+            Options_setToReliable(options);
+            break;
+        case QPOASES_PRESET_DEFAULT:
+            Options_setToDefault(options);
+            break;
+        default:
+            Options_setToMPC(options);
+    }
+    options->terminationTolerance = opts->tolerance;
+}
+
+
 int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, void *opts_,
                      void *memory_, void *work_)
 {
@@ -647,8 +681,7 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 if (opts->set_acado_opts)
                 {
                     static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
+                    dense_qp_qpoases_set_options(&options, opts);
                     QProblem_setOptions(QP, options);
                 }
 
@@ -680,9 +713,8 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 if (opts->set_acado_opts)
                 {
                     static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
-                    QProblem_setOptions(QP, options);
+                    dense_qp_qpoases_set_options(&options, opts);
+                    QProblemB_setOptions(QPB, options);
                 }
                 QProblemB_init(QPB, H, g, d_lb, d_ub, &nwsr, &cputime);
                 memory->first_it = 0;
@@ -732,8 +764,7 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 if (opts->set_acado_opts)
                 {
                     static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
+                    dense_qp_qpoases_set_options(&options, opts);
                     QProblem_setOptions(QP, options);
                 }
                 if (opts->warm_start)
@@ -778,8 +809,7 @@ int dense_qp_qpoases(void *config_, dense_qp_in *qp_in, dense_qp_out *qp_out, vo
                 if (opts->set_acado_opts)
                 {
                     static Options options;
-                    Options_setToMPC(&options);
-                    options.terminationTolerance = opts->tolerance;
+                    dense_qp_qpoases_set_options(&options, opts);
                     QProblemB_setOptions(QPB, options);
                 }
                 if (opts->warm_start)

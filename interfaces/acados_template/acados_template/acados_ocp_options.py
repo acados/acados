@@ -126,6 +126,7 @@ class AcadosOcpOptions:
         self.__globalization_full_step_dual = None
         self.__globalization_eps_sufficient_descent = None
         self.__hpipm_mode = 'BALANCE'
+        self.__qpoases_preset = 'MPC'
         self.__with_simplex_feas_detect = 0
         self.__simplex_print_level = 0
         self.__simplex_max_iter = 2000
@@ -410,6 +411,32 @@ class AcadosOcpOptions:
             raise ValueError('Invalid hpipm_mode value. Possible values are:\n\n' \
                     + ',\n'.join(hpipm_modes) + '.\n\nYou have: ' + hpipm_mode + '.\n\n')
         self.__hpipm_mode = hpipm_mode
+
+    @property
+    def qpoases_preset(self):
+        """
+        Predefined set of qpOASES options, used with qp_solver 'FULL_CONDENSING_QPOASES'.
+
+        String in ('MPC', 'RELIABLE', 'DEFAULT'):
+
+        - 'MPC': fast solution for MPC, at the expense of reliability (qpOASES ``setToMPC``)
+        - 'RELIABLE': maximum reliability, usually slower (qpOASES ``setToReliable``)
+        - 'DEFAULT': the default options of qpOASES (qpOASES ``setToDefault``)
+
+        The termination tolerance is set from the QP solver tolerances in all cases.
+
+        Default: 'MPC'.
+
+        see Section 5.2 of the qpOASES user's manual: https://github.com/coin-or/qpOASES/blob/master/doc/manual.pdf
+        """
+        return self.__qpoases_preset
+
+    @qpoases_preset.setter
+    def qpoases_preset(self, qpoases_preset):
+        qpoases_presets = ('MPC', 'RELIABLE', 'DEFAULT')
+        if qpoases_preset not in qpoases_presets:
+            raise ValueError(f'Invalid qpoases_preset value. Possible values are: {", ".join(qpoases_presets)}, got {qpoases_preset}.')
+        self.__qpoases_preset = qpoases_preset
 
     @property
     def qp_solver_itref_corr_max(self):
