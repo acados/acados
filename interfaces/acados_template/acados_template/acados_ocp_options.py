@@ -131,6 +131,7 @@ class AcadosOcpOptions:
         self.__simplex_max_iter = 2000
         self.__as_rti_iter = 1
         self.__as_rti_level = 4
+        self.__as_rti_advancement_strategy = 1
         self.__with_adaptive_levenberg_marquardt = False
         self.__adaptive_levenberg_marquardt_lam = 5.0
         self.__adaptive_levenberg_marquardt_mu_min = 1e-16
@@ -1426,6 +1427,27 @@ class AcadosOcpOptions:
             self.__as_rti_level = as_rti_level
         else:
             raise ValueError('Invalid as_rti_level value must be in [0, 1, 2, 3, 4].')
+
+    @property
+    def as_rti_advancement_strategy(self):
+        """
+        Determines how the preparation phase of the advanced-step real-time iteration sets the initial state of the advanced problem.
+        Not used for as_rti_level = 4 (STANDARD_RTI).
+
+        SHIFT_ADVANCE: 0, state at stage 1 of the current iterate
+        SIMULATE_ADVANCE: 1, simulate the system from stage 0 of the current iterate
+        NO_ADVANCE: 2, keep the initial state bounds set by the user
+
+        Default: 1
+        """
+        return self.__as_rti_advancement_strategy
+
+    @as_rti_advancement_strategy.setter
+    def as_rti_advancement_strategy(self, as_rti_advancement_strategy):
+        if as_rti_advancement_strategy in [0, 1, 2]:
+            self.__as_rti_advancement_strategy = as_rti_advancement_strategy
+        else:
+            raise ValueError('Invalid as_rti_advancement_strategy value must be in [0, 1, 2].')
 
 
     @property

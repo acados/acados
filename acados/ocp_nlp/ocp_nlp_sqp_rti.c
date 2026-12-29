@@ -185,6 +185,17 @@ void ocp_nlp_sqp_rti_opts_set(void *config_, void *opts_,
             }
             opts->as_rti_level = *as_rti_level;
         }
+        else if (!strcmp(field, "as_rti_advancement_strategy"))
+        {
+            int* as_rti_advancement_strategy = (int *) value;
+            if (*as_rti_advancement_strategy < SHIFT_ADVANCE || *as_rti_advancement_strategy > NO_ADVANCE)
+            {
+                printf("\nerror: ocp_nlp_sqp_rti_opts_set: invalid value for as_rti_advancement_strategy field.\n");
+                printf("possible values are: 0, 1, 2, got %d.\n", *as_rti_advancement_strategy);
+                exit(1);
+            }
+            opts->as_rti_advancement_strategy = *as_rti_advancement_strategy;
+        }
         else
         {
             ocp_nlp_opts_set(config, nlp_opts, field, value);
