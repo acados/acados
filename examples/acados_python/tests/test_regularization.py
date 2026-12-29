@@ -35,6 +35,20 @@ def create_linear_model() -> AcadosModel:
     "PROJECT",
 ])
 def test_regularization(regularize_method):
+    run_regularization(regularize_method)
+
+
+def test_convexify_reg_epsilon():
+    # CONVEXIFY projects the Hessian blocks that need regularization with reg_epsilon
+    np.random.seed(0)
+    hess_default = run_regularization("CONVEXIFY", reg_epsilon=1e-4)
+    np.random.seed(0)
+    hess_large = run_regularization("CONVEXIFY", reg_epsilon=1e-1)
+    assert np.max(np.abs(hess_large - hess_default)) > 1e-6, \
+        "the regularized Hessian of CONVEXIFY does not depend on reg_epsilon"
+
+
+def run_regularization(regularize_method: str, reg_epsilon: float | None = None) -> np.ndarray:
     ocp = AcadosOcp()
 
     # set model
@@ -76,6 +90,12 @@ def test_regularization(regularize_method):
     ocp.solver_options.qp_solver = 'PARTIAL_CONDENSING_HPIPM'
     ocp.solver_options.hessian_approx = 'GAUSS_NEWTON'
     ocp.solver_options.regularize_method = regularize_method
+    if reg_epsilon is not None:
+        ocp.solver_options.reg_epsilon = reg_epsilon
+        # a separate solver library for each reg_epsilon
+        ocp.model.name = f'linear_model_reg_eps_{reg_epsilon:.0e}'.replace('-', 'm')
+        ocp.code_gen_options.code_export_directory = f'c_generated_code_{ocp.model.name}'
+        ocp.code_gen_options.json_file = f'{ocp.model.name}.json'
     ocp.solver_options.integrator_type = 'DISCRETE'
     ocp.solver_options.nlp_solver_type = 'SQP'
     ocp.solver_options.nlp_solver_max_iter = 1000
@@ -118,3 +138,4 @@ def test_regularization(regularize_method):
 
     # clear solver
     ocp_solver = None
+    return hess_block

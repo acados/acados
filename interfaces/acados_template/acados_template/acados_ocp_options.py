@@ -545,11 +545,27 @@ class AcadosOcpOptions:
         """Regularization method for the Hessian.
         String in ('NO_REGULARIZE', 'MIRROR', 'PROJECT', 'PROJECT_REDUC_HESS', 'CONVEXIFY', 'GERSHGORIN_LEVENBERG_MARQUARDT').
 
-        - MIRROR: performs eigenvalue decomposition H = V^T D V and sets D_ii = max(eps, abs(D_ii))
-        - PROJECT: performs eigenvalue decomposition H = V^T D V and sets D_ii = max(eps, D_ii)
-        - CONVEXIFY: Algorithm 6 from Verschueren2017, https://cdn.syscop.de/publications/Verschueren2017.pdf, experimental, might not be correct if inequality constraints are active.
-        - PROJECT_REDUC_HESS: experimental, should make sure that the reduced Hessian is positive definite. Has to be used with qp_solver_ric_alg = 0 and qp_solver_cond_ric_alg = 0
-        - GERSHGORIN_LEVENBERG_MARQUARDT: estimates the smallest eigenvalue of each Hessian block using Gershgorin circles and adds multiple of identity to each block, such that smallest eigenvalue after regularization is at least reg_epsilon
+        The methods act on the Hessian blocks of the stages, i.e. the matrices :math:`\\begin{bmatrix} R & S \\\\ S^\\top & Q \\end{bmatrix}` of the QP.
+
+        - 'NO_REGULARIZE': the Hessian is not modified.
+        - 'MIRROR': eigenvalue decomposition :math:`H = V^\\top D V` of each block, and :math:`D_{ii} = \\max(\\epsilon, |D_{ii}|)`.
+        - 'PROJECT': eigenvalue decomposition :math:`H = V^\\top D V` of each block, and :math:`D_{ii} = \\max(\\epsilon, D_{ii})`.
+
+          For 'MIRROR' and 'PROJECT', :math:`\\epsilon` is :py:attr:`reg_epsilon`. With :py:attr:`reg_adaptive_eps`, :math:`\\epsilon` is chosen per block,
+          such that the condition number of the block is at most :py:attr:`reg_max_cond_block`, and at least :py:attr:`reg_min_epsilon`.
+        - 'GERSHGORIN_LEVENBERG_MARQUARDT': estimates the smallest eigenvalue of each block using Gershgorin circles and adds a multiple of the identity to the block,
+          such that its smallest eigenvalue after regularization is at least :py:attr:`reg_epsilon`.
+        - 'CONVEXIFY': Algorithm 6 of Verschueren2017, https://cdn.syscop.de/publications/Verschueren2017.pdf (experimental).
+          A backward recursion over the stages: the cost-to-go of the next stage is added to the block, and if its input part :math:`R` has an eigenvalue below 1e-10,
+          the block is projected, such that its eigenvalues are at least :py:attr:`reg_epsilon`.
+          Of the state Hessian, the part :math:`S^\\top R^{-1} S + \\delta I`, with :math:`\\delta = 10^{-4}` (not adjustable), is kept at each stage, and the rest is propagated to the previous stage.
+          The gradients are modified as well, such that the solution of the equality constrained QP stays the same.
+          With active inequality constraints, the solution of the convexified QP may differ, see https://github.com/acados/acados/issues/372.
+        - 'PROJECT_REDUC_HESS': makes the reduced Hessian, i.e. the Hessian projected onto the null space of the dynamics, positive definite (experimental).
+          In a backward Riccati recursion, the eigenvalues of the input part :math:`R + B^\\top P B` of each stage that are below 1e-12 are raised to 1e-4;
+          the full Hessian may stay indefinite. Inequalities and slacks only add curvature, so this also holds with inequality constraints.
+          Uses the classical Riccati recursion: qp_solver_ric_alg and qp_solver_cond_ric_alg are set to 0 automatically.
+          :py:attr:`reg_epsilon` is not used, the thresholds are fixed.
 
         Default: 'NO_REGULARIZE'.
         """
@@ -1716,7 +1732,8 @@ class AcadosOcpOptions:
 
     @property
     def reg_epsilon(self):
-        """Epsilon for regularization, used if regularize_method in ['PROJECT', 'MIRROR', 'CONVEXIFY', 'GERSHGORIN_LEVENBERG_MARQUARDT'].
+        """Epsilon for regularization, used if regularize_method in ['PROJECT', 'MIRROR', 'CONVEXIFY', 'GERSHGORIN_LEVENBERG_MARQUARDT'], see :py:attr:`regularize_method`.
+        It is the smallest eigenvalue of a regularized Hessian block (of the blocks that are regularized, for 'CONVEXIFY').
 
         Type: float.
         Default: 1e-4.
