@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, Optional, List
 import json
 import os
 import shutil
@@ -328,7 +327,7 @@ def is_tera_version_sufficient(tera_path: str, required_version: str) -> bool:
         return False
 
 
-def get_tera(tera_version: Optional[str] = None, force_download = None) -> str:
+def get_tera(tera_version: str | None = None, force_download = None) -> str:
     if force_download is not None:
         warnings.warn("get_tera: force_download is deprecated in 0.5.6. Do not pass the option. Now, this function checks if it is available, otherwise attempts downloading or raises an error.", DeprecationWarning, stacklevel=2)
 
@@ -499,7 +498,7 @@ def J_to_idx_slack(J):
     return idx
 
 
-def check_idx(idx: Optional[np.ndarray], n: int, name: str) -> np.ndarray:
+def check_idx(idx: np.ndarray | None, n: int, name: str) -> np.ndarray:
     """
     Sanity checks on idx values for fields of dimension n.
     If idx is None, np.arange(n) is returned.
@@ -576,7 +575,7 @@ def cast_to_1d_nparray(val, name) -> np.ndarray:
 
     return val
 
-def use_int_or_cast_to_1d_nparray(val, name) -> Union[int, np.ndarray]:
+def use_int_or_cast_to_1d_nparray(val, name) -> int | np.ndarray:
     if isinstance(val, int):
         return val
     else:
@@ -646,7 +645,7 @@ def acados_dae_model_json_dump(model):
     print("dumped ", model.name, " dae to file:", json_file, "\n")
 
 
-def print_casadi_expression(f: Union[MX, SX, DM]):
+def print_casadi_expression(f: MX | SX | DM):
     for ii in range(casadi_length(f)):
         print(f[ii,:])
 
@@ -854,11 +853,11 @@ class AcadosOcpQpDiagnostics:
     min_eigv_global: float
     min_abs_eigv_global: float
     condition_number_global: float
-    max_eigv_stage: List[float]
-    min_eigv_stage: List[float]
-    condition_number_stage: List[float]
-    min_eigv_P_global: Optional[float] = None
-    min_abs_eigv_P_global: Optional[float] = None
+    max_eigv_stage: list[float]
+    min_eigv_stage: list[float]
+    condition_number_stage: list[float]
+    min_eigv_P_global: float | None = None
+    min_abs_eigv_P_global: float | None = None
 
     def __getitem__(self, key: str):
         if key not in self.__dataclass_fields__ or getattr(self, key) is None:

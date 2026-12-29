@@ -22,7 +22,7 @@ if os.name == 'nt':
 else:
     from ctypes import CDLL as DllLoader
 from datetime import datetime
-from typing import Union, Optional, List, Tuple, Sequence, Dict
+from typing import Sequence
 
 import casadi as ca
 import numpy as np
@@ -98,13 +98,13 @@ class AcadosOcpSolver:
         return self.__ocp
 
     @staticmethod
-    def generate(ocp: Union[AcadosOcp, AcadosMultiphaseOcp],
-                 cmake_builder: Optional[CMakeBuilder] = None,
+    def generate(ocp: AcadosOcp | AcadosMultiphaseOcp,
+                 cmake_builder: CMakeBuilder | None = None,
                  verbose: bool = True):
         """
         Generates the code for an acados OCP solver, given the description in ocp.
 
-        :param ocp: type Union[AcadosOcp, AcadosMultiphaseOcp] - description of the OCP for acados
+        :param ocp: type AcadosOcp | AcadosMultiphaseOcp - description of the OCP for acados
         :param cmake_builder: type :py:class:`~acados_template.builders.CMakeBuilder` generate a `CMakeLists.txt` and use
                the `CMake` pipeline instead of a `Makefile` (`CMake` seems to be the better option in conjunction with
                `MS Visual Studio`); default: `None`
@@ -275,8 +275,8 @@ class AcadosOcpSolver:
     acados_ocp = RemovedAttribute("AcadosOcpSolver.ocp")
     get_optimal_value_gradient = RemovedAttribute("AcadosOcpSolver.eval_and_get_optimal_value_gradient()")
 
-    def __init__(self, ocp: Union[AcadosOcp, AcadosMultiphaseOcp, None],
-                 json_file: Optional[str] = None,
+    def __init__(self, ocp: AcadosOcp | AcadosMultiphaseOcp | None,
+                 json_file: str | None = None,
                  build: bool = True, generate: bool = True,
                  cmake_builder: CMakeBuilder = None, verbose: bool = True, save_p_global: bool = False, check_reuse_possible: bool = True,
                  tol_code_reuse: float = 1e-13):
@@ -494,7 +494,7 @@ class AcadosOcpSolver:
         return
 
     @staticmethod
-    def is_code_reuse_possible(ocp: Union[AcadosOcp, AcadosMultiphaseOcp], verbose: bool, tol_code_reuse: float) -> bool:
+    def is_code_reuse_possible(ocp: AcadosOcp | AcadosMultiphaseOcp, verbose: bool, tol_code_reuse: float) -> bool:
         try:
             # Check if code_export_dir exists
             if not os.path.exists(ocp.code_gen_options.code_export_directory):
@@ -891,7 +891,7 @@ class AcadosOcpSolver:
 
 
     def eval_solution_sensitivity(self,
-                                  stages: Union[int, List[int]],
+                                  stages: int | list[int],
                                   with_respect_to: str,
                                   return_sens_x: bool = True,
                                   return_sens_u: bool = True,
@@ -901,7 +901,7 @@ class AcadosOcpSolver:
                                   return_sens_sl: bool = False,
                                   sanity_checks: bool = True,
                                   ) \
-                -> Dict:
+                -> dict:
         """
         Evaluate the sensitivity of the current solution x_i, u_i with respect to the initial state or the parameters for all stages i in `stages`.
 
@@ -1049,8 +1049,8 @@ class AcadosOcpSolver:
 
 
     def eval_adjoint_solution_sensitivity(self,
-                                          seed_x: Optional[Sequence[Tuple[int, np.ndarray]]],
-                                          seed_u: Optional[Sequence[Tuple[int, np.ndarray]]],
+                                          seed_x: Sequence[tuple[int, np.ndarray]] | None,
+                                          seed_u: Sequence[tuple[int, np.ndarray]] | None,
                                           with_respect_to: str = "p_global",
                                           sanity_checks: bool = True,
                                           ) -> np.ndarray:
@@ -1652,7 +1652,7 @@ class AcadosOcpSolver:
             self.set(int(stage), field, np.array(solution[key]))
 
 
-    def set_iterate(self, iterate: Union[AcadosOcpIterate, AcadosOcpFlattenedIterate]) -> None:
+    def set_iterate(self, iterate: AcadosOcpIterate | AcadosOcpFlattenedIterate) -> None:
         """
         Loads the provided iterate into the OCP solver.
         Note: The iterate object does not contain the parameters.
@@ -1681,7 +1681,7 @@ class AcadosOcpSolver:
                                          lam = self.get_flat("lam"))
 
 
-    def get_stats(self, field_: str) -> Union[int, float, np.ndarray]:
+    def get_stats(self, field_: str) -> int | float | np.ndarray:
         """
         Get the information of the last solver call.
 
@@ -1918,7 +1918,7 @@ class AcadosOcpSolver:
                     + f'\n Possible values are {fields}.')
 
 
-    def get_cost(self, per_stage: bool = False, slacks_cost_only: bool = False) -> Union[np.ndarray, float]:
+    def get_cost(self, per_stage: bool = False, slacks_cost_only: bool = False) -> np.ndarray | float:
         """
         Evaluates and returns the cost value of the current solution.
         per_stage: if True return an np.ndarray of shape (N_horizon+1,) with the cost per stage instead of the scalar total cost. Default: False
@@ -2642,7 +2642,7 @@ class AcadosOcpSolver:
         return
 
 
-    def options_get(self, field_: str) -> Union[int, float]:
+    def options_get(self, field_: str) -> int | float:
         """
         Get options of the solver.
 

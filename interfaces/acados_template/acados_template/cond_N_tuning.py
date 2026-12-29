@@ -32,12 +32,12 @@ than `tolerance` (default 10%): below that the difference is timing noise.
 No model of the machine, no tuned performance constant.
 """
 import math
-from typing import Iterable, List, Optional
+from typing import Iterable
 
 __all__ = ['candidates', 'tune_qp_solver_cond_N', 'CondNTuner']
 
 
-def candidates(N: int) -> List[int]:
+def candidates(N: int) -> list[int]:
     """Powers of two up to N, and N."""
     grid = sorted({2**k for k in range(int(math.log2(N))+1)} | {N})
     return [c for c in grid if 1 <= c <= N]
@@ -48,12 +48,12 @@ class _Bracket:
     range, keep the half holding the smaller end, repeat; the middle stays in
     both halves so nothing measured is wasted."""
 
-    def __init__(self, grid: List[int]):
+    def __init__(self, grid: list[int]):
         self.grid = grid
         self.cost = {}
         self.lo, self.hi = 0, len(grid)-1
 
-    def next(self) -> Optional[int]:
+    def next(self) -> int | None:
         while True:
             lo, hi = self.lo, self.hi
             if hi-lo <= 2:
@@ -84,7 +84,7 @@ def _require_partial_condensing(solver):
                          f'QP solver; this solver uses {qp_solver!r}')
 
 
-def _qp_seconds_per_iteration(solver) -> Optional[float]:
+def _qp_seconds_per_iteration(solver) -> float | None:
     """QP time per SQP iteration of the last solve; None if no QP was solved
     (a converged problem re-solved from its own iterate does zero iterations)."""
     iters = int(solver.get_stats('sqp_iter'))
@@ -109,7 +109,7 @@ def _probe(solver, n2: int) -> float:
 
 
 def tune_qp_solver_cond_N(solver, repeats: int = 1, tolerance: float = 0.1,
-                          grid: Optional[Iterable[int]] = None, verbose: bool = False) -> int:
+                          grid: Iterable[int] | None = None, verbose: bool = False) -> int:
     """Choose and set `qp_solver_cond_N` by re-solving the current problem.
 
     Call after at least one `solve()` of a problem with an initial-state
@@ -164,15 +164,15 @@ class CondNTuner:
     metric is QP time per SQP iteration, so the transient does not bias them.
     """
 
-    def __init__(self, solver, tolerance: float = 0.1, grid: Optional[Iterable[int]] = None):
+    def __init__(self, solver, tolerance: float = 0.1, grid: Iterable[int] | None = None):
         _require_partial_condensing(solver)
         self.solver = solver
         self.N = solver.N
         self.current = int(solver.ocp.solver_options.qp_solver_cond_N or self.N)
         self.search = _Bracket(list(grid) if grid is not None else candidates(self.N))
         self.tolerance = tolerance
-        self.pending: Optional[int] = None
-        self.choice: Optional[int] = None
+        self.pending: int | None = None
+        self.choice: int | None = None
         self.probes = 0
 
     @property

@@ -7,7 +7,6 @@
 
 import numpy as np
 import casadi as ca
-from typing import Tuple, Union
 
 
 class ParamLayout:
@@ -21,7 +20,7 @@ class ParamLayout:
     """
 
     def __init__(self, entries: list[dict]):
-        self._offsets: dict[str, list[Tuple[int, int, Union[int, Tuple[int, int]]]]] = {}
+        self._offsets: dict[str, list[tuple[int, int, int | tuple[int, int]]]] = {}
         offset = 0
         for e in entries:
             name = e["name"]
@@ -40,7 +39,7 @@ class ParamLayout:
             self._offsets[name] = blocks
         self.size = offset
 
-    def block(self, name: str, i: int = 0) -> Tuple[int, int, Union[int, Tuple[int, int]]]:
+    def block(self, name: str, i: int = 0) -> tuple[int, int, int | tuple[int, int]]:
         return self._offsets[name][i]
 
     def indices(self, name: str, i: int = 0) -> list[int]:

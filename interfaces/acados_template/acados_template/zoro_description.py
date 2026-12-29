@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 import numpy as np
 from .acados_dims import AcadosOcpDims
 from .acados_code_gen_options import AcadosCodeGenOptions
-from typing import Optional
 
 
 FEEDBACK_OPTIMIZATION_MODES = ["CONSTANT_FEEDBACK", "RICCATI_CONSTANT_COST", "RICCATI_BARRIER_1", "RICCATI_BARRIER_2"]
@@ -157,7 +156,7 @@ class ZoroDescription:
     nuh_e_t: int = 0
 
 
-    def make_consistent(self, dims: AcadosOcpDims, code_gen_options: Optional[AcadosCodeGenOptions] = None) -> None:
+    def make_consistent(self, dims: AcadosOcpDims, code_gen_options: AcadosCodeGenOptions | None = None) -> None:
         self.nw, _ = self.W_mat.shape
         if self.unc_jac_G_mat is None:
             self.unc_jac_G_mat = np.eye(self.nw)

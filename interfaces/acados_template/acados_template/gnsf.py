@@ -9,7 +9,6 @@
 from acados_template import AcadosModel, AcadosOcpDims, AcadosSimDims
 import numpy as np
 import casadi as ca
-from typing import Tuple, Union, List
 import inspect, warnings
 
 from .utils import casadi_length, is_empty, print_casadi_expression, cast_to_2d_nparray, cast_to_1d_nparray
@@ -84,16 +83,16 @@ class GnsfModel():
     """
 
     def __init__(self,
-                x: Union[ca.SX, ca.MX],
-                u: Union[ca.SX, ca.MX],
-                z: Union[ca.SX, ca.MX],
-                xdot: Union[ca.SX, ca.MX],
-                p: Union[ca.SX, ca.MX],
-                p_global: Union[ca.SX, ca.MX],
-                y: Union[ca.SX, ca.MX],
-                uhat: Union[ca.SX, ca.MX],
-                phi: Union[ca.SX, ca.MX],
-                f_LO: Union[ca.SX, ca.MX],
+                x: ca.SX | ca.MX,
+                u: ca.SX | ca.MX,
+                z: ca.SX | ca.MX,
+                xdot: ca.SX | ca.MX,
+                p: ca.SX | ca.MX,
+                p_global: ca.SX | ca.MX,
+                y: ca.SX | ca.MX,
+                uhat: ca.SX | ca.MX,
+                phi: ca.SX | ca.MX,
+                f_LO: ca.SX | ca.MX,
                 A: np.ndarray,
                 B: np.ndarray,
                 C: np.ndarray,
@@ -455,7 +454,7 @@ class GnsfModel():
 
     # TODO implement this
     # @classmethod
-    # def detect(cls, model: AcadosModel, dims: Union[AcadosOcpDims, AcadosSimDims]):
+    # def detect(cls, model: AcadosModel, dims: AcadosOcpDims | AcadosSimDims):
     #     """
     #     Detect GnsfModel from AcadosModel.
     #     """
@@ -489,7 +488,7 @@ class GnsfModel():
         return model_dict
 
 
-    def serialize(self) -> Tuple[str, List[str]]:
+    def serialize(self) -> tuple[str, list[str]]:
         """
         Serialize the CasADi expressions.
         """
@@ -723,7 +722,7 @@ def check_reformulation(model, gnsf, print_info, tol=1e-12, num_eval=10, seed=No
 # step 1: trivial transcription
 # =========================================================================== #
 def determine_trivial_gnsf_transcription(
-    model: AcadosModel, dims: Union[AcadosSimDims, AcadosOcpDims], print_info
+    model: AcadosModel, dims: AcadosSimDims | AcadosOcpDims, print_info
 ):
     """
     Set up an equivalent GNSF model with empty linear output system and trivial
@@ -1393,7 +1392,7 @@ def structure_detection_print_summary(gnsf, model):
 
 def detect_gnsf_structure(
     model: AcadosModel,
-    dims: Union[AcadosSimDims, AcadosOcpDims],
+    dims: AcadosSimDims | AcadosOcpDims,
     print_info: bool = True,
     detect_LOS: bool = True,
     check_E_invertibility: bool = True,

@@ -15,7 +15,6 @@ from casadi import SX, norm_2, vertcat
 import matplotlib.pyplot as plt
 from acados_template import AcadosModel, AcadosOcp, AcadosOcpSolver
 from utils import get_chain_params
-from typing import Tuple, Optional
 from plot_utils import plot_timings
 import time
 from param_utils import ParamLayout, ParamVector
@@ -68,7 +67,7 @@ def define_param_layout(n_mass: int, disturbance: bool = True) -> ParamLayout:
     return ParamLayout(param_entries)
 
 
-def define_nx_nu(n_mass: int) -> Tuple[int, int]:
+def define_nx_nu(n_mass: int) -> tuple[int, int]:
     """Define number of states and control inputs."""
     M = n_mass - 2  # number of intermediate masses
     nx = (2 * M + 1) * 3  # differential states
@@ -77,7 +76,7 @@ def define_nx_nu(n_mass: int) -> Tuple[int, int]:
     return nx, nu
 
 
-def export_chain_mass_model(n_mass: int, Ts: float = 0.2, disturbance: bool = False, discrete_dyn_type: str = "RK4") -> Tuple[AcadosModel, ParamVector]:
+def export_chain_mass_model(n_mass: int, Ts: float = 0.2, disturbance: bool = False, discrete_dyn_type: str = "RK4") -> tuple[AcadosModel, ParamVector]:
     """Export chain mass model for acados."""
     x0 = np.array([0, 0, 0])  # fix mass (at wall)
 
@@ -235,8 +234,8 @@ def export_parametric_ocp(
     nlp_iter: int = 50,
     nlp_tol: float = 1e-5,
     random_scale: dict = {"m": 0.0, "D": 0.0, "L": 0.0, "C": 0.0},
-    ext_fun_compile_flags: Optional[str] = None,
-) -> Tuple[AcadosOcp, ParamVector]:
+    ext_fun_compile_flags: str | None = None,
+) -> tuple[AcadosOcp, ParamVector]:
     # create ocp object to formulate the OCP
     ocp = AcadosOcp()
     ocp.solver_options.N_horizon = chain_params_["N"]
@@ -352,7 +351,7 @@ def main_parametric(qp_solver_ric_alg: int = 0,
                     with_forw_via_adjoints = True,
                     with_u_forw_via_adjoints = True,
                     generate_code: bool = True,
-                    ext_fun_compile_flags: Optional[str] = None,
+                    ext_fun_compile_flags: str | None = None,
                     np_test: int = 20,
                     generate_plots: bool = True,
                     ) -> None:

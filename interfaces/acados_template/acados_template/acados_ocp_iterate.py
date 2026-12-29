@@ -7,7 +7,6 @@
 
 
 from dataclasses import dataclass
-from typing import List
 import numpy as np
 import json
 
@@ -145,13 +144,13 @@ class AcadosOcpIterate:
     """
     This class is used to store the primal-dual iterate of an optimal control problem.
     """
-    x: List[np.ndarray]
-    u: List[np.ndarray]
-    z: List[np.ndarray]
-    sl: List[np.ndarray]
-    su: List[np.ndarray]
-    pi: List[np.ndarray]
-    lam: List[np.ndarray]
+    x: list[np.ndarray]
+    u: list[np.ndarray]
+    z: list[np.ndarray]
+    sl: list[np.ndarray]
+    su: list[np.ndarray]
+    pi: list[np.ndarray]
+    lam: list[np.ndarray]
 
     def flatten(self) -> AcadosOcpFlattenedIterate:
         """Concatenate stage-wise data into one flattened iterate."""
@@ -358,7 +357,7 @@ class AcadosOcpIterates:
     This class is used to store a list of :py:class:`~acados_template.acados_ocp.AcadosOcpIterate` objects.
     """
 
-    iterate_list: List[AcadosOcpIterate]
+    iterate_list: list[AcadosOcpIterate]
     __iterate_fields = ("x", "u", "z", "sl", "su", "pi", "lam")
 
     def as_array(self, field: str, ) -> np.ndarray:
