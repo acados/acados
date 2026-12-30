@@ -103,6 +103,7 @@ jobs:
         pytest test_binary_constraints.py
         pytest test_binary_soft_constraints.py
         pytest test_parametric_nonlinear_constraint_h.py
+        pytest test_bgp_exact_hessian.py
         pytest test_sim_dae.py
         pytest test_irk_jac_reuse_refresh.py
         pytest test_gnsf_regression.py

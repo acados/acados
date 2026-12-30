@@ -2305,6 +2305,10 @@ class AcadosOcpOptions:
         """
         Used in case of hessian_approx == 'EXACT'.\n
         Can be used to turn off exact hessian contributions from the constraints module.
+        Must be 0 if convex-over-nonlinear constraints (constraint type BGP) are used, as the BGP module does not evaluate the exact constraint Hessian.
+        Their Hessian contribution is the sequential convex programming approximation
+        :math:`\\sum_i \\lambda_i \\, \\nabla r^\\top \\nabla^2 \\phi_i(r) \\nabla r`, with the multipliers :math:`\\lambda_i` of the upper bounds :math:`\\bar{\\phi}`,
+        independent of hessian_approx and exact_hess_constr.
         """
         return self.__exact_hess_constr
 
