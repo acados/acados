@@ -21,7 +21,8 @@ import numpy as np
 import pytest
 
 from acados_template import ACADOS_INFTY, AcadosModel, AcadosOcp
-from acados_template.acados_miocp_solver import DwellTime, reformulate_ocp_with_dwell_times
+from acados_template.acados_miocp_solver import (DwellTime, formulate_mixed_integer_problem,
+                                                  reformulate_ocp_with_dwell_times)
 
 
 def make_ocp(time_steps, nb: int = 1) -> AcadosOcp:
@@ -248,3 +249,18 @@ def test_invalid_grids_are_rejected():
         reformulate([1.0, 1.5, 2.0], spec)
     with pytest.raises(ValueError, match="non-decreasing"):
         reformulate([2, 1, 1], spec)
+
+
+@pytest.mark.parametrize("tail", [[1.5, 2.5], [0.5, 0.5], [2, 6]], ids=["non_multiple", "decreasing", "coarse"])
+def test_grid_after_binary_horizon_is_arbitrary(tail):
+    """Multiphase formulation: the dwell-time rows only depend on the time steps of the binary horizon."""
+    binary_grid = [1, 1, 1, 2]
+    spec = {1: DwellTime(min_uptime=2, max_uptime=3)}
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="ocp.constraints.x0 has the original size")
+        mocp, info = formulate_mixed_integer_problem(make_ocp(binary_grid + tail), len(binary_grid), spec)
+    _, expected = reformulate(binary_grid, spec)
+    assert info.is_multiphase and info.n_dwell_stages == len(binary_grid)
+    assert np.array_equal(info.dwell_idx, expected.dwell_idx)
+    assert np.array_equal(info.dwell_lg, expected.dwell_lg) and np.array_equal(info.dwell_ug, expected.dwell_ug)
+    assert np.allclose(mocp.solver_options.time_steps, binary_grid + [0.0] + tail)
