@@ -52,7 +52,7 @@ class DwellTime:
 @dataclass()
 class SwitchingPenalty:
     """
-    Switching penalty of one binary input b. At every stage k = 0, ..., N-1 the cost
+    Switching penalty of one binary input b. At every stage k = 0, ..., N-1 the cost::
 
         w_lin * |b_{k-1} - b_k| + 0.5 * w_quad * (b_{k-1} - b_k)^2
 
@@ -97,8 +97,8 @@ class DwellTimeReformulation:
     has_x0: bool
 
     dwell_idx: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # rows of g of the dwell constraints
-    dwell_lg: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise lower bounds when the constraints are active
-    dwell_ug: Optional[np.ndarray] = None  # (N, len(dwell_idx)) stagewise upper bounds when the constraints are active
+    dwell_lg: Optional[np.ndarray] = None  # (n_dwell_stages, len(dwell_idx)) stagewise lower bounds when the constraints are active
+    dwell_ug: Optional[np.ndarray] = None  # (n_dwell_stages, len(dwell_idx)) stagewise upper bounds when the constraints are active
     switching_penalties: Dict[int, SwitchingPenalty] = field(default_factory=dict)  # penalty per penalized binary input
     switching_inputs: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))  # inputs with a switching penalty
     switching_scaling: Optional[np.ndarray] = None  # (N,) cost_scaling, by which the switching weights are divided
@@ -535,6 +535,8 @@ def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_
         return
 
     # --- one set of rows per binary input; u_blocks[j][m] = u_{k-1-j}[history_inputs[m]]
+    # only the time steps of the stages with dwell-time rows matter: the grid after them is arbitrary
+    time_steps = ocp.solver_options.time_steps[:info.n_dwell_stages]
     all_idx, all_lg, all_ug = [], [], []
     for m, i in enumerate(history_inputs):
         spec = info.dwell_times[int(i)]
@@ -545,6 +547,7 @@ def _augment_with_history(ocp: AcadosOcp, info: DwellTimeReformulation, history_
             ocp.model.u[int(i)], b_hist,
             min_uptime=spec.min_uptime, min_downtime=spec.min_downtime,
             max_uptime=spec.max_uptime, max_downtime=spec.max_downtime,
+            time_steps=time_steps,
         )
         if len(idx) > 0:
             all_idx.append(idx)
@@ -681,6 +684,8 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
                                                      penalties), continuous inputs, switching penalties,
                                                      the integrator of ``ocp``
 
+    The requirements of the dwell times on the time grid only apply to the stages 0, ..., N_bin - 1 in this case.
+
     Stage k >= N_bin is stage k + 1 of the MOCP. The nodes N_bin and N_bin + 1 of the
     MOCP both hold the original node N_bin.
 
@@ -726,7 +731,8 @@ def formulate_mixed_integer_problem(ocp: AcadosOcp,
 class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
     """OCP solver with binary inputs, individual dwell-time constraints and switching penalties per binary input.
 
-    The OCP is formulated on the *original* model.
+    The OCP is formulated on the *original* model. The given ``ocp`` is copied and not modified, the reformulated
+    problem is available as ``solver.ocp``.
     Binary inputs are declared as usual, via ``constraints.idxbinu``, and the solver needs ``qp_solver = 'PARTIAL_CONDENSING_DAQP'``.
     Dwell times and switching penalties are given per binary input::
 
@@ -809,7 +815,8 @@ class AcadosMixedIntegerOcpSolver(AcadosOcpSolver):
         self._user_options = {}
         default = DwellTime(min_uptime=min_uptime, min_downtime=min_downtime,
                             max_uptime=max_uptime, max_downtime=max_downtime)
-        problem, self._dwell = formulate_mixed_integer_problem(ocp, N_horizon_binary, dwell_times, default,
+        # the reformulation works in place: copy, such that ocp can be used to create further solvers
+        problem, self._dwell = formulate_mixed_integer_problem(copy.deepcopy(ocp), N_horizon_binary, dwell_times, default,
                                                                switching_penalties, default_switching_penalty)
         self._nx_original = self._dwell.nx_original
         self._n_history = self._dwell.n_history
