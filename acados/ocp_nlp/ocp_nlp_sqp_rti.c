@@ -451,6 +451,7 @@ static void ocp_nlp_sqp_rti_preparation_step(ocp_nlp_config *config, ocp_nlp_dim
 
     ocp_nlp_workspace *nlp_work = work->nlp_work;
     ocp_nlp_timings *timings = nlp_mem->nlp_timings;
+    double tmp_time;
 
     reset_stats_and_sub_timers(mem);
 
@@ -493,6 +494,8 @@ static void ocp_nlp_sqp_rti_preparation_step(ocp_nlp_config *config, ocp_nlp_dim
             nlp_mem->qp_in, nlp_mem->qp_out, opts->nlp_opts->qp_solver_opts,
             nlp_mem->qp_solver_mem, nlp_work->qp_work);
         timings->time_qp_sol += acados_toc(&timer1);
+        qp_solver->memory_get(qp_solver, nlp_mem->qp_solver_mem, "time_qp_xcond", &tmp_time);
+        timings->time_qp_xcond += tmp_time;
     }
 #if defined(ACADOS_WITH_OPENMP)
     // restore number of threads
@@ -788,6 +791,7 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
 
     ocp_nlp_workspace *nlp_work = work->nlp_work;
     ocp_nlp_out *tmp_nlp_out = nlp_work->tmp_nlp_out;
+    double tmp_time;
 
     reset_stats_and_sub_timers(mem);
 
@@ -851,6 +855,7 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
         acados_tic(&timer1);
         config->regularize->regularize_rhs(config->regularize,
             dims->regularize, opts->nlp_opts->regularize, nlp_mem->regularize_mem);
+        timings->time_reg += acados_toc(&timer1);
 
         // solve QP
         qp_status = ocp_nlp_solve_qp_and_correct_dual(config, dims, nlp_opts, nlp_mem, nlp_work, true, NULL, NULL, NULL, NULL, NULL);
@@ -1095,9 +1100,13 @@ static void ocp_nlp_sqp_rti_preparation_advanced_step(ocp_nlp_config *config, oc
         dims->regularize, opts->nlp_opts->regularize, nlp_mem->regularize_mem);
     timings->time_reg += acados_toc(&timer1);
     // condense lhs
+    acados_tic(&timer1);
     qp_solver->condense_lhs(qp_solver, dims->qp_solver,
         nlp_mem->qp_in, nlp_mem->qp_out, opts->nlp_opts->qp_solver_opts,
         nlp_mem->qp_solver_mem, nlp_work->qp_work);
+    timings->time_qp_sol += acados_toc(&timer1);
+    qp_solver->memory_get(qp_solver, nlp_mem->qp_solver_mem, "time_qp_xcond", &tmp_time);
+    timings->time_qp_xcond += tmp_time;
 #if defined(ACADOS_WITH_OPENMP)
     // restore number of threads
     omp_set_num_threads(num_threads_bkp);
