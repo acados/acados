@@ -1,7 +1,6 @@
 import re
 
 from enum import Enum
-from typing import Optional, Set, Union
 
 
 class ArchType(str, Enum):
@@ -12,7 +11,7 @@ class ArchType(str, Enum):
 
 
 class AcadosRosBaseOptions:
-    _NOT_IMPLEMENTED_ARCHTYPES: Set[ArchType] = {
+    _NOT_IMPLEMENTED_ARCHTYPES: set[ArchType] = {
         ArchType.LIFECYCLE_NODE,
         ArchType.ROS2_CONTROLLER,
         ArchType.NAV2_CONTROLLER}
@@ -69,7 +68,7 @@ class AcadosRosBaseOptions:
         self.__namespace = value
 
     @archtype.setter
-    def archtype(self, value: Union[ArchType, str]):
+    def archtype(self, value: ArchType | str):
         try:
             if isinstance(value, ArchType):
                 archtype_enum = value
@@ -115,7 +114,7 @@ class AcadosRosBaseOptions:
         return instance
 
     @classmethod
-    def _normalize_namespace(cls, namespace: Optional[str]) -> str:
+    def _normalize_namespace(cls, namespace: str | None) -> str:
         if not namespace:
             return ""
         parts = []

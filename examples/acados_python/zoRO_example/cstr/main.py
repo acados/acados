@@ -6,7 +6,6 @@
 
 import sys
 import os
-from typing import Optional
 import numpy as np
 
 from acados_template import AcadosSimSolver, AcadosOcpSolver
@@ -29,7 +28,7 @@ from cstr_utils import plot_cstr
 
 
 def simulate(
-    controller: Optional[AcadosOcpSolver],
+    controller: AcadosOcpSolver | None,
     plant: AcadosSimSolver,
     x0: np.ndarray,
     Nsim: int,

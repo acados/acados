@@ -6,7 +6,6 @@
 # Licensed under the 2-Clause BSD License.
 
 from copy import deepcopy
-from typing import Tuple, Union
 import casadi as ca
 import numpy as np
 
@@ -212,7 +211,7 @@ class AcadosCostConstraintEvaluator:
 
     def _get_check_parameters(
             self, p: np.ndarray = None,
-            p_global: np.ndarray = None) -> Tuple[np.ndarray, np.ndarray]:
+            p_global: np.ndarray = None) -> tuple[np.ndarray, np.ndarray]:
         parameter_values_return = self.__parameter_values
         p_global_values_return = self.__p_global_values
 
@@ -365,7 +364,7 @@ class AcadosCostConstraintEvaluator:
         return cost[0][0]
 
 
-def create_model_with_cost_state(ocp: AcadosOcp) -> Tuple[AcadosModel, np.ndarray]:
+def create_model_with_cost_state(ocp: AcadosOcp) -> tuple[AcadosModel, np.ndarray]:
     """
     Creates a new AcadosModel with an extra state `cost_state`,
     which has the dynamics of the cost function and slack penalties corresponding to the intermediate shooting nodes.
@@ -642,7 +641,7 @@ def J_to_idx(J):
     return np.array(idx)
 
 
-def create_ocp_with_control_horizon(ocp: AcadosOcp, Nc: int, Nr: int=None) -> Union[AcadosOcp, AcadosMultiphaseOcp]:
+def create_ocp_with_control_horizon(ocp: AcadosOcp, Nc: int, Nr: int=None) -> AcadosOcp | AcadosMultiphaseOcp:
     """
     Returns an OCP formulation with Nc shooting intervals in the control horizon and Nr shooting nodes in the remaining horizon.
 

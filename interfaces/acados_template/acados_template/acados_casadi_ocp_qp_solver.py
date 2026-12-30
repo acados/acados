@@ -5,7 +5,6 @@
 #
 # Licensed under the 2-Clause BSD License.
 
-from typing import Union, List, Optional
 
 import casadi as ca
 import numpy as np
@@ -36,7 +35,7 @@ class AcadosCasadiOcpQpSolver:
         self,
         qp: AcadosOcpQp,
         solver: str = "ipopt",
-        solver_opts: Optional[dict] = None,
+        solver_opts: dict | None = None,
     ):
         if not isinstance(qp, AcadosOcpQp):
             raise TypeError("qp must be an instance of AcadosOcpQp.")
@@ -317,7 +316,7 @@ class AcadosCasadiOcpQpSolver:
             raise RuntimeError("No solution available; call solve() first.")
         return float(self.qp_sol['f'])
 
-    def get_stats(self, field: str) -> Union[int, float, None]:
+    def get_stats(self, field: str) -> int | float | None:
         """
         Return a solver statistic.
 
@@ -341,7 +340,7 @@ class AcadosCasadiOcpQpSolver:
             d[f'{field}'] = traj
         return AcadosOcpIterate(**d)
 
-    def set_iterate(self, iterate: Union[AcadosOcpIterate, AcadosOcpFlattenedIterate]):
+    def set_iterate(self, iterate: AcadosOcpIterate | AcadosOcpFlattenedIterate):
         """Load an iterate for warm-starting."""
         is_flat = isinstance(iterate, AcadosOcpFlattenedIterate)
         for field, traj in iterate.__dict__.items():

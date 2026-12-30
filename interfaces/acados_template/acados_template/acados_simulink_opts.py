@@ -6,7 +6,7 @@
 # Licensed under the 2-Clause BSD License.
 
 from dataclasses import dataclass, field, fields, is_dataclass, InitVar
-from typing import Any, Dict
+from typing import Any
 import warnings
 
 NONSUPPORTED_MOCP_INPUTS = ('y_ref', 'lg', 'ug', 'cost_W_0', 'cost_W', 'cost_W_e')
@@ -38,11 +38,11 @@ class AcadosSimSimulinkInputs:
     T: int = 0
     t0: int = 0
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosSimSimulinkInputs":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosSimSimulinkInputs":
         return cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
 
 
@@ -67,11 +67,11 @@ class AcadosSimSimulinkOutputs:
     S_adj: int = 0
     time_tot: int = 0
 
-    def to_dict(self) -> Dict[str, int]:
+    def to_dict(self) -> dict[str, int]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosSimSimulinkOutputs":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosSimSimulinkOutputs":
         return cls(**{key: value for key, value in data.items() if key in cls.__dataclass_fields__})
 
 
@@ -86,14 +86,14 @@ class AcadosSimSimulinkOptions:
     inputs: AcadosSimSimulinkInputs = field(default_factory=AcadosSimSimulinkInputs)
     outputs: AcadosSimSimulinkOutputs = field(default_factory=AcadosSimSimulinkOutputs)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             'inputs': self.inputs.to_dict(),
             'outputs': self.outputs.to_dict(),
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosSimSimulinkOptions":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosSimSimulinkOptions":
         return cls(
             inputs=AcadosSimSimulinkInputs.from_dict(data.get('inputs', {})),
             outputs=AcadosSimSimulinkOutputs.from_dict(data.get('outputs', {})),
@@ -250,11 +250,11 @@ class AcadosOcpSimulinkInputs:
     levenberg_marquardt: int = 0
     zoRO_payload: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosOcpSimulinkInputs":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosOcpSimulinkInputs":
         obj = cls()
         for key, value in data.items():
             if hasattr(obj, key):
@@ -345,11 +345,11 @@ class AcadosOcpSimulinkOutputs:
     zoRO_Pk_matrices: int = 0
     zoRO_K_matrices: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {f.name: getattr(self, f.name) for f in fields(self)}
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosOcpSimulinkOutputs":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosOcpSimulinkOutputs":
         obj = cls()
         for key, value in data.items():
             if hasattr(obj, key):
@@ -409,7 +409,7 @@ class AcadosOcpSimulinkOptions:
     show_port_info: int = 1
     zoro_iterations: int = 1
     generate_simulink_block: int = 1
-    customizable_inputs: Dict[str, Any] = field(default_factory=dict)
+    customizable_inputs: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self, problem_class: str):
         if problem_class not in ('OCP', 'MOCP'):
@@ -419,12 +419,12 @@ class AcadosOcpSimulinkOptions:
             for input_name in NONSUPPORTED_MOCP_INPUTS + DEFAULT_OFF_MOCP_INPUTS:
                 setattr(self.inputs, input_name, 0)
 
-    def _add_customizable_input(self, input_name: str, input_spec: Dict[str, Any]) -> None:
+    def _add_customizable_input(self, input_name: str, input_spec: dict[str, Any]) -> None:
         """Register an additional customizable (e.g. sparse parameter) input port."""
         self.customizable_inputs[input_name] = input_spec
 
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {}
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {}
         for f in fields(self):
             value = getattr(self, f.name)
             if is_dataclass(value):
@@ -497,7 +497,7 @@ class AcadosOcpSimulinkOptions:
         self._add_customizable_input(input_name, input_spec)
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AcadosOcpSimulinkOptions":
+    def from_dict(cls, data: dict[str, Any]) -> "AcadosOcpSimulinkOptions":
         obj = cls()
         for key, value in data.items():
             if key == 'outputs':

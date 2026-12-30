@@ -7,7 +7,6 @@
 
 from .acados_sim_solver import AcadosSimSolver
 from .acados_sim import AcadosSim
-from typing import List, Optional
 from ctypes import (POINTER, c_int, c_void_p)
 import warnings
 
@@ -24,11 +23,11 @@ class AcadosSimBatchSolver():
         :verbose: bool, default: True
     """
 
-    __sim_solvers : List[AcadosSimSolver]
+    __sim_solvers : list[AcadosSimSolver]
 
     def __init__(self, sim: AcadosSim,
                  N_batch_init: int, num_threads_in_batch_solve: int = 1,
-                 json_file: Optional[str] = None,
+                 json_file: str | None = None,
                  build: bool = True,
                  generate: bool = True,
                  verbose: bool=True):

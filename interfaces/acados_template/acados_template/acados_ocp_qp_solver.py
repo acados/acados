@@ -6,7 +6,6 @@
 # Licensed under the 2-Clause BSD License.
 
 import os
-from typing import Optional, Union
 import numpy as np
 
 from ctypes import (POINTER, byref, c_char_p, c_double, c_int, c_void_p, cast)
@@ -47,7 +46,7 @@ class AcadosOcpQpSolver:
         """Return the status of the last solver call."""
         return self._status
 
-    def __init__(self, qp: AcadosOcpQp, opts: Optional[AcadosOcpQpOptions] = None, verbose: bool = False, acados_lib_path: str = None):
+    def __init__(self, qp: AcadosOcpQp, opts: AcadosOcpQpOptions | None = None, verbose: bool = False, acados_lib_path: str = None):
 
         self.__solver_created = False
         self.__N = qp.N
@@ -386,7 +385,7 @@ class AcadosOcpQpSolver:
                 f'{full_stat[i, 5]:e}\t'
                 f'{full_stat[i, 12]:e}')
 
-    def get_stats(self, field_: str) -> Union[int, float, np.ndarray]:
+    def get_stats(self, field_: str) -> int | float | np.ndarray:
         """
         Field supports: ['tau_iter', 'time_qp_solver_call', 'time_qp_xcond', 'time_tot', 'iter', 'statistics',
         'simplex_iter', 'simplex_status', 'simplex_time', 'simplex_setup_time']
