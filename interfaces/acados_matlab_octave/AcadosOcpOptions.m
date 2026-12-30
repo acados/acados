@@ -107,6 +107,7 @@ classdef AcadosOcpOptions < handle
         simplex_max_iter
         as_rti_iter
         as_rti_level
+        as_rti_advancement_strategy
         with_adaptive_levenberg_marquardt
         adaptive_levenberg_marquardt_lam
         adaptive_levenberg_marquardt_mu_min
@@ -250,6 +251,7 @@ classdef AcadosOcpOptions < handle
             obj.simplex_max_iter = 2000;
             obj.as_rti_iter = 1;
             obj.as_rti_level = 4;
+            obj.as_rti_advancement_strategy = 1;
             obj.with_adaptive_levenberg_marquardt = 0;
             obj.adaptive_levenberg_marquardt_lam = 5.0;
             obj.adaptive_levenberg_marquardt_mu_min = 1e-16;

@@ -282,6 +282,9 @@
     int as_rti_level = {{ solver_options.as_rti_level }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "as_rti_level", &as_rti_level);
 
+    int as_rti_advancement_strategy = {{ solver_options.as_rti_advancement_strategy }};
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "as_rti_advancement_strategy", &as_rti_advancement_strategy);
+
     int rti_log_residuals = {{ solver_options.rti_log_residuals }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "rti_log_residuals", &rti_log_residuals);
 

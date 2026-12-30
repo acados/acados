@@ -730,6 +730,7 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         cd ${{ github.workspace }}/examples/acados_python/tests
         pytest test_rti_sqp_residuals.py
+        pytest test_as_rti_advancement_strategy.py
         pytest test_serialize.py
         cd ${{ github.workspace }}/examples/acados_python/pendulum_on_cart/ocp
         python test_casadi_formulation.py

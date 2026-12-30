@@ -2499,7 +2499,7 @@ class AcadosOcpSolver:
         Set options of the solver.
 
         :param field: string, possible values are:
-                'print_level', 'rti_phase', 'nlp_solver_max_iter', 'max_iter', 'as_rti_level',
+                'print_level', 'rti_phase', 'nlp_solver_max_iter', 'max_iter', 'as_rti_level', 'as_rti_advancement_strategy',
                 'tol_eq', 'tol_stat', 'tol_ineq', 'tol_comp',
                 'qp_tol_stat', 'qp_tol_eq', 'qp_tol_ineq', 'qp_tol_comp', 'qp_tau_min',
                 'qp_warm_start', 'qp_mu0', 'qp_t0_init', 'qp_print_level', 'warm_start_first_qp', 'warm_start_first_qp_from_nlp',
@@ -2533,6 +2533,10 @@ class AcadosOcpSolver:
             - warm_start_first_qp_from_nlp: indicates if first QP in SQP is initialized from the NLP iterate, see `AcadosOcpOptions.nlp_solver_warm_start_first_qp_from_nlp`
             - force_full_step: bool, if True globalization is bypassed and the full step is always taken, not supported for DDP and SQP_RTI, see :py:attr:`~acados_template.acados_ocp_options.AcadosOcpOptions.force_full_step`
             - rti_phase: 0: PREPARATION_AND_FEEDBACK, 1: PREPARATION, 2: FEEDBACK; only support for nlp_solver = 'SQP_RTI'
+            - as_rti_advancement_strategy: how the AS-RTI preparation phase sets the initial state of the advanced problem;
+              0: SHIFT_ADVANCE: state at stage 1 of the current iterate, 1: SIMULATE_ADVANCE (default): simulate the system
+              from stage 0 of the current iterate, 2: NO_ADVANCE: keep the initial state bounds set by the user;
+              only support for nlp_solver = 'SQP_RTI'
         """
         int_fields = ['print_level',
                       'rti_phase',
@@ -2541,6 +2545,7 @@ class AcadosOcpSolver:
                       'globalization_use_SOC',
                       'warm_start_first_qp',
                       'as_rti_level',
+                      'as_rti_advancement_strategy',
                       'max_iter',
                       'nlp_solver_max_iter',
                       'qp_warm_start',
@@ -2617,6 +2622,12 @@ class AcadosOcpSolver:
 
         if field_ == 'force_full_step' and value_ and self.ocp.solver_options.nlp_solver_type in ['DDP', 'SQP_RTI']:
             raise NotImplementedError(f'AcadosOcpSolver.options_set(): force_full_step is not supported for {self.ocp.solver_options.nlp_solver_type} solver.')
+
+        if field_ == 'as_rti_advancement_strategy':
+            if self.ocp.solver_options.nlp_solver_type != 'SQP_RTI':
+                raise ValueError('AcadosOcpSolver.options_set(): as_rti_advancement_strategy is only available for SQP_RTI.')
+            if value_ not in (0, 1, 2):
+                raise ValueError(f'AcadosOcpSolver.options_set(): as_rti_advancement_strategy must be 0, 1 or 2, got {value_}.')
 
         if field_ == 'rti_phase':
             if value_ < 0 or value_ > 2:
