@@ -272,6 +272,20 @@ Another fatrop installation can be used by passing `fatrop_dir` (the directory c
     :exclude-members:
 ```
 
+## Mixed-integer OCP solver
+[`AcadosMixedIntegerOcpSolver`](#acados_template.acados_miocp_solver.AcadosMixedIntegerOcpSolver) is an `AcadosOcpSolver` for OCPs with binary inputs, which are declared via `ocp.constraints.idxbinu`.
+Minimum and maximum up- and downtimes ([`DwellTime`](#acados_template.acados_miocp_solver.DwellTime)) and switching penalties ([`SwitchingPenalty`](#acados_template.acados_miocp_solver.SwitchingPenalty)) can be specified for each binary input.
+The solver reformulates the OCP accordingly and solves one mixed-integer QP per call to `solve`.
+It requires the QP solver `PARTIAL_CONDENSING_DAQP`.
+Examples can be found in [`examples/acados_python/minmpc`](https://github.com/acados/acados/tree/main/examples/acados_python/minmpc) and [`examples/acados_python/parallel_chillers`](https://github.com/acados/acados/tree/main/examples/acados_python/parallel_chillers).
+
+### `AcadosMixedIntegerOcpSolver`
+``` eval_rst
+.. automodule:: acados_template.acados_miocp_solver
+    :members:
+    :exclude-members:
+```
+
 
 ## `acados` integrator interface
 
