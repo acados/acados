@@ -191,6 +191,7 @@ jobs:
         python test_casadi_parametric.py
         python test_casadi_constraint.py
         python test_casadi_slack_in_h.py
+        python test_casadi_slack.py
         python test_casadi_single_shooting.py
         python test_casadi_LICQ_violation.py
         python test_casadi_strict_complementarity.py
