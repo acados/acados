@@ -2203,7 +2203,8 @@ class AcadosOcpOptions:
     @time_steps.setter
     def time_steps(self, time_steps):
         time_steps = check_if_nparray_and_flatten(time_steps, "time_steps")
-        self.__time_steps = time_steps
+        # copy, such that changing the array afterwards does not change the options
+        self.__time_steps = time_steps.copy()
 
     @property
     def shooting_nodes(self):

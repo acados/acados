@@ -74,6 +74,7 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         pytest test_reset.py
         pytest test_reset_internal_memory.py
+        pytest test_set_new_time_steps.py
         pytest test_closed_loop_daqp.py
         pytest test_force_full_step.py
         pytest test_static_lib.py

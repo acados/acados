@@ -706,6 +706,7 @@ class AcadosOcpSolver:
             return
 
         N = new_time_steps.size
+        new_time_steps = np.ascontiguousarray(new_time_steps, dtype=np.float64)
         new_time_steps_data = cast(new_time_steps.ctypes.data, POINTER(c_double))
 
         # check if recreation of acados is necessary (no need to recreate acados if sizes are identical)
@@ -1928,7 +1929,7 @@ class AcadosOcpSolver:
 
         # create output array
         if per_stage:
-            dim = self.ocp.solver_options.N_horizon + 1
+            dim = self.N + 1
         else:
             dim = 1
 
@@ -2701,7 +2702,8 @@ class AcadosOcpSolver:
         stage = c_int(stage_)
         n_update = c_int(len(param_values_))
 
-        param_data = cast(param_values_.ctypes.data, POINTER(c_double))
+        c_param_values = np.ascontiguousarray(param_values_, dtype=np.float64)
+        param_data = cast(c_param_values.ctypes.data, POINTER(c_double))
         c_idx_values = np.ascontiguousarray(idx_values_, dtype=np.intc)
         idx_data = cast(c_idx_values.ctypes.data, POINTER(c_int))
 
