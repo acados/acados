@@ -214,7 +214,7 @@ classdef {{ name }}_mex_solver < handle
                 {%- if solver_options.nlp_solver_ext_qp_res == 1 %}
                     fprintf('\tqp_res_stat\tqp_res_eq\tqp_res_ineq\tqp_res_comp');
                 {%- endif %}
-                {%- if solver_options.qp_solver is containing('HPIPM') %}
+                {%- if solver_options.qp_solver is containing(pat='HPIPM') %}
                     fprintf('\tlq\titref_c');
                 {%- endif %}
                 fprintf('\n');
@@ -225,7 +225,7 @@ classdef {{ name }}_mex_solver < handle
                         fprintf('\t%e\t%e\t%e\t%e', stat(jj,offset), stat(jj,offset+1), stat(jj,offset+2), stat(jj,offset+3));
                         offset = offset + 4;
                     {%- endif %}
-                    {%- if solver_options.qp_solver is containing('HPIPM') %}
+                    {%- if solver_options.qp_solver is containing(pat='HPIPM') %}
                         fprintf('\t%g\t%g', stat(jj,offset), stat(jj,offset+1));
                     {%- endif %}
                     fprintf('\n');

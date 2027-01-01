@@ -404,6 +404,7 @@ classdef AcadosModel < handle
             [serialized_expressions, expression_names] = self.serialize();
             m.serialized_expressions = serialized_expressions;
             m.expression_names = expression_names;
+            m.has_slack_cost_expr = struct('initial', false, 'path', false, 'terminal', false);
         end
 
 

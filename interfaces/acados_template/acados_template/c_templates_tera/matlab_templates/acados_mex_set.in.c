@@ -611,7 +611,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
 {%- if problem_class == "MOCP" %}
     {%- set np_values = [] -%}
     {%- for jj in range(end=n_phases) %}
-        {%- set_global np_values = np_values | concat(with=(phases_dims[jj].np)) %}
+        {%- set_global np_values = [...np_values, phases_dims[jj].np] %}
     {%- endfor %}
     {%- set np_max = np_values | sort | last %}
 {% else %}

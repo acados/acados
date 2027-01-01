@@ -90,7 +90,7 @@
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "levenberg_marquardt", &levenberg_marquardt);
 
     /* options QP solver */
-{%- if solver_options.qp_solver is starting_with("PARTIAL_CONDENSING") %}
+{%- if solver_options.qp_solver is starting_with(pat="PARTIAL_CONDENSING") %}
     int qp_solver_cond_N;
 
     {%- if solver_options.qp_solver_cond_N -%}
@@ -158,7 +158,7 @@
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_qpoases_preset", "{{ solver_options.qpoases_preset }}");
 {%- endif %}
 
-{%- if solver_options.qp_solver is containing("HPIPM") %}
+{%- if solver_options.qp_solver is containing(pat="HPIPM") %}
     // set HPIPM mode: should be done before setting other QP solver options
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");
 
@@ -337,7 +337,7 @@
     int print_level = {{ solver_options.print_level }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "print_level", &print_level);
 
-{%- if solver_options.qp_solver is containing('PARTIAL_CONDENSING') %}
+{%- if solver_options.qp_solver is containing(pat='PARTIAL_CONDENSING') %}
     int qp_solver_cond_ric_alg = {{ solver_options.qp_solver_cond_ric_alg }};
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_cond_ric_alg", &qp_solver_cond_ric_alg);
 {% endif %}

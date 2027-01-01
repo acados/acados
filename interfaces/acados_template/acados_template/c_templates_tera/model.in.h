@@ -21,7 +21,7 @@ extern "C" {
     {%- set hessian_approx = "GAUSS_NEWTON" %}
 {%- endif %}
 
-{% if solver_options.integrator_type is starting_with("IRK") or solver_options.integrator_type == "LIFTED_IRK" %}
+{% if solver_options.integrator_type is starting_with(pat="IRK") or solver_options.integrator_type == "LIFTED_IRK" %}
   {% if model.dyn_ext_fun_type == "casadi" %}
 // implicit ODE: function
 int {{ model.name }}_impl_dae_fun(const real_t** arg, real_t** res, int* iw, real_t* w, void *mem);
@@ -125,7 +125,7 @@ const int *{{ model.name }}_gnsf_get_matrices_fun_sparsity_in(int);
 const int *{{ model.name }}_gnsf_get_matrices_fun_sparsity_out(int);
 int {{ model.name }}_gnsf_get_matrices_fun_n_in(void);
 int {{ model.name }}_gnsf_get_matrices_fun_n_out(void);
-{% elif solver_options.integrator_type is starting_with("ERK") %}
+{% elif solver_options.integrator_type is starting_with(pat="ERK") %}
 /* explicit ODE */
 
 // explicit ODE
