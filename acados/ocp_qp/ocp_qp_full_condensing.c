@@ -548,7 +548,7 @@ int ocp_qp_full_condensing_condense_rhs(void *qp_in_, void *fcond_qp_in_, void *
     d_cond_qp_cond_rhs(mem->red_qp, fcond_qp_in, opts->hpipm_cond_opts, mem->hpipm_cond_work);
 
     // stop timer
-    mem->time_qp_xcond += acados_toc(&timer);
+    mem->time_qp_xcond = acados_toc(&timer);
 
     return ACADOS_SUCCESS;
 }
@@ -578,7 +578,7 @@ int ocp_qp_full_condensing_condense_rhs_seed(void *qp_in_, void *qp_seed, void *
     d_cond_qp_cond_seed(mem->red_qp, mem->red_seed, dense_seed, opts->hpipm_cond_opts, mem->hpipm_cond_work);
 
     // stop timer
-    mem->time_qp_xcond += acados_toc(&timer);
+    mem->time_qp_xcond = acados_toc(&timer);
 
     return ACADOS_SUCCESS;
 }
