@@ -472,7 +472,7 @@ $\psi\terminal$ & \code{AcadosModel.cost\_psi\_expr\_e}   & \casadi~expression &
 This section is about how to define the constraints equations (\ref{eq:constraints:initial} - \ref{eq:constraints:terminal:upper_bounds:end}).
 
 The \matlab{} interface supports the constraint module \code{BGH}, which is able to handle simple \textbf{b}ounds (on $ x $ and $ u $), \textbf{g}eneral linear constraints and general nonlinear constraints.
-Meanwhile, the \python{} interface also supports the \acados{} constraint module \code{BGP}, which can handle convex-over-nonlinear constraints in a dedicated fashion.
+Meanwhile, the \python{} interface also supports the \acados{} constraint module \code{BGP}, which can handle convex-over-nonlinear constraints in a dedicated fashion, see Section~\ref{sec:constraints:conl}.
 
 Additionally, bounds on $u$ and general linear constraints are also enforced on the initial node by default.
 On the other hand, bounds on $x$ and nonlinear constraints are fully split and have to be explicitly stated with \code{\_0} correspondence to be enforced on the initial node.
@@ -635,6 +635,46 @@ Similarly for the terminal constraints:
 \end{table}
 
 
+\subsection{Convex-over-nonlinear Constraints}\label{sec:constraints:conl}
+%
+In the \python{} interface, the nonlinear constraints $h$ at a stage can be replaced by convex-over-nonlinear constraints
+\begin{equation}
+    \underline{\phi} \leq \phi\big(r(x, u, z, p, p\glob), p, p\glob\big) \leq \overline{\phi},
+\end{equation}
+with a convex outer function $\phi$ and an inner function $r$.
+They are handled by the constraint module \code{BGP}, which also handles the bounds and the linear constraints.
+The module is chosen automatically if \code{AcadosModel.con\_phi\_expr} (\code{\_0}, \code{\_e}) is set.
+At each stage, either nonlinear constraints $h$ or convex-over-nonlinear constraints $\phi$ can be used, not both.
+The fields are listed in Table~\ref{tab:constraints:conl}; for the initial and the terminal stage, the fields end with \code{\_0} and \code{\_e}, respectively.
+As for $h$, the constraints at the initial and the terminal stage are only enforced if their fields are set; the terminal constraints can not depend on $u$ and $z$.
+The constraints can be softened with \code{AcadosConstraints.idxsphi} (\code{\_0}, \code{\_e}), with slack bounds \code{lsphi}, \code{usphi} (\code{\_0}, \code{\_e}).
+
+The constraints are linearized, as $h$. In the Hessian of the QP, \code{BGP} adds the term
+\begin{equation}
+    \sum_{i} \lambda_i \, \nabla r\tran \, \nabla^2_r \phi_i(r) \, \nabla r,
+\end{equation}
+where $\nabla r$ is the Jacobian of $r$ with respect to $u$ and $x$, and $\lambda_i$ are the multipliers of the upper bounds $\overline{\phi}$, i.e., the curvature of $r$ is neglected, as in sequential convex quadratic programming (SCQP).
+This term is added for both \code{hessian\_approx} = \str{GAUSS\_NEWTON} and \str{EXACT}, as \code{BGP} does not evaluate the exact Hessian of the constraints.
+With \code{hessian\_approx} = \str{EXACT}, \code{exact\_hess\_constr} has to be set to $0$.
+As only the multipliers of the upper bounds are used, the curvature of active lower bounds is not taken into account: the formulation is meant for upper bounds on a convex function $\phi$, the lower bounds can be set to a large negative value or, with QP solvers that support one-sided constraints, to $-$\code{ACADOS\_INFTY}.
+%
+\begin{table}[ht!]
+    \centering
+    \begin{tabular}{cccc}
+        \toprule
+        Term & Attribute/Property & Data type & Required \\ \midrule
+        $ r $ & \code{AcadosModel.con\_r\_in\_phi} & \casadi~symbolic & \mandatory \\
+        $ \phi $ & \code{AcadosModel.con\_phi\_expr} & \casadi~expression in $r$ & \mandatory \\
+        $ r(x, u, z, p, p\glob) $ & \code{AcadosModel.con\_r\_expr} & \casadi~expression & \mandatory \\
+        $ \underline{\phi} $ & \code{AcadosConstraints.lphi} & double vector & \mandatory \\
+        $ \overline{\phi} $ & \code{AcadosConstraints.uphi} & double vector & \mandatory \\
+        $ J_{\mathrm{s}\phi} $ & \code{AcadosConstraints.idxsphi} & integer vector & \optional \\
+        \bottomrule
+    \end{tabular}
+    \caption{Convex-over-nonlinear path constraints, constraint module \code{BGP}; append \code{\_0} or \code{\_e} for the initial or terminal stage.} \label{tab:constraints:conl}
+\end{table}
+
+
 \section{Solver Options}\label{sec:solver}
 
 
@@ -642,6 +682,8 @@ Tables \ref{tab:solver_options}, \ref{tab:solver_options:qp_solver_option} and \
 This list is however not up to date.
 We recommend to check the \href{https://docs.acados.org/python_interface/index.html#acados_template.acados_ocp_options.AcadosOcpOptions}{docs page} generated from the docstrings in~\python, as well as the definition of the class \code{AcadosOcpOptions} available both in \matlab{} and \python{}, for a full list of the available options.
 
+
+The solver status, the status of the QP solver (\code{qp\_stat}) and the initialization of the solver are described on the \href{https://docs.acados.org/troubleshooting/index.html}{troubleshooting page}.
 
 Note that some options of the solver can be modified after its creation. Some options can only be set before the solver is created, especially options that influence the memory requirements of the OCP solver, such as the modules used in the formulation, the QP solver, etc.
 

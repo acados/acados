@@ -1669,6 +1669,15 @@ class AcadosOcp:
         nphis = [val for i, val in enumerate(['nphi_0', 'nphi', 'nphi_e']) if i in stage_type_indices]
         cost_types = [val for i, val in enumerate(['cost_type_0', 'cost_type', 'cost_type_e']) if i in stage_type_indices]
 
+        # the acados constraint module BGP does not evaluate the exact Hessian of convex-over-nonlinear constraints
+        if self.solver_options.hessian_approx == 'EXACT' and self.solver_options.exact_hess_constr:
+            bgp_stages = [stage_type for attr_nphi, stage_type in zip(nphis, stage_types) if getattr(self.dims, attr_nphi) > 0]
+            if bgp_stages:
+                raise ValueError("Convex-over-nonlinear constraints (constraint type BGP) do not support the exact constraint Hessian, "
+                                 f"got BGP constraints at the {', '.join(bgp_stages)} stage(s). "
+                                 "With hessian_approx = 'EXACT', set exact_hess_constr = 0, "
+                                 "the Hessian contribution of BGP constraints is then the sequential convex programming approximation.")
+
         for attr_nh, attr_nphi, stage_type in zip(nhs, nphis, stage_types):
             if getattr(self.dims, attr_nh) > 0 or getattr(self.dims, attr_nphi) > 0:
                 # Hessians of h are only used with exact_hess_constr
