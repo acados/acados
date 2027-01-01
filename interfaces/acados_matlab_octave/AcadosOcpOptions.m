@@ -101,6 +101,7 @@ classdef AcadosOcpOptions < handle
         use_constraint_hessian_in_feas_qp
         allow_direction_mode_switch_to_nominal
         hpipm_mode
+        qpoases_preset
         solution_sens_qp_t_lam_min
         with_simplex_feas_detect
         simplex_print_level
@@ -243,6 +244,7 @@ classdef AcadosOcpOptions < handle
             obj.allow_direction_mode_switch_to_nominal = true;
 
             obj.hpipm_mode = 'BALANCE';
+            obj.qpoases_preset = 'MPC';
             obj.solution_sens_qp_t_lam_min = 1e-9;
             % FLEX-E simplex feasibility stage of FULL_CONDENSING_HPIPM
             obj.with_simplex_feas_detect = 0;

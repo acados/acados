@@ -154,6 +154,10 @@
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_simplex_max_iter", &qp_simplex_max_iter);
 {%- endif %}
 
+{%- if solver_options.qp_solver == "FULL_CONDENSING_QPOASES" %}
+    ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_qpoases_preset", "{{ solver_options.qpoases_preset }}");
+{%- endif %}
+
 {%- if solver_options.qp_solver is containing(pat="HPIPM") %}
     // set HPIPM mode: should be done before setting other QP solver options
     ocp_nlp_solver_opts_set(nlp_config, nlp_opts, "qp_hpipm_mode", "{{ solver_options.hpipm_mode }}");

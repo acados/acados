@@ -21,6 +21,14 @@ extern "C" {
 #include "acados/dense_qp/dense_qp_common.h"
 #include "acados/utils/types.h"
 
+// predefined qpOASES option sets, see Section 5.2 of the qpOASES user's manual
+typedef enum
+{
+    QPOASES_PRESET_MPC,       // Options_setToMPC (default)
+    QPOASES_PRESET_RELIABLE,  // Options_setToReliable
+    QPOASES_PRESET_DEFAULT,   // Options_setToDefault
+} dense_qp_qpoases_preset_t;
+
 typedef struct dense_qp_qpoases_opts_
 {
     double max_cputime;  // maximum cpu time in seconds
@@ -30,6 +38,7 @@ typedef struct dense_qp_qpoases_opts_
     int hotstart;  // this option requires constant data matrices! (eg linear MPC, inexact schemes
                    // with frozen sensitivities)
     int set_acado_opts;  // use same options as in acado code generation
+    dense_qp_qpoases_preset_t preset;  // option set applied if set_acado_opts
     int compute_t;       // compute t in qp_out (to have correct residuals in NLP)
     double tolerance;  // terminationTolerance
 } dense_qp_qpoases_opts;

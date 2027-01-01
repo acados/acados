@@ -1137,6 +1137,10 @@ classdef AcadosOcp < handle
             if ~ismember(opts.hpipm_mode, hpipm_modes)
                 error(['Invalid hpipm_mode: ', opts.hpipm_mode, '. Available options are: ', strjoin(hpipm_modes, ', ')]);
             end
+            qpoases_presets = {'MPC', 'RELIABLE', 'DEFAULT'};
+            if ~ismember(opts.qpoases_preset, qpoases_presets)
+                error(['Invalid qpoases_preset: ', opts.qpoases_preset, '. Available options are: ', strjoin(qpoases_presets, ', ')]);
+            end
             if ~isscalar(opts.qp_solver_itref_corr_max) || opts.qp_solver_itref_corr_max < -1 || fix(opts.qp_solver_itref_corr_max) ~= opts.qp_solver_itref_corr_max
                 error('qp_solver_itref_corr_max must be -1 or a nonnegative integer.');
             end
