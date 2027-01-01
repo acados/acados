@@ -93,6 +93,7 @@ jobs:
         pytest test_dump_json.py
         pytest test_collocation_types.py
         pytest test_exact_hess_flags_codegen.py
+        pytest test_qp_diagnostics.py
 
     - name: tests pt. 2
       working-directory: ${{ github.workspace }}/examples/acados_python/tests
