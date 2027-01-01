@@ -1481,6 +1481,29 @@ classdef AcadosOcp < handle
                 end
             end
 
+            % nlp_solver_warm_start_qp_from_nlp
+            if opts.nlp_solver_warm_start_qp_from_nlp
+                if ~strcmp(opts.qp_solver, 'PARTIAL_CONDENSING_HPIPM') || (opts.qp_solver_cond_N ~= opts.N_horizon)
+                    error('nlp_solver_warm_start_qp_from_nlp only supported for PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N_horizon.');
+                end
+                if ~strcmp(opts.nlp_solver_type, 'SQP')
+                    error('nlp_solver_warm_start_qp_from_nlp only supported for nlp_solver_type SQP.');
+                end
+                if ~strcmp(opts.qpscaling_scale_constraints, 'NO_CONSTRAINT_SCALING') || ~strcmp(opts.qpscaling_scale_objective, 'NO_OBJECTIVE_SCALING')
+                    error('nlp_solver_warm_start_qp_from_nlp not supported with QP scaling.');
+                end
+                if strcmp(opts.regularize_method, 'CONVEXIFY')
+                    % CONVEXIFY restores the Hessian in the QP after a solve, so the fallback cold solve would use a different QP.
+                    error('nlp_solver_warm_start_qp_from_nlp not supported with regularize_method CONVEXIFY.');
+                end
+                if ~ismember(opts.nlp_solver_warm_start_qp_shift_type, {'ROW_SCALED', 'UNIFORM'})
+                    error('Invalid nlp_solver_warm_start_qp_shift_type. Available options are: ROW_SCALED, UNIFORM.');
+                end
+                if opts.nlp_solver_warm_start_qp_lam_t_min <= 0
+                    error('nlp_solver_warm_start_qp_lam_t_min must be positive.');
+                end
+            end
+
             % QP solver defaults
             active_set = ~isempty(strfind(opts.qp_solver, 'DAQP')) || ~isempty(strfind(opts.qp_solver, 'QPOASES'));
             first_order = strcmp(opts.qp_solver, 'PARTIAL_CONDENSING_OSQP');

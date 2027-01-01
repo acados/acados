@@ -74,6 +74,8 @@ typedef struct
     double step_norm;
     double timeout_estimated_per_iteration_time;
 
+    int qp_warm_start_fallbacks; // number of QPs in the last solve that were warm started from the NLP iterate, failed and were solved again cold
+
 } ocp_nlp_sqp_memory;
 
 //

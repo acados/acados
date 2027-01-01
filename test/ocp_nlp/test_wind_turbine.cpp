@@ -239,7 +239,12 @@ void ext_fun_h1(void *fun, ext_fun_arg_t *type_in, void **in, ext_fun_arg_t *typ
 
 
 
-void setup_and_solve_nlp(std::string const& integrator_str, std::string const& qp_solver_str)
+// warm_start_qp_from_nlp: initialize every QP after the first one from the NLP iterate (PARTIAL_CONDENSING_HPIPM only);
+// cond_N: number of stages after partial condensing (PARTIAL_CONDENSING_HPIPM only);
+// qp_iter_total, u0_traj (optional): total number of QP iterations and the first control of each NMPC problem.
+void setup_and_solve_nlp(std::string const& integrator_str, std::string const& qp_solver_str,
+                         bool warm_start_qp_from_nlp = false, int cond_N = 10,
+                         double *qp_iter_total = nullptr, std::vector<double> *u0_traj = nullptr)
 {
     // _MM_SET_EXCEPTION_MASK(_MM_GET_EXCEPTION_MASK() & ~_MM_MASK_INVALID);
     int nx_ = 8;
@@ -962,8 +967,12 @@ void setup_and_solve_nlp(std::string const& integrator_str, std::string const& q
     // partial condensing
     if (plan->ocp_qp_solver_plan.qp_solver == PARTIAL_CONDENSING_HPIPM)
     {
-        int cond_N = 10;
         ocp_nlp_solver_opts_set(config, nlp_opts, "qp_cond_N", &cond_N);
+        if (warm_start_qp_from_nlp)
+        {
+            int warm_start = 1;
+            ocp_nlp_solver_opts_set(config, nlp_opts, "warm_start_qp_from_nlp", &warm_start);
+        }
     }
 
     config->opts_update(config, dims, nlp_opts);
@@ -1085,6 +1094,20 @@ void setup_and_solve_nlp(std::string const& integrator_str, std::string const& q
 
         REQUIRE(status == 0);
         REQUIRE(max_res <= TOL);
+
+        if (qp_iter_total != nullptr)
+        {
+            double qp_iter_sum;
+            ocp_nlp_get(solver, "qp_iter_sum", &qp_iter_sum);
+            *qp_iter_total += qp_iter_sum;
+        }
+        if (u0_traj != nullptr)
+        {
+            double u0[2];
+            ocp_nlp_out_get(config, dims, nlp_out, 0, "u", u0);
+            u0_traj->push_back(u0[0]);
+            u0_traj->push_back(u0[1]);
+        }
 
         // shift trajectories
         blasfeo_unpack_dvec(dims->nx[NN], &nlp_out->ux[NN-1], dims->nu[NN-1], x_end, 1);
@@ -1223,4 +1246,34 @@ TEST_CASE("wind turbine nmpc", "[NLP solver]")
             }
         }
     }
+}
+
+
+
+/************************************************
+* TEST CASE: wind turbine, QPs warm started from the NLP iterate
+************************************************/
+
+TEST_CASE("wind turbine nmpc, warm start QP from NLP", "[NLP solver]")
+{
+    // the warm start from the NLP iterate requires PARTIAL_CONDENSING_HPIPM with qp_cond_N == N
+    double qp_iter_cold = 0.0, qp_iter_warm = 0.0;
+    std::vector<double> u0_cold, u0_warm;
+    setup_and_solve_nlp("ERK", "SPARSE_HPIPM", false, NN, &qp_iter_cold, &u0_cold);
+    setup_and_solve_nlp("ERK", "SPARSE_HPIPM", true, NN, &qp_iter_warm, &u0_warm);
+
+    printf("\ntotal QP iterations: cold %.0f, warm started from the NLP iterate %.0f\n\n", qp_iter_cold, qp_iter_warm);
+    REQUIRE(qp_iter_warm < qp_iter_cold);
+
+    // same closed loop (up to the solver tolerances)
+    REQUIRE(u0_cold.size() == u0_warm.size());
+    double max_du = 0.0, max_u = 0.0;
+    for (size_t ii = 0; ii < u0_cold.size(); ii++)
+    {
+        double du = fabs(u0_cold[ii] - u0_warm[ii]);
+        max_du = du > max_du ? du : max_du;
+        max_u = fabs(u0_cold[ii]) > max_u ? fabs(u0_cold[ii]) : max_u;
+    }
+    printf("max difference of the first control, warm vs. cold: %e (max |u0| %e)\n", max_du, max_u);
+    REQUIRE(max_du <= 1e-4 * (1.0 + max_u));
 }

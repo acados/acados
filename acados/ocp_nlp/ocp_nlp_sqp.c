@@ -248,6 +248,7 @@ void *ocp_nlp_sqp_memory_assign(void *config_, void *dims_, void *opts_, void *i
     if (nlp_opts->ext_qp_res)
         mem->stat_n += 4;
     c_ptr += mem->stat_m*mem->stat_n*sizeof(double);
+    mem->qp_warm_start_fallbacks = 0;
 
     // timeout memory
     mem->timeout_estimated_per_iteration_time = 0;
@@ -519,6 +520,7 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
      * main sqp loop
      ************************************************/
     nlp_mem->iter = 0;
+    mem->qp_warm_start_fallbacks = 0;
     double prev_levenberg_marquardt = 0.0;
     int globalization_status;
     double timeout_previous_time_tot = 0.;
@@ -647,8 +649,56 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 
 
         /* solve QP */
+        // Warm start of the QP from the NLP iterate, for every QP after the first one
+        // (and for the first one if warm_start_first_qp and warm_start_first_qp_from_nlp are set):
+        // the QP is in delta form, so ux = 0, lam and pi are taken from the NLP iterate and t is
+        // recomputed from the linearized constraints at ux = 0. The multipliers of hard constraints
+        // with lb == ub are netted to one side, see ocp_nlp_net_qp_equal_bound_pairs. lam and t are
+        // then made strictly positive (warm_start_qp_shift): by a uniform shift computed from the
+        // point itself, in the space of general constraint rows normalized to inf-norm 1 (2) or in
+        // the original space (1), see ocp_nlp_shift_qp_lam_t, or by the lower bound
+        // warm_start_qp_lam_t_min (0), and the QP solver is hot started from this point. If no
+        // shift can be computed, the QP is solved cold. If the warm-started QP fails (any status
+        // other than success or max. iterations), the same QP is solved again cold.
+        // NOTE: the multipliers are not scaled, as in ocp_nlp_initialize_qp_from_nlp: do not combine with QP scaling.
+        bool qp_init_from_nlp = nlp_opts->warm_start_qp_from_nlp && (nlp_mem->iter > 0 ||
+                (nlp_opts->warm_start_first_qp && nlp_opts->warm_start_first_qp_from_nlp));
+        bool qp_force_cold = false;
+        double qp_t0_min_bkp = 0.0, qp_lam0_min_bkp = 0.0;
+        if (qp_init_from_nlp)
+        {
+            ocp_nlp_initialize_qp_from_nlp(config, dims, qp_in, nlp_out, qp_out);
+            ocp_nlp_net_qp_equal_bound_pairs(qp_in, qp_out);
+            int shift_ok = 1;
+            if (nlp_opts->warm_start_qp_shift == 1 || nlp_opts->warm_start_qp_shift == 2)
+                shift_ok = ocp_nlp_shift_qp_lam_t(qp_in, qp_out, nlp_opts->warm_start_qp_shift == 2);
+            if (!shift_ok)
+            {
+                qp_init_from_nlp = false;
+                qp_force_cold = true;
+            }
+        }
+        if (qp_init_from_nlp)
+        {
+            bool tmp_bool = true;
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "initialize_next_xcond_qp_from_qp_out", &tmp_bool);
+            // HPIPM hot start, keeping the initialization above
+            tmp_int = 3;
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "warm_start", &tmp_int);
+            // lower bound on lam and t: none after the shift, which makes them strictly positive
+            double lam_t_min = nlp_opts->warm_start_qp_shift ? 0.0 : nlp_opts->warm_start_qp_lam_t_min;
+            qp_solver->opts_get(qp_solver, nlp_opts->qp_solver_opts, "t0_min", &qp_t0_min_bkp);
+            qp_solver->opts_get(qp_solver, nlp_opts->qp_solver_opts, "lam0_min", &qp_lam0_min_bkp);
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "t0_min", &lam_t_min);
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "lam0_min", &lam_t_min);
+        }
+        else if (qp_force_cold)
+        {
+            tmp_int = 0;
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "warm_start", &tmp_int);
+        }
         // warm start of first QP
-        if (nlp_mem->iter == 0)
+        else if (nlp_mem->iter == 0)
         {
             if (!nlp_opts->warm_start_first_qp)
             {
@@ -674,9 +724,30 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
         ocp_nlp_dump_qp_in_to_file(qp_in, nlp_mem->iter, 0);
 #endif
         qp_status = ocp_nlp_solve_qp_and_correct_dual(config, dims, nlp_opts, nlp_mem, nlp_work, false, NULL, NULL, NULL, NULL, NULL);
+        qp_iter = qp_info_->num_iter;
 
         // restore default warm start
-        if (nlp_mem->iter==0)
+        if (qp_init_from_nlp)
+        {
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "t0_min", &qp_t0_min_bkp);
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "lam0_min", &qp_lam0_min_bkp);
+        }
+
+        // fallback: solve the same QP again, cold
+        if (qp_init_from_nlp && (qp_status!=ACADOS_SUCCESS) && (qp_status!=ACADOS_MAXITER))
+        {
+            mem->qp_warm_start_fallbacks++;
+#ifndef ACADOS_SILENT
+            printf("\nWarm-started QP failed with status %d (%s) in SQP iteration %d, QP iteration %d; solving it cold.\n",
+                   qp_status, status_to_string(qp_status), nlp_mem->iter+1, qp_iter);
+#endif
+            tmp_int = 0;
+            qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "warm_start", &tmp_int);
+            qp_status = ocp_nlp_solve_qp_and_correct_dual(config, dims, nlp_opts, nlp_mem, nlp_work, false, NULL, NULL, NULL, NULL, NULL);
+            qp_iter += qp_info_->num_iter;
+        }
+
+        if (nlp_mem->iter==0 || qp_init_from_nlp || qp_force_cold)
         {
             qp_solver->opts_set(qp_solver, nlp_opts->qp_solver_opts, "warm_start", &nlp_opts->qp_warm_start);
         }
@@ -690,8 +761,6 @@ int ocp_nlp_sqp(void *config_, void *dims_, void *nlp_in_, void *nlp_out_,
 #if defined(ACADOS_DEBUG_SQP_PRINT_QPS_TO_FILE)
         ocp_nlp_dump_qp_out_to_file(qp_out, nlp_mem->iter, 0);
 #endif
-
-        qp_iter = qp_info_->num_iter;
 
         // save statistics of last qp solver call
         if (nlp_mem->iter+1 < mem->stat_m)
@@ -1008,6 +1077,11 @@ void ocp_nlp_sqp_get(void *config_, void *dims_, void *mem_, const char *field, 
     {
         int *value = return_value_;
         *value = mem->stat_m;
+    }
+    else if (!strcmp("qp_warm_start_fallbacks", field))
+    {
+        int *value = return_value_;
+        *value = mem->qp_warm_start_fallbacks;
     }
     else if (!strcmp("stat_n", field))
     {

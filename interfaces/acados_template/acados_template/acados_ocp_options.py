@@ -44,6 +44,10 @@ class AcadosOcpOptions:
         self.__nlp_solver_ext_qp_res = 0
         self.__nlp_solver_warm_start_first_qp = False
         self.__nlp_solver_warm_start_first_qp_from_nlp = False
+        self.__nlp_solver_warm_start_qp_from_nlp = False
+        self.__nlp_solver_warm_start_qp_lam_t_min = 1e-1
+        self.__nlp_solver_warm_start_qp_shift = True
+        self.__nlp_solver_warm_start_qp_shift_type = 'ROW_SCALED'
         self.__nlp_solver_tol_min_step_norm = None
         self.__globalization = 'FIXED_STEP'
         self.__levenberg_marquardt = 0.0
@@ -822,6 +826,93 @@ class AcadosOcpOptions:
         if not isinstance(nlp_solver_warm_start_first_qp_from_nlp, bool):
             raise TypeError('Invalid nlp_solver_warm_start_first_qp_from_nlp value. Expected bool.')
         self.__nlp_solver_warm_start_first_qp_from_nlp = nlp_solver_warm_start_first_qp_from_nlp
+
+    @property
+    def nlp_solver_warm_start_qp_from_nlp(self):
+        """
+        If True, every QP after the first one in an SQP solve is initialized from the NLP iterate:
+        primal variables (delta form) set to zero, multipliers lam and pi copied from the NLP iterate,
+        slacks t recomputed from the linearized constraints. For hard constraints with equal lower and upper
+        bound (lb == ub) that are not flagged as equalities, the two multipliers are netted: only the net
+        multiplier, which is all that enters stationarity, is kept, on one side.
+        lam and t are made strictly positive, see
+        `nlp_solver_warm_start_qp_shift`, and the QP solver is hot started from this point.
+        If such a warm-started QP fails (status other than success or maximum iterations), the same QP is
+        solved again cold. The number of these fallbacks in the last solve can be read with
+        `get_stats('qp_warm_start_fallbacks')`.
+        If also `nlp_solver_warm_start_first_qp` and `nlp_solver_warm_start_first_qp_from_nlp` are True,
+        the first QP is initialized the same way.
+        Overrides `qp_solver_warm_start` for these QPs.
+
+        Note: only works with PARTIAL_CONDENSING_HPIPM with qp_solver_cond_N == N, SQP, without QP scaling
+        and with a regularize_method other than CONVEXIFY.
+        Type: bool.
+        Default: False.
+        """
+        return self.__nlp_solver_warm_start_qp_from_nlp
+
+    @nlp_solver_warm_start_qp_from_nlp.setter
+    def nlp_solver_warm_start_qp_from_nlp(self, nlp_solver_warm_start_qp_from_nlp):
+        if not isinstance(nlp_solver_warm_start_qp_from_nlp, bool):
+            raise TypeError('Invalid nlp_solver_warm_start_qp_from_nlp value. Expected bool.')
+        self.__nlp_solver_warm_start_qp_from_nlp = nlp_solver_warm_start_qp_from_nlp
+
+    @property
+    def nlp_solver_warm_start_qp_lam_t_min(self):
+        """
+        Lower bound on the multipliers lam and slacks t at which QPs warm started from the NLP iterate
+        start, see `nlp_solver_warm_start_qp_from_nlp`. Only used if `nlp_solver_warm_start_qp_shift` is False.
+        Type: float > 0.
+        Default: 1e-1.
+        """
+        return self.__nlp_solver_warm_start_qp_lam_t_min
+
+    @nlp_solver_warm_start_qp_lam_t_min.setter
+    def nlp_solver_warm_start_qp_lam_t_min(self, nlp_solver_warm_start_qp_lam_t_min):
+        if isinstance(nlp_solver_warm_start_qp_lam_t_min, (float, int)) and nlp_solver_warm_start_qp_lam_t_min > 0:
+            self.__nlp_solver_warm_start_qp_lam_t_min = float(nlp_solver_warm_start_qp_lam_t_min)
+        else:
+            raise ValueError('Invalid nlp_solver_warm_start_qp_lam_t_min value. Expected a positive float.')
+
+    @property
+    def nlp_solver_warm_start_qp_shift(self):
+        """
+        How lam and t of QPs warm started from the NLP iterate are made strictly positive,
+        see `nlp_solver_warm_start_qp_from_nlp`.
+        If True, lam and t are shifted as given by `nlp_solver_warm_start_qp_shift_type`: the shift is
+        computed from the point itself, so it needs no tuning. If no shift can be computed (zero
+        complementarity), the QP is solved cold.
+        If False, lam and t are bounded from below by `nlp_solver_warm_start_qp_lam_t_min`.
+        Type: bool.
+        Default: True.
+        """
+        return self.__nlp_solver_warm_start_qp_shift
+
+    @nlp_solver_warm_start_qp_shift.setter
+    def nlp_solver_warm_start_qp_shift(self, nlp_solver_warm_start_qp_shift):
+        if not isinstance(nlp_solver_warm_start_qp_shift, bool):
+            raise TypeError('Invalid nlp_solver_warm_start_qp_shift value. Expected bool.')
+        self.__nlp_solver_warm_start_qp_shift = nlp_solver_warm_start_qp_shift
+
+    @property
+    def nlp_solver_warm_start_qp_shift_type(self):
+        """
+        Shift used if `nlp_solver_warm_start_qp_shift` is True.
+        'ROW_SCALED': all lam and all t are shifted by the same amounts, as in Mehrotra's starting point
+        heuristic, in the space where each general constraint row of [C D] has inf-norm 1; the starting
+        point is invariant to the scaling of each general constraint (row and bounds). Bounds on u, x and
+        slacks keep the units of their variables.
+        'UNIFORM': the same shift in the original space; depends on the relative scaling of the constraints.
+        Type: str.
+        Default: 'ROW_SCALED'.
+        """
+        return self.__nlp_solver_warm_start_qp_shift_type
+
+    @nlp_solver_warm_start_qp_shift_type.setter
+    def nlp_solver_warm_start_qp_shift_type(self, nlp_solver_warm_start_qp_shift_type):
+        if nlp_solver_warm_start_qp_shift_type not in ('ROW_SCALED', 'UNIFORM'):
+            raise ValueError("Invalid nlp_solver_warm_start_qp_shift_type value. Expected 'ROW_SCALED' or 'UNIFORM'.")
+        self.__nlp_solver_warm_start_qp_shift_type = nlp_solver_warm_start_qp_shift_type
 
     @property
     def levenberg_marquardt(self):
