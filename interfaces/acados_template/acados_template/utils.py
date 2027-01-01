@@ -26,7 +26,7 @@ import casadi as ca
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-TERA_DEFAULT_VERSION = "0.2.1"
+TERA_DEFAULT_VERSION = "0.3.0"
 
 PLATFORM2TERA = {
     "linux": "linux",
