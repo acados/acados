@@ -592,6 +592,7 @@ acados_size_t sim_irk_workspace_calculate_size(void *config_, void *dims_, void 
         size += steps * blasfeo_memsize_dmat(nK, nx + nu);      // dK_dxu
         size += (steps + 1) * blasfeo_memsize_dmat(nx, nx + nu);      // S_forw
         size += steps * nK * sizeof(int);  // ipiv
+        size += steps * sizeof(bool);      // single_lu_traj
 
         size += 1 * blasfeo_memsize_dmat(2*nx+nz+nu, 2*nx+nz+nu);  // f_hess
         size += 2 * blasfeo_memsize_dmat(2*nx+nz+nu, nx+nu);  // dxkzu_dw0, tmp_dxkzu_dw0
@@ -771,8 +772,12 @@ static void *sim_irk_workspace_cast(void *config_, void *dims_, void *opts_, voi
 
     if (!opts->sens_hess){
         assign_and_advance_int(nK, &ws->ipiv, &c_ptr);
+        ws->single_lu_traj = NULL;
+        ws->single_lu_ss = &ws->single_lu_factor;
     } else {
         assign_and_advance_int(steps * nK, &ws->ipiv, &c_ptr);
+        assign_and_advance_bool(steps, &ws->single_lu_traj, &c_ptr);
+        ws->single_lu_ss = ws->single_lu_traj;
     }
 
     // printf("\npointer moved - size calculated = %d bytes\n", c_ptr- (char*)raw_memory -
@@ -826,43 +831,20 @@ int sim_irk_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, voi
 
 
 
-void sim_irk_compute_z_and_algebraic_sens(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out *out, sim_irk_memory *mem, sim_irk_workspace *ws, irk_model *model)
+static inline void sim_irk_interpolate_z_and_alg_sens_step0(sim_irk_dims *dims, sim_opts *opts, sim_out *out, sim_irk_workspace *ws)
 {
     int nx = dims->nx;
     int nz = dims->nz;
     int nu = dims->nu;
     int ns = opts->ns;
 
-    double *u = in->u;
-    double t0 = in->t0;
-
     double *Z_work = ws->Z_work;
     double *S_algebraic = out->S_algebraic;
     struct blasfeo_dvec *K = ws->K;
-
-    struct blasfeo_dmat *df_dx = &ws->df_dx;
-    struct blasfeo_dmat *df_dxdot = &ws->df_dxdot;
-    struct blasfeo_dmat *df_du = &ws->df_du;
-    struct blasfeo_dmat *df_dz = &ws->df_dz;
-
-    struct blasfeo_dmat *df_dxdotz = &ws->df_dxdotz;
-    struct blasfeo_dmat *dk0_dxu = &ws->dk0_dxu;
-
-    int *ipiv_one_stage = ws->ipiv_one_stage;
     struct blasfeo_dvec *xtdot = &ws->xtdot;
 
-    struct blasfeo_dvec *rG = ws->rG;
-
-    struct blasfeo_dmat *dK_dxu = ws->dK_dxu;
-    struct blasfeo_dmat *dK_dxu_ss;
-
-    if (opts->sens_hess){
-        dK_dxu_ss = &dK_dxu[0];
-    }
-    else
-    {
-        dK_dxu_ss = dK_dxu;
-    }
+    struct blasfeo_dmat *dK_dxu_ss = opts->sens_hess ? &ws->dK_dxu[0] : ws->dK_dxu;
+    bool is_dirk = is_dirk_tableau(opts->collocation_type);
 
     if (opts->sens_algebraic && !opts->exact_z_output)
     {
@@ -873,7 +855,8 @@ void sim_irk_compute_z_and_algebraic_sens(sim_irk_dims *dims, sim_opts *opts, si
             {
                 for (int kk = 0; kk < ns; kk++)
                 {
-                    Z_work[kk] = blasfeo_dgeex1(dK_dxu_ss, nx*ns+kk*nz+ii, jj);
+                    int row = is_dirk ? (kk * (nx + nz) + nx + ii) : (nx * ns + kk * nz + ii);
+                    Z_work[kk] = blasfeo_dgeex1(dK_dxu_ss, row, jj);
                 }
                 neville_algorithm(0.0, ns - 1, opts->c_vec, Z_work, &interpolated_value);
                 // eval polynomial through vals in Z_work at 0.
@@ -888,15 +871,60 @@ void sim_irk_compute_z_and_algebraic_sens(sim_irk_dims *dims, sim_opts *opts, si
         {
             for (int jj = 0; jj < ns; jj++)
             {
-                Z_work[jj] = blasfeo_dvecex1(K, nx * ns + nz * jj + ii);
+                int idx = is_dirk ? (jj * (nx + nz) + nx + ii) : (nx * ns + nz * jj + ii);
+                Z_work[jj] = blasfeo_dvecex1(K, idx);
                 // copy values of z_ii in first step, into Z_work
             }
             neville_algorithm(0.0, ns - 1, opts->c_vec, Z_work, &out->zn[ii]);
             // eval polynomial through (c_jj, z_jj) at 0.
         }
-    }
 
-    if (opts->exact_z_output)
+        if (opts->exact_z_output && !is_dirk)
+        {
+            // initial guess for xdot0 from first step
+            for (int ii = 0; ii < nx; ii++)
+            {
+                double interpolated_value;
+                for (int jj = 0; jj < ns; jj++)
+                {
+                    // copy values of k_ii in first step, into Z_work
+                    int idx = is_dirk ? (jj * (nx + nz) + ii) : (nx * jj + ii);
+                    Z_work[jj] = blasfeo_dvecex1(K, idx);
+                }
+                neville_algorithm(0.0, ns - 1, opts->c_vec, Z_work, &interpolated_value);
+                // eval polynomial through (c_jj, k_jj) at 0.
+                blasfeo_pack_dvec(1, &interpolated_value, 1, xtdot, ii);
+            }
+        }
+    }
+}
+
+
+void sim_irk_compute_z_and_algebraic_sens(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out *out, sim_irk_memory *mem, sim_irk_workspace *ws, irk_model *model)
+{
+    int nx = dims->nx;
+    int nz = dims->nz;
+    int nu = dims->nu;
+
+    double *u = in->u;
+    double t0 = in->t0;
+
+    double *S_algebraic = out->S_algebraic;
+
+    struct blasfeo_dmat *df_dx = &ws->df_dx;
+    struct blasfeo_dmat *df_dxdot = &ws->df_dxdot;
+    struct blasfeo_dmat *df_du = &ws->df_du;
+    struct blasfeo_dmat *df_dz = &ws->df_dz;
+
+    struct blasfeo_dmat *df_dxdotz = &ws->df_dxdotz;
+    struct blasfeo_dmat *dk0_dxu = &ws->dk0_dxu;
+
+    int *ipiv_one_stage = ws->ipiv_one_stage;
+    struct blasfeo_dvec *xtdot = &ws->xtdot;
+
+    struct blasfeo_dvec *rG = ws->rG;
+
+    if (opts->exact_z_output && (opts->output_z || opts->sens_algebraic))
     {
         // INPUT: impl_ode
         // set input for impl_ode
@@ -934,64 +962,46 @@ void sim_irk_compute_z_and_algebraic_sens(sim_irk_dims *dims, sim_opts *opts, si
         ws->impl_ode_jac_x_xdot_u_z_out[2] = df_du;
         ws->impl_ode_jac_x_xdot_u_z_type_out[3] = BLASFEO_DMAT;
         ws->impl_ode_jac_x_xdot_u_z_out[3] = df_dz;
-
-        if (opts->output_z || opts->sens_algebraic)
+        // perform extra newton iterations to get xdot0, z0 more precisely.
+        for (int ii = 0; ii < opts->newton_iter; ii++)
         {
-            // initial guess for xdot0
-            for (int ii = 0; ii < nx; ii++)
+            if (ii == 0 || !opts->jac_reuse)
             {
-                double interpolated_value;
-                for (int jj = 0; jj < ns; jj++)
-                {
-                    // copy values of k_ii in first step, into Z_work
-                    Z_work[jj] = blasfeo_dvecex1(K, nx * jj + ii);
-                }
-                neville_algorithm(0.0, ns - 1, opts->c_vec, Z_work, &interpolated_value);
-                // eval polynomial through (c_jj, k_jj) at 0.
-                blasfeo_pack_dvec(1, &interpolated_value, 1, xtdot, ii);
+                // evaluate the residual and Jacobians at the current values.
+                acados_tic(&ws->timer_ad);
+                model->impl_ode_fun_jac_x_xdot_z->evaluate(
+                    model->impl_ode_fun_jac_x_xdot_z, ws->impl_ode_type_in, ws->impl_ode_in,
+                    ws->impl_ode_fun_jac_x_xdot_z_type_out, ws->impl_ode_fun_jac_x_xdot_z_out);
+                ws->timing_ad += acados_toc(&ws->timer_ad);
+
+                // set up df_dxdotz
+                blasfeo_dgecp(nx + nz, nx, df_dxdot, 0, 0, df_dxdotz, 0, 0);
+                blasfeo_dgecp(nx + nz, nz, df_dz,    0, 0, df_dxdotz, 0, nx);
+                // factorize
+                blasfeo_dgetrf_rp(nx + nz, nx + nz, df_dxdotz, 0, 0, df_dxdotz, 0, 0,
+                                  ipiv_one_stage);
             }
-            // perform extra newton iterations to get xdot0, z0 more precisely.
-            for (int ii = 0; ii < opts->newton_iter; ii++)
+            else
             {
-                if (ii == 0 || !opts->jac_reuse)
-                {
-                    // evaluate the residual and Jacobians at the current values.
-                    acados_tic(&ws->timer_ad);
-                    model->impl_ode_fun_jac_x_xdot_z->evaluate(
-                        model->impl_ode_fun_jac_x_xdot_z, ws->impl_ode_type_in, ws->impl_ode_in,
-                        ws->impl_ode_fun_jac_x_xdot_z_type_out, ws->impl_ode_fun_jac_x_xdot_z_out);
-                    ws->timing_ad += acados_toc(&ws->timer_ad);
-
-                    // set up df_dxdotz
-                    blasfeo_dgecp(nx + nz, nx, df_dxdot, 0, 0, df_dxdotz, 0, 0);
-                    blasfeo_dgecp(nx + nz, nz, df_dz,    0, 0, df_dxdotz, 0, nx);
-                    // factorize
-                    blasfeo_dgetrf_rp(nx + nz, nx + nz, df_dxdotz, 0, 0, df_dxdotz, 0, 0,
-                                      ipiv_one_stage);
-                }
-                else
-                {
-                    // evaluate the residual only
-                    acados_tic(&ws->timer_ad);
-                    model->impl_ode_fun->evaluate(
-                        model->impl_ode_fun, ws->impl_ode_type_in, ws->impl_ode_in,
-                        ws->impl_ode_fun_type_out, ws->impl_ode_fun_out);
-                    ws->timing_ad += acados_toc(&ws->timer_ad);
-                }
-
-                // permute rhs
-                blasfeo_dvecpe(nx + nz, ipiv_one_stage, rG, 0);
-                // backsolve
-                blasfeo_dtrsv_lnu(nx + nz, df_dxdotz, 0, 0, rG, 0, rG, 0);
-                blasfeo_dtrsv_unn(nx + nz, df_dxdotz, 0, 0, rG, 0, rG, 0);
-
-                // xtdot = xtdot - rg
-                blasfeo_daxpy(nx, -1.0, rG, 0, xtdot, 0, xtdot, 0);
-                blasfeo_unpack_dvec(nz, rG, nx, mem->z, 1);
+                // evaluate the residual only
+                acados_tic(&ws->timer_ad);
+                model->impl_ode_fun->evaluate(
+                    model->impl_ode_fun, ws->impl_ode_type_in, ws->impl_ode_in,
+                    ws->impl_ode_fun_type_out, ws->impl_ode_fun_out);
+                ws->timing_ad += acados_toc(&ws->timer_ad);
             }
+
+            // permute rhs
+            blasfeo_dvecpe(nx + nz, ipiv_one_stage, rG, 0);
+            // backsolve
+            blasfeo_dtrsv_lnu(nx + nz, df_dxdotz, 0, 0, rG, 0, rG, 0);
+            blasfeo_dtrsv_unn(nx + nz, df_dxdotz, 0, 0, rG, 0, rG, 0);
+
+            // xtdot = xtdot - rG_x, out->zn = out->zn - rG_z
+            blasfeo_daxpy(nx, -1.0, rG, 0, xtdot, 0, xtdot, 0);
             for (int jj = 0; jj < nz; jj++)
             {
-                out->zn[jj] -= mem->z[jj];
+                out->zn[jj] -= BLASFEO_DVECEL(rG, nx + jj);
             }
         }
 
@@ -1222,6 +1232,7 @@ void sim_irk_initialize(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_out 
     {
         blasfeo_dgese(NK,NX, 0.0, ws->dG_dxu_ss, 0, 0);
     }
+    *ws->single_lu_ss = false;
     // zero out the zero vector!
     blasfeo_dvecse(NX, 0.0, ws->zero, 0);
 }
@@ -1524,6 +1535,7 @@ void sim_irk_factorize_jacG_dirk(sim_irk_dims *dims, sim_opts *opts, sim_irk_wor
         blasfeo_dgetrf_rp(nxz, nxz, ws->dG_dK_ss, 0, 0,
                           ws->dG_dK_ss, 0, 0, ws->ipiv_ss);
         ws->timing_la += acados_toc(&ws->timer_la);
+        *ws->single_lu_ss = true;
     }
     else
     {
@@ -1536,6 +1548,7 @@ void sim_irk_factorize_jacG_dirk(sim_irk_dims *dims, sim_opts *opts, sim_irk_wor
                               ws->dG_dK_ss, 0, ai, ws->ipiv_ss + ai);
         }
         ws->timing_la += acados_toc(&ws->timer_la);
+        *ws->single_lu_ss = false;
     }
 }
 
@@ -1581,7 +1594,7 @@ void sim_irk_backsolve_jacG_dirk(sim_irk_dims *dims, sim_opts *opts, sim_irk_wor
         }
 
 
-        if (is_singly_implicit(opts->collocation_type) && opts->exploit_singly_implicit)
+        if (*ws->single_lu_ss)
         {
             // permute the rhs
             blasfeo_dvecpe(nxz, ws->ipiv_ss, ws->rG, ai);
@@ -1651,9 +1664,18 @@ void sim_irk_backsolve_jacG_T_dirk(sim_irk_dims *dims, sim_opts *opts, sim_irk_w
     {
         // First backsolve everything w.r.t U
         int ai = ii * nxz;
-        blasfeo_dtrsv_utn(nxz, ws->dG_dK_ss, 0, ai, ws->lambdaK, ai, ws->lambdaK, ai);
-        blasfeo_dtrsv_ltu(nxz, ws->dG_dK_ss, 0, ai, ws->lambdaK, ai, ws->lambdaK, ai);
-        blasfeo_dvecpei(nxz, ws->ipiv_ss+ai, ws->lambdaK, ai);
+        if (*ws->single_lu_ss)
+        {
+            blasfeo_dtrsv_utn(nxz, ws->dG_dK_ss, 0, 0, ws->lambdaK, ai, ws->lambdaK, ai);
+            blasfeo_dtrsv_ltu(nxz, ws->dG_dK_ss, 0, 0, ws->lambdaK, ai, ws->lambdaK, ai);
+            blasfeo_dvecpei(nxz, ws->ipiv_ss, ws->lambdaK, ai);
+        }
+        else
+        {
+            blasfeo_dtrsv_utn(nxz, ws->dG_dK_ss, 0, ai, ws->lambdaK, ai, ws->lambdaK, ai);
+            blasfeo_dtrsv_ltu(nxz, ws->dG_dK_ss, 0, ai, ws->lambdaK, ai, ws->lambdaK, ai);
+            blasfeo_dvecpei(nxz, ws->ipiv_ss+ai, ws->lambdaK, ai);
+        }
         for (int jj = ii-1; jj >= 0; jj--)
         {
             int aj = jj * nxz;
@@ -1706,10 +1728,20 @@ void sim_irk_backsolve_jacG_mat_dirk(sim_irk_dims *dims, sim_opts *opts, sim_irk
             blasfeo_dgead(NX, m, -a, out, aj, 0, ws->Mxut, 0, 0);
         }
         // permute the rhs
-        blasfeo_drowpe(nxz, ws->ipiv_ss + ai, m, ws->Mxut, 0, 0);
-        // backsolve
-        blasfeo_dtrsm_llnu(nxz, m, 1.0, ws->dG_dK_ss, 0, ai, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
-        blasfeo_dtrsm_lunn(nxz, m, 1.0, ws->dG_dK_ss, 0, ai, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
+        if (*ws->single_lu_ss)
+        {
+            blasfeo_drowpe(nxz, ws->ipiv_ss, m, ws->Mxut, 0, 0);
+            // backsolve
+            blasfeo_dtrsm_llnu(nxz, m, 1.0, ws->dG_dK_ss, 0, 0, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
+            blasfeo_dtrsm_lunn(nxz, m, 1.0, ws->dG_dK_ss, 0, 0, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
+        }
+        else
+        {
+            blasfeo_drowpe(nxz, ws->ipiv_ss + ai, m, ws->Mxut, 0, 0);
+            // backsolve
+            blasfeo_dtrsm_llnu(nxz, m, 1.0, ws->dG_dK_ss, 0, ai, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
+            blasfeo_dtrsm_lunn(nxz, m, 1.0, ws->dG_dK_ss, 0, ai, ws->Mxut, 0, 0, ws->Mxut, 0, 0);
+        }
         blasfeo_dgecp(nxz, m, ws->Mxut, 0, 0, out, ai, 0);
     }
     ws->timing_la += acados_toc(&ws->timer_la);
@@ -1803,17 +1835,41 @@ void sim_irk_compute_cost(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_ir
         sim_irk_eval_x_ii(dims, opts, in, ws, ii, ws->xn, ws->K);
         ws->t_current = in->t0 + ss * step + opts->c_vec[ii] * step;
 
-        ws->impl_ode_z_in.xi = NS * NX + ii * NZ;
+        if (is_dirk_tableau(opts->collocation_type))
+        {
+            ws->impl_ode_z_in.xi = ii * (NX + NZ) + NX;
+        }
+        else
+        {
+            ws->impl_ode_z_in.xi = NS * NX + ii * NZ;
+        }
 
         // compute sensitivity (S_forw_stage)
         if ( opts->sens_forw || opts->sens_hess || opts->sens_forw_p )
         {
-            blasfeo_dgecp(NX, NX+NU, ws->S_forw_ss, 0, 0, ws->S_forw_stage, 0, 0);
-            for (int jj = 0; jj < NS; jj++)
+            if (is_dirk_tableau(opts->collocation_type))
             {
-                a = opts->A_mat[ii + NS * jj] * step;
-                // NOTE(oj): dK_dxu_ss is actually -dK_dxu_ss, because alpha = -1.0 was not supported by blasfeo initially
-                blasfeo_dgead(NX, NX+NU, -a, ws->dK_dxu_ss, jj*NX, 0, ws->S_forw_stage, 0, 0);
+                double sum_a = 0.0;
+                for (int jj = 0; jj <= ii; jj++)
+                {
+                    sum_a += opts->A_mat[ii + NS * jj];
+                }
+                blasfeo_dgecpsc(NX, NX + NU, 1.0 - sum_a, ws->S_forw_ss, 0, 0, ws->S_forw_stage, 0, 0);
+                for (int jj = 0; jj <= ii; jj++)
+                {
+                    a = opts->A_mat[ii + NS * jj];
+                    blasfeo_dgead(NX, NX + NU, -a, ws->dK_dxu_ss, jj * (NX + NZ), 0, ws->S_forw_stage, 0, 0);
+                }
+            }
+            else
+            {
+                blasfeo_dgecp(NX, NX+NU, ws->S_forw_ss, 0, 0, ws->S_forw_stage, 0, 0);
+                for (int jj = 0; jj < NS; jj++)
+                {
+                    a = opts->A_mat[ii + NS * jj] * step;
+                    // NOTE(oj): dK_dxu_ss is actually -dK_dxu_ss, because alpha = -1.0 was not supported by blasfeo initially
+                    blasfeo_dgead(NX, NX+NU, -a, ws->dK_dxu_ss, jj*NX, 0, ws->S_forw_stage, 0, 0);
+                }
             }
             cost_config->add_integrator_stage_cost_grad_hess(cost_capsule, ws->xt, in->u, &ws->impl_ode_z_in, ws->S_forw_stage, ws->t_current, opts->b_vec[ii]/num_steps, mem->cost_hess);
         }
@@ -1969,6 +2025,7 @@ void sim_irk_forward_step(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_ou
         ws->dG_dK_ss = ws->dG_dK+ss;
         ws->dG_dxu_ss = ws->dG_dxu+ss;
         ws->ipiv_ss = ws->ipiv+(ss*NK);
+        ws->single_lu_ss = ws->single_lu_traj+ss;
         ws->S_forw_ss = ws->S_forw+(ss+1);
         // copy current S_forw into S_forw_ss
         blasfeo_dgecp(NX, NX + NU, ws->S_forw+ss, 0, 0, ws->S_forw_ss, 0, 0);
@@ -1980,6 +2037,7 @@ void sim_irk_forward_step(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_ou
             for (int ii = 0; ii < NK; ii++) {
                 ws->ipiv_ss[ii] = ws->ipiv[NK*(ss-1) + ii];
             }
+            ws->single_lu_traj[ss] = ws->single_lu_traj[ss - 1];
         }
 
         // in DIRK zero out the nx part of dG_dxu
@@ -2028,23 +2086,54 @@ void sim_irk_forward_step(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_ou
                 sim_irk_eval_x_ii(dims, opts, in, ws, ii, ws->xn, ws->K);
                 ws->t_current = in->t0 + ss * step + opts->c_vec[ii] * step;
 
-                ws->impl_ode_xdot_in.xi = ii * NX;
-                ws->impl_ode_z_in.xi    = NS * NX + ii * NZ;
+                if (is_dirk_tableau(opts->collocation_type))
+                {
+                    ws->impl_ode_z_in.xi = ii * (NX + NZ) + NX;
+                }
+                else
+                {
+                    ws->impl_ode_xdot_in.xi = ii * NX;
+                    ws->impl_ode_z_in.xi    = NS * NX + ii * NZ;
+                }
 
                 // eval df/dp
                 model->impl_dae_jac_p->evaluate(model->impl_dae_jac_p, ws->impl_ode_type_in, ws->impl_ode_in,
                                                 ws->impl_dae_jac_p_type_out, ws->impl_dae_jac_p_out);
 
-                // dK_dp += df/dp
-                blasfeo_dgead(NX + NZ, NP, 1.0, ws->df_dp, 0, 0, ws->dK_dp, ii * (NX + NZ), 0);
+                // dK_dp += df/dp (for DIRK, G_i = step * f_i + sum_{j<=i} a_{ij} (k_j - x_n))
+                double p_scale = is_dirk_tableau(opts->collocation_type) ? step : 1.0;
+                blasfeo_dgead(NX + NZ, NP, p_scale, ws->df_dp, 0, 0, ws->dK_dp, ii * (NX + NZ), 0);
             }
 
             // solve linear system
             sim_irk_backsolve_jacG_mat(dims, opts, ws, NP, ws->dK_dp, ws->dK_dp);
 
             // update S_p
-            for (int jj = 0; jj < NS; jj++)
-                blasfeo_dgead(NX, NP, -step * opts->b_vec[jj], ws->dK_dp, jj * NX, 0, mem->S_p, 0, 0);
+            if (is_dirk_tableau(opts->collocation_type))
+            {
+                if (is_stiffly_accurate(opts->collocation_type, NS))
+                {
+                    blasfeo_dgecpsc(NX, NP, -1.0, ws->dK_dp, (NS - 1) * (NX + NZ), 0, mem->S_p, 0, 0);
+                }
+                else
+                {
+                    double sum_b = 1.0;
+                    for (int jj = 0; jj < NS; jj++)
+                    {
+                        sum_b -= opts->b_vec[jj];
+                    }
+                    blasfeo_dgesc(NX, NP, sum_b, mem->S_p, 0, 0);
+                    for (int jj = 0; jj < NS; jj++)
+                    {
+                        blasfeo_dgead(NX, NP, -opts->b_vec[jj], ws->dK_dp, jj * (NX + NZ), 0, mem->S_p, 0, 0);
+                    }
+                }
+            }
+            else
+            {
+                for (int jj = 0; jj < NS; jj++)
+                    blasfeo_dgead(NX, NP, -step * opts->b_vec[jj], ws->dK_dp, jj * NX, 0, mem->S_p, 0, 0);
+            }
         }
 
         if (opts->cost_computation)
@@ -2070,17 +2159,21 @@ void sim_irk_forward_step(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_ou
     // obtain x(n+1)
     sim_irk_update_x(dims, opts, in, ws, step);
 
-    // algebraic variables output and corresponding sensitivity propagation
+    // interpolate initial-time algebraic variables and sensitivities from first step
     if (ss == 0 && NZ > 0)
     {
-        sim_irk_compute_z_and_algebraic_sens(dims, opts, in, out, mem, ws, model);
+        sim_irk_interpolate_z_and_alg_sens_step0(dims, opts, out, ws);
     }
 
     if (ss == num_steps-1)
     {
         // store last xdot, z values for next initialization
-        blasfeo_unpack_dvec(NX, ws->K, (NS-1) * NX, mem->xdot, 1);
-        blasfeo_unpack_dvec(NZ, ws->K, (NS-1) * NZ + NS*NX, mem->z, 1);
+        if (!is_dirk_tableau(opts->collocation_type))
+        {
+            blasfeo_unpack_dvec(NX, ws->K, (NS-1) * NX, mem->xdot, 1);
+        }
+        int z_last_idx = is_dirk_tableau(opts->collocation_type) ? ((NS - 1) * (NX + NZ) + NX) : ((NS - 1) * NZ + NS * NX);
+        blasfeo_unpack_dvec(NZ, ws->K, z_last_idx, mem->z, 1);
     }
 }
 
@@ -2352,6 +2445,7 @@ void sim_irk_backward_step(sim_irk_dims *dims, sim_opts *opts, sim_in *in, sim_o
         ws->dG_dK_ss = ws->dG_dK+ss;
         ws->dG_dxu_ss = ws->dG_dxu+ss;
         ws->ipiv_ss = ws->ipiv+(ss*NK);
+        ws->single_lu_ss = ws->single_lu_traj+ss;
         ws->S_forw_ss = ws->S_forw+ss;
         // lambdaK_ss = &lambdaK[ss];
         // lambda_ss_old = &lambda[ss+1];
@@ -2469,6 +2563,13 @@ int sim_irk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
     if ( opts->sens_adj  || opts->sens_hess )
     {
         sim_irk_backward_sweep(dims, opts, in, out, mem, ws, model);
+    }
+
+    // algebraic variables output and corresponding sensitivity propagation
+    // computed after backward sweep so exact_z_output's temporary impl_ode_* overrides do not clobber backward sweep inputs
+    if ( NZ > 0 )
+    {
+        sim_irk_compute_z_and_algebraic_sens(dims, opts, in, out, mem, ws, model);
     }
 
     out->info->CPUtime = acados_toc(&timer);
