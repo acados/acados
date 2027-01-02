@@ -358,19 +358,23 @@ void ocp_nlp_reg_project_reduc_hess_regularize(void *config, ocp_nlp_reg_dims *d
                             idx = kk;
                         }
                     }
-                    // symmetric permute
+                    // symmetric permute (idx > jj)
                     if(idx!=jj)
                     {
-                        // top triangle
-                        for(kk=jj; kk<idx; kk++)
+                        // diagonal
+                        tmp_el = BLASFEO_DMATEL(L3, jj, jj);
+                        BLASFEO_DMATEL(L3, jj, jj) = BLASFEO_DMATEL(L3, idx, idx);
+                        BLASFEO_DMATEL(L3, idx, idx) = tmp_el;
+                        // off-diagonal lower triangle entries between jj and idx: (kk, jj) <-> (idx, kk)
+                        for(kk=jj+1; kk<idx; kk++)
                         {
                             tmp_el = BLASFEO_DMATEL(L3, kk, jj);
-                            BLASFEO_DMATEL(L3, kk, jj) = BLASFEO_DMATEL(L3, idx-jj, idx-kk);
-                            BLASFEO_DMATEL(L3, idx-jj, idx-kk) = tmp_el;
+                            BLASFEO_DMATEL(L3, kk, jj) = BLASFEO_DMATEL(L3, idx, kk);
+                            BLASFEO_DMATEL(L3, idx, kk) = tmp_el;
                         }
-                        // bottom rectangle
+                        // bottom rectangle (rows below idx in R and S)
                         for(kk=idx+1; kk<nu[ss]+nx[ss]; kk++)
-                            {
+                        {
                             tmp_el = BLASFEO_DMATEL(L3, kk, jj);
                             BLASFEO_DMATEL(L3, kk, jj) = BLASFEO_DMATEL(L3, kk, idx);
                             BLASFEO_DMATEL(L3, kk, idx) = tmp_el;

@@ -10,6 +10,8 @@
 #include <cstdlib>
 
 #include "acados/ocp_nlp/ocp_nlp_reg_convexify.h"
+#include "acados/ocp_nlp/ocp_nlp_reg_project_reduc_hess.h"
+#include "acados/utils/math.h"
 #include "blasfeo_d_aux.h"
 #include "blasfeo_d_aux_ext_dep.h"
 #include "catch/include/catch.hpp"
@@ -150,4 +152,173 @@ TEST_CASE("convexify uses the updated lower triangle", "[convexify]")
         fixture.regularize_rhs();
         fixture.check_control_hessian("after regularize_rhs");
     }
+}
+
+
+TEST_CASE("project_reduc_hess symmetric pivoting", "[project_reduc_hess]")
+{
+    // Two-stage OCP with N = 2:
+    //   stage 0: nu=3, nx=2 (large PD Hessian)
+    //   stage 1: nu=4, nx=1 (indefinite R_1 with well-conditioned nonzero pivots
+    //                        triggering diagonal pivoting at jj >= 1)
+    //   stage 2: nu=0, nx=2 (exercises nu[ss] == 0 path)
+    void *cfg_mem = std::malloc(ocp_nlp_reg_config_calculate_size());
+    ocp_nlp_reg_config *cfg = static_cast<ocp_nlp_reg_config *>(ocp_nlp_reg_config_assign(cfg_mem));
+    ocp_nlp_reg_project_reduc_hess_config_initialize_default(cfg);
+
+    constexpr int N = 2;
+    void *dims_mem = std::malloc(cfg->dims_calculate_size(N));
+    ocp_nlp_reg_dims *dims = cfg->dims_assign(N, dims_mem);
+    dims->nu[0] = 3; dims->nx[0] = 2;
+    dims->nu[1] = 4; dims->nx[1] = 1;
+    dims->nu[2] = 0; dims->nx[2] = 2;
+
+    void *opts_mem = std::malloc(cfg->opts_calculate_size());
+    ocp_nlp_reg_project_reduc_hess_opts *opts =
+        static_cast<ocp_nlp_reg_project_reduc_hess_opts *>(cfg->opts_assign(opts_mem));
+    cfg->opts_initialize_default(cfg, dims, opts);
+
+    void *mem_mem = std::malloc(cfg->memory_calculate_size(cfg, dims, opts));
+    void *mem = cfg->memory_assign(cfg, dims, opts, mem_mem);
+
+    struct blasfeo_dmat RSQrq[N + 1];
+    struct blasfeo_dmat BAbt[N];
+    blasfeo_allocate_dmat(5, 5, &RSQrq[0]);
+    blasfeo_allocate_dmat(5, 5, &RSQrq[1]);
+    blasfeo_allocate_dmat(2, 2, &RSQrq[2]);
+    blasfeo_allocate_dmat(5, 1, &BAbt[0]);
+    blasfeo_allocate_dmat(5, 2, &BAbt[1]);
+
+    const double R1[4][4] = {
+        { 1.0, 0.5,    0.2,     0.0    },
+        { 0.5, 2.0,    1.0,     0.5    },
+        { 0.2, 1.0,    2.3965,  1.0515 },
+        { 0.0, 0.5,    1.0515, -0.5435 },
+    };
+    const double S1[4] = {0.5, -0.3, 0.7, -0.4};
+    const double Q1 = 2.0;
+    const double B1[2][4] = {
+        { 0.1, -0.2,  0.15, 0.05},
+        {-0.1,  0.1, -0.05, 0.2 },
+    };
+    const double A1[2] = {0.3, -0.1};
+
+    auto reset_problem = [&](bool with_dynamics)
+    {
+        blasfeo_dgese(5, 5, 0.0, &RSQrq[0], 0, 0);
+        blasfeo_dgese(5, 5, 0.0, &RSQrq[1], 0, 0);
+        blasfeo_dgese(2, 2, 0.0, &RSQrq[2], 0, 0);
+        blasfeo_dgese(5, 1, 0.0, &BAbt[0], 0, 0);
+        blasfeo_dgese(5, 2, 0.0, &BAbt[1], 0, 0);
+
+        for (int i = 0; i < 5; i++) BLASFEO_DMATEL(&RSQrq[0], i, i) = 1000.0;
+        BLASFEO_DMATEL(&BAbt[0], 0, 0) = 1.0;
+        BLASFEO_DMATEL(&BAbt[0], 1, 0) = 0.5;
+        BLASFEO_DMATEL(&BAbt[0], 2, 0) = -0.5;
+        BLASFEO_DMATEL(&BAbt[0], 3, 0) = 0.8;
+        BLASFEO_DMATEL(&BAbt[0], 4, 0) = -0.6;
+
+        for (int j = 0; j < 4; j++)
+        {
+            for (int i = j; i < 4; i++)
+                BLASFEO_DMATEL(&RSQrq[1], i, j) = R1[i][j];
+            BLASFEO_DMATEL(&RSQrq[1], 4, j) = S1[j];
+        }
+        BLASFEO_DMATEL(&RSQrq[1], 4, 4) = Q1;
+
+        if (with_dynamics)
+        {
+            for (int j = 0; j < 4; j++)
+            {
+                BLASFEO_DMATEL(&BAbt[1], j, 0) = B1[0][j];
+                BLASFEO_DMATEL(&BAbt[1], j, 1) = B1[1][j];
+            }
+            BLASFEO_DMATEL(&BAbt[1], 4, 0) = A1[0];
+            BLASFEO_DMATEL(&BAbt[1], 4, 1) = A1[1];
+        }
+
+        BLASFEO_DMATEL(&RSQrq[2], 0, 0) = 1.0;
+        BLASFEO_DMATEL(&RSQrq[2], 1, 1) = 1.0;
+    };
+
+    char field_rsq[] = "RSQrq_ptr";
+    char field_bab[] = "BAbt_ptr";
+    char field_piv[] = "pivoting";
+
+    reset_problem(true);
+    cfg->memory_set(cfg, dims, mem, field_rsq, RSQrq);
+    cfg->memory_set(cfg, dims, mem, field_bab, BAbt);
+
+    // Reference solution with pivoting = 0
+    int piv_off = 0;
+    cfg->opts_set(cfg, opts, field_piv, &piv_off);
+    cfg->regularize(cfg, dims, opts, mem);
+
+    double RSQ1_nopiv_dyn[5][5];
+    for (int j = 0; j < 5; j++)
+        for (int i = j; i < 5; i++)
+            RSQ1_nopiv_dyn[i][j] = BLASFEO_DMATEL(&RSQrq[1], i, j);
+
+    // Reference solution without stage-1 dynamics coupling (BAbt[1] = 0)
+    reset_problem(false);
+    cfg->regularize(cfg, dims, opts, mem);
+    double RSQ1_nopiv_nodyn[5][5];
+    for (int j = 0; j < 5; j++)
+        for (int i = j; i < 5; i++)
+            RSQ1_nopiv_nodyn[i][j] = BLASFEO_DMATEL(&RSQrq[1], i, j);
+
+    SECTION("pivoting = 1 matches pivoting = 0 with nonzero BAbt coupling")
+    {
+        reset_problem(true);
+        int piv_on = 1;
+        cfg->opts_set(cfg, opts, field_piv, &piv_on);
+        cfg->regularize(cfg, dims, opts, mem);
+
+        for (int j = 0; j < 5; j++)
+            for (int i = j; i < 5; i++)
+                CHECK(std::fabs(BLASFEO_DMATEL(&RSQrq[1], i, j) - RSQ1_nopiv_dyn[i][j]) < 1e-10);
+        CHECK(std::fabs(BLASFEO_DMATEL(&RSQrq[1], 4, 4) - 2870.9515552075) < 1e-7);
+    }
+
+    SECTION("pivoting = 1 matches pivoting = 0 with BAbt[1] = 0 and makes R_1_reg PD")
+    {
+        reset_problem(false);
+        int piv_on = 1;
+        cfg->opts_set(cfg, opts, field_piv, &piv_on);
+        cfg->regularize(cfg, dims, opts, mem);
+
+        for (int j = 0; j < 5; j++)
+            for (int i = j; i < 5; i++)
+                CHECK(std::fabs(BLASFEO_DMATEL(&RSQrq[1], i, j) - RSQ1_nopiv_nodyn[i][j]) < 1e-10);
+
+        double R1_reg[16], V[16], d[4], e[4];
+        for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++)
+                R1_reg[j * 4 + i] = BLASFEO_DMATEL(&RSQrq[1], i > j ? i : j, i < j ? i : j);
+        acados_eigen_decomposition(4, R1_reg, V, d, e);
+        for (int i = 0; i < 4; i++)
+            CHECK(d[i] >= opts->min_eig - 1e-10);
+    }
+
+    SECTION("split regularize_lhs with pivoting = 1 matches pivoting = 0")
+    {
+        reset_problem(true);
+        int piv_on = 1;
+        cfg->opts_set(cfg, opts, field_piv, &piv_on);
+        cfg->regularize_lhs(cfg, dims, opts, mem);
+
+        for (int j = 0; j < 5; j++)
+            for (int i = j; i < 5; i++)
+                CHECK(std::fabs(BLASFEO_DMATEL(&RSQrq[1], i, j) - RSQ1_nopiv_dyn[i][j]) < 1e-10);
+    }
+
+    blasfeo_free_dmat(&BAbt[1]);
+    blasfeo_free_dmat(&BAbt[0]);
+    blasfeo_free_dmat(&RSQrq[2]);
+    blasfeo_free_dmat(&RSQrq[1]);
+    blasfeo_free_dmat(&RSQrq[0]);
+    std::free(mem_mem);
+    std::free(opts_mem);
+    std::free(dims_mem);
+    std::free(cfg_mem);
 }
