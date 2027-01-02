@@ -261,7 +261,7 @@ void ocp_nlp_qpscaling_memory_get(ocp_nlp_qpscaling_dims *dims, void *mem_, cons
     {
         double min = 1.0;
         double tmp;
-        for (int i = 0; i < dims->qp_dim->N; i++)
+        for (int i = 0; i <= dims->qp_dim->N; i++)
         {
             for (int j = 0; j < dims->qp_dim->ng[i]; j++)
             {
@@ -311,7 +311,6 @@ static void rescale_solution_constraint_scaling(ocp_nlp_qpscaling_opts *opts, oc
     int *ns = qp_out->dim->ns;
     int N = qp_out->dim->N;
     double scaling_factor;
-    int s_idx;
 
     for (int i = 0; i <= N; i++)
     {
@@ -338,16 +337,25 @@ static void rescale_solution_constraint_scaling(ocp_nlp_qpscaling_opts *opts, oc
 
             // scale lam of upper bound
             BLASFEO_DVECEL(qp_out->lam+i, 2*nb[i]+ng[i]+j) *= scaling_factor;
+        }
 
-            s_idx = qp_in->idxs_rev[i][nb[i] + j];  // index of slack corresponding to this constraint
-            if (s_idx >= 0)
+        // scale slack bound multipliers and slack variables once per slack
+        for (int s = 0; s < ns[i]; ++s)
+        {
+            double s_scale = 1.0;
+            for (int k = 0; k < ng[i]; ++k)
             {
-                // scale slack bound multipliers
-                BLASFEO_DVECEL(qp_out->lam+i, 2*nb[i]+2*ng[i]+s_idx) *= scaling_factor;
-                BLASFEO_DVECEL(qp_out->lam+i, 2*nb[i]+2*ng[i]+ns[i]+s_idx) *= scaling_factor;
-                // scale slack variables
-                BLASFEO_DVECEL(qp_out->ux+i, nx[i]+nu[i]+s_idx) /= scaling_factor;
-                BLASFEO_DVECEL(qp_out->ux+i, nx[i]+nu[i]+ns[i]+s_idx) /= scaling_factor;
+                if (qp_in->idxs_rev[i][nb[i] + k] == s)
+                {
+                    s_scale = MIN(s_scale, BLASFEO_DVECEL(mem->constraints_scaling_vec+i, k));
+                }
+            }
+            if (s_scale != 1.0)
+            {
+                BLASFEO_DVECEL(qp_out->lam+i, 2*nb[i]+2*ng[i]+s) *= s_scale;
+                BLASFEO_DVECEL(qp_out->lam+i, 2*nb[i]+2*ng[i]+ns[i]+s) *= s_scale;
+                BLASFEO_DVECEL(qp_out->ux+i, nx[i]+nu[i]+s) /= s_scale;
+                BLASFEO_DVECEL(qp_out->ux+i, nx[i]+nu[i]+ns[i]+s) /= s_scale;
             }
         }
     }
@@ -498,19 +506,27 @@ void ocp_nlp_qpscaling_compute_obj_scaling_factor(ocp_nlp_qpscaling_dims *dims, 
         return;
     }
 
-    if (max_abs_eig < opts->ub_max_abs_eig)
+    if (max_abs_eig > 0.0)
     {
-        mem->obj_factor = 1.0;
-        max_upscale_factor = opts->ub_max_abs_eig / max_abs_eig;
+        if (max_abs_eig < opts->ub_max_abs_eig)
+        {
+            mem->obj_factor = 1.0;
+            max_upscale_factor = opts->ub_max_abs_eig / max_abs_eig;
+        }
+        else
+        {
+            // scale objective down
+            mem->obj_factor = opts->ub_max_abs_eig / max_abs_eig;
+            max_upscale_factor = mem->obj_factor;
+        }
     }
     else
     {
-        // scale objective down
-        mem->obj_factor = opts->ub_max_abs_eig / max_abs_eig;
-        max_upscale_factor = mem->obj_factor;
+        mem->obj_factor = 1.0;
+        max_upscale_factor = 1.0;
     }
 
-    if (mem->obj_factor*nrm_inf_grad_obj <= opts->lb_norm_inf_grad_obj)
+    if (nrm_inf_grad_obj > 0.0 && mem->obj_factor*nrm_inf_grad_obj <= opts->lb_norm_inf_grad_obj)
     {
         // grad norm would become too small -> scale cost up
         if (opts->print_level > 0)
@@ -519,8 +535,15 @@ void ocp_nlp_qpscaling_compute_obj_scaling_factor(ocp_nlp_qpscaling_dims *dims, 
             printf("Gradient is very small! %.2e\n", mem->obj_factor*nrm_inf_grad_obj);
         }
         lb_grad_norm_factor = opts->lb_norm_inf_grad_obj / nrm_inf_grad_obj;
-        tmp = MIN(max_upscale_factor, lb_grad_norm_factor);
-        mem->obj_factor = MAX(mem->obj_factor, tmp);
+        if (max_abs_eig > 0.0)
+        {
+            tmp = MIN(max_upscale_factor, lb_grad_norm_factor);
+            mem->obj_factor = MAX(mem->obj_factor, tmp);
+        }
+        else
+        {
+            mem->obj_factor = MAX(mem->obj_factor, lb_grad_norm_factor);
+        }
         mem->status = ACADOS_QPSCALING_BOUNDS_NOT_SATISFIED;
     }
     if (opts->print_level > 0)
@@ -557,7 +580,7 @@ void ocp_nlp_qpscaling_scale_constraints(ocp_nlp_qpscaling_dims *dims, void *opt
             blasfeo_dveccp(nx[i]+nu[i]+2*ns[i], qp_in->rqz+i, 0, scaled_qp_in->rqz+i, 0);
             blasfeo_dveccp(2*ns[i], qp_in->Z+i, 0, scaled_qp_in->Z+i, 0);
         }
-        // setup DCt, modify d in place
+        // compute per-constraint scaling factors from row infinity norm and active bounds
         for (j = 0; j < ng[i]; j++)
         {
             coeff_norm = norm_inf_matrix_col(j, nu[i]+nx[i], qp_in->DCt+i);
@@ -572,36 +595,86 @@ void ocp_nlp_qpscaling_scale_constraints(ocp_nlp_qpscaling_dims *dims, void *opt
 
             // store scaling factor
             BLASFEO_DVECEL(mem->constraints_scaling_vec+i, j) = scaling_factor;
+        }
 
-            // scale the constraint
-            blasfeo_dgecpsc(nu[i]+nx[i], 1, scaling_factor, qp_in->DCt+i, 0, j, mem->scaled_qp_in->DCt+i, 0, j);
-
-            s_idx = qp_in->idxs_rev[i][nb[i] + j];  // index of slack corresponding to this constraint
-            if (s_idx != -1)
+        // unify scaling factors across general constraints that share a slack
+        if (ns[i] > 0)
+        {
+            for (j = 0; j < ng[i]; j++)
             {
-                // printf("Scaling slack %d for constraint %d at stage %d with factor %.2e\n", s_idx, j, i, scaling_factor);
-                // scale associated slack cost
-                // lower
-                BLASFEO_DVECEL(mem->scaled_qp_in->rqz+i, nu[i]+nx[i]+s_idx) /= scaling_factor;
-                BLASFEO_DVECEL(mem->scaled_qp_in->Z+i, s_idx) /= (scaling_factor*scaling_factor);
-                // upper
-                BLASFEO_DVECEL(mem->scaled_qp_in->rqz+i, nu[i]+nx[i]+ns[i]+s_idx) /= scaling_factor;
-                BLASFEO_DVECEL(mem->scaled_qp_in->Z+i, ns[i]+s_idx) /= (scaling_factor*scaling_factor);
-                // scale slack bounds
-                BLASFEO_DVECEL(mem->scaled_qp_in->d+i, 2*(nb[i]+ng[i])+s_idx) *= scaling_factor;
-                BLASFEO_DVECEL(mem->scaled_qp_in->d+i, 2*(nb[i]+ng[i])+ns[i]+s_idx) *= scaling_factor;
+                s_idx = qp_in->idxs_rev[i][nb[i] + j];
+                if (s_idx >= 0)
+                {
+                    double s_min = BLASFEO_DVECEL(mem->constraints_scaling_vec+i, j);
+                    for (int k = j + 1; k < ng[i]; k++)
+                    {
+                        if (qp_in->idxs_rev[i][nb[i] + k] == s_idx)
+                        {
+                            s_min = MIN(s_min, BLASFEO_DVECEL(mem->constraints_scaling_vec+i, k));
+                        }
+                    }
+                    if (s_min < BLASFEO_DVECEL(mem->constraints_scaling_vec+i, j))
+                    {
+                        BLASFEO_DVECEL(mem->constraints_scaling_vec+i, j) = s_min;
+                        for (int k = j + 1; k < ng[i]; k++)
+                        {
+                            if (qp_in->idxs_rev[i][nb[i] + k] == s_idx)
+                            {
+                                BLASFEO_DVECEL(mem->constraints_scaling_vec+i, k) = s_min;
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        // scale constraints and active bounds
+        for (j = 0; j < ng[i]; j++)
+        {
+            scaling_factor = BLASFEO_DVECEL(mem->constraints_scaling_vec+i, j);
+            blasfeo_dgecpsc(nu[i]+nx[i], 1, scaling_factor, qp_in->DCt+i, 0, j, scaled_qp_in->DCt+i, 0, j);
+
+            mask_value_lower = BLASFEO_DVECEL(qp_in->d_mask+i, nb[i]+j);
+            mask_value_upper = BLASFEO_DVECEL(qp_in->d_mask+i, 2*nb[i]+ng[i]+j);
 
             // scale lower bound
-            if (mask_value_lower == 1.0)
+            if (mask_value_lower != 0.0)
             {
-                BLASFEO_DVECEL(mem->scaled_qp_in->d+i, nb[i]+j) *= scaling_factor;
+                BLASFEO_DVECEL(scaled_qp_in->d+i, nb[i]+j) *= scaling_factor;
             }
 
             // scale upper bound
-            if (mask_value_upper == 1.0)
+            if (mask_value_upper != 0.0)
             {
-                BLASFEO_DVECEL(mem->scaled_qp_in->d+i, 2*nb[i]+ng[i]+j) *= scaling_factor;
+                BLASFEO_DVECEL(scaled_qp_in->d+i, 2*nb[i]+ng[i]+j) *= scaling_factor;
+            }
+        }
+
+        // scale associated slack cost and bounds once per slack
+        if (ns[i] > 0)
+        {
+            for (int s = 0; s < ns[i]; s++)
+            {
+                double s_scale = 1.0;
+                for (int k = 0; k < ng[i]; k++)
+                {
+                    if (qp_in->idxs_rev[i][nb[i] + k] == s)
+                    {
+                        s_scale = MIN(s_scale, BLASFEO_DVECEL(mem->constraints_scaling_vec+i, k));
+                    }
+                }
+                if (s_scale != 1.0)
+                {
+                    // lower
+                    BLASFEO_DVECEL(scaled_qp_in->rqz+i, nu[i]+nx[i]+s) /= s_scale;
+                    BLASFEO_DVECEL(scaled_qp_in->Z+i, s) /= (s_scale*s_scale);
+                    // upper
+                    BLASFEO_DVECEL(scaled_qp_in->rqz+i, nu[i]+nx[i]+ns[i]+s) /= s_scale;
+                    BLASFEO_DVECEL(scaled_qp_in->Z+i, ns[i]+s) /= (s_scale*s_scale);
+                    // scale slack bounds
+                    BLASFEO_DVECEL(scaled_qp_in->d+i, 2*(nb[i]+ng[i])+s) *= s_scale;
+                    BLASFEO_DVECEL(scaled_qp_in->d+i, 2*(nb[i]+ng[i])+ns[i]+s) *= s_scale;
+                }
             }
         }
     }
