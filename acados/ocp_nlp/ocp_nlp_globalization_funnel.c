@@ -229,7 +229,8 @@ void update_funnel_penalty_parameter(ocp_nlp_globalization_funnel_memory *mem,
     {
         predicted_reduction_objective = 0.0;
     }
-    if (mem->penalty_parameter * predicted_reduction_objective + predicted_reduction_infeasibility < opts->penalty_eta * predicted_reduction_infeasibility)
+    if (predicted_reduction_infeasibility > 0.0 &&
+        mem->penalty_parameter * predicted_reduction_objective + predicted_reduction_infeasibility < opts->penalty_eta * predicted_reduction_infeasibility)
     {
         mem->penalty_parameter = MAX(0.0, //objective multiplier should always be >= 0!
                                         MIN(opts->penalty_contraction * mem->penalty_parameter,
@@ -417,7 +418,6 @@ int backtracking_line_search(ocp_nlp_config *config,
     double current_infeasibility = mem->l1_infeasibility;
     double current_cost = nlp_mem->cost_value;
 
-    mem->penalty_parameter = nlp_mem->objective_multiplier;
     update_funnel_penalty_parameter(mem, opts, nlp_opts, predicted_reduction_objective, predicted_reduction_infeasibility);
     double current_merit = mem->penalty_parameter*current_cost + current_infeasibility; // Shouldn't this be the update below??
     nlp_mem->objective_multiplier = mem->penalty_parameter;
@@ -580,7 +580,7 @@ void ocp_nlp_globalization_funnel_initialize_memory(void *config_, void *dims_, 
     mem->funnel_penalty_mode = false;
     initialize_funnel_penalty_parameter(mem, opts);
     mem->alpha = 1.0;
-    mem->penalty_parameter = nlp_mem->objective_multiplier;
+    nlp_mem->objective_multiplier = mem->penalty_parameter;
 }
 
 void ocp_nlp_globalization_funnel_memory_reset(void *config_, void *dims_, void *nlp_opts_, void *nlp_mem_, void *nlp_work_)
@@ -596,6 +596,7 @@ void ocp_nlp_globalization_funnel_memory_reset(void *config_, void *dims_, void 
     mem->funnel_penalty_mode = false;
     initialize_funnel_penalty_parameter(mem, opts);
     mem->alpha = 1.0;
+    nlp_mem->objective_multiplier = mem->penalty_parameter;
 }
 
 void ocp_nlp_globalization_funnel_config_initialize_default(ocp_nlp_globalization_config *config)
