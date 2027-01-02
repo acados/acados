@@ -13,6 +13,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -21,8 +22,11 @@
 #include "test/test_utils/eigen.h"
 #include "catch/include/catch.hpp"
 #include "blasfeo_d_aux_ext_dep.h"
+#include "blasfeo_d_aux.h"
 
 // acados
+#include "acados/ocp_nlp/ocp_nlp_cost_ls.h"
+#include "acados/ocp_nlp/ocp_nlp_cost_nls.h"
 #include "acados/sim/sim_common.h"
 #include "acados/utils/external_function_generic.h"
 #include "acados/utils/math.h"
@@ -687,3 +691,540 @@ TEST_CASE("crane_dae_example", "[integrators]")
     external_function_casadi_free(&get_matrices_fun);
 
 }  // END_TEST_CASE
+
+
+namespace {
+
+// Analytical semi-explicit index-1 DAE (nx=2, nu=1, nz=2, np=2):
+//   f_impl[0] = xdot[0] - (2*z[0] - 0.5*x[0] + 0.3*p[0])
+// Linear semi-explicit DAE (nx=2, nu=1, nz=2, np=2):
+//   f_impl[0] = xdot[0] - (2.0*z[0] - 0.5*x[0] + 0.3*p[0])
+//   f_impl[1] = xdot[1] - (1.5*z[1] - 0.3*x[0] + 0.2*p[1])
+//   f_impl[2] = z[0] - (0.7*x[0] + 0.3*x[1] + u[0] + 0.5*p[0])
+//   f_impl[3] = z[1] - (0.4*x[1] + 0.5*x[0] - 0.2*u[0] + 0.4*p[1])
+// Generic external function supporting both BLASFEO_DVEC[_ARGS] (collocation stages)
+// and COLMAJ (exact_z_output refinement at t0).
+struct lin_dae_ext_fun
+{
+    external_function_generic ext;
+    double p[2];
+};
+
+static inline double read_vec2(ext_fun_arg_t type, void *arg, int idx)
+{
+    if (type == COLMAJ)
+        return ((const double *) arg)[idx];
+    if (type == BLASFEO_DVEC)
+        return BLASFEO_DVECEL((const struct blasfeo_dvec *) arg, idx);
+    const struct blasfeo_dvec_args *va = (const struct blasfeo_dvec_args *) arg;
+    return BLASFEO_DVECEL(va->x, va->xi + idx);
+}
+
+static inline void eval_lin_dae_res_core(ext_fun_arg_t *type_in, void **in, const double *p, ext_fun_arg_t *type_out, void *res_out)
+{
+    const double *x = (type_in[0] == COLMAJ) ? (const double *) in[0] : NULL;
+    const struct blasfeo_dvec *xv = (type_in[0] == BLASFEO_DVEC) ? (const struct blasfeo_dvec *) in[0] : NULL;
+    double x0v = x ? x[0] : BLASFEO_DVECEL(xv, 0);
+    double x1v = x ? x[1] : BLASFEO_DVECEL(xv, 1);
+    double xd0 = read_vec2(type_in[1], in[1], 0);
+    double xd1 = read_vec2(type_in[1], in[1], 1);
+    const double *u = (const double *) in[2];
+    double z0v = read_vec2(type_in[3], in[3], 0);
+    double z1v = read_vec2(type_in[3], in[3], 1);
+
+    double r[4] = {
+        xd0 - (2.0 * z0v - 0.5 * x0v + 0.3 * p[0]),
+        xd1 - (1.5 * z1v - 0.3 * x0v + 0.2 * p[1]),
+        z0v - (0.7 * x0v + 0.3 * x1v + u[0] + 0.5 * p[0]),
+        z1v - (0.4 * x1v + 0.5 * x0v - 0.2 * u[0] + 0.4 * p[1]),
+    };
+    if (type_out[0] == BLASFEO_DVEC)
+    {
+        struct blasfeo_dvec *rv = (struct blasfeo_dvec *) res_out;
+        for (int i = 0; i < 4; ++i) BLASFEO_DVECEL(rv, i) = r[i];
+    }
+    else
+    {
+        struct blasfeo_dvec_args *ra = (struct blasfeo_dvec_args *) res_out;
+        for (int i = 0; i < 4; ++i) BLASFEO_DVECEL(ra->x, ra->xi + i) = r[i];
+    }
+}
+
+static inline void fill_lin_dae_jac_x_xdot_z(struct blasfeo_dmat *df_dx, struct blasfeo_dmat *df_dxdot, struct blasfeo_dmat *df_dz)
+{
+    blasfeo_dgese(4, 2, 0.0, df_dx, 0, 0);
+    BLASFEO_DMATEL(df_dx, 0, 0) = 0.5;
+    BLASFEO_DMATEL(df_dx, 1, 0) = 0.3;
+    BLASFEO_DMATEL(df_dx, 2, 0) = -0.7;
+    BLASFEO_DMATEL(df_dx, 2, 1) = -0.3;
+    BLASFEO_DMATEL(df_dx, 3, 0) = -0.5;
+    BLASFEO_DMATEL(df_dx, 3, 1) = -0.4;
+
+    blasfeo_dgese(4, 2, 0.0, df_dxdot, 0, 0);
+    BLASFEO_DMATEL(df_dxdot, 0, 0) = 1.0;
+    BLASFEO_DMATEL(df_dxdot, 1, 1) = 1.0;
+
+    blasfeo_dgese(4, 2, 0.0, df_dz, 0, 0);
+    BLASFEO_DMATEL(df_dz, 0, 0) = -2.0;
+    BLASFEO_DMATEL(df_dz, 1, 1) = -1.5;
+    BLASFEO_DMATEL(df_dz, 2, 0) = 1.0;
+    BLASFEO_DMATEL(df_dz, 3, 1) = 1.0;
+}
+
+void lin_dae_fun_eval(void *self, ext_fun_arg_t *type_in, void **in, ext_fun_arg_t *type_out, void **out)
+{
+    (void) type_in;
+    eval_lin_dae_res_core(type_in, in, ((lin_dae_ext_fun *) self)->p, type_out, out[0]);
+}
+
+void lin_dae_fun_jac_eval(void *self, ext_fun_arg_t *type_in, void **in, ext_fun_arg_t *type_out, void **out)
+{
+    eval_lin_dae_res_core(type_in, in, ((lin_dae_ext_fun *) self)->p, type_out, out[0]);
+    fill_lin_dae_jac_x_xdot_z(
+        (struct blasfeo_dmat *) out[1],
+        (struct blasfeo_dmat *) out[2],
+        (struct blasfeo_dmat *) out[3]);
+}
+
+void lin_dae_jac_eval(void *, ext_fun_arg_t *, void **, ext_fun_arg_t *, void **out)
+{
+    fill_lin_dae_jac_x_xdot_z(
+        (struct blasfeo_dmat *) out[0],
+        (struct blasfeo_dmat *) out[1],
+        (struct blasfeo_dmat *) out[3]);
+    struct blasfeo_dmat *df_du = (struct blasfeo_dmat *) out[2];
+
+    blasfeo_dgese(4, 1, 0.0, df_du, 0, 0);
+    BLASFEO_DMATEL(df_du, 2, 0) = -1.0;
+    BLASFEO_DMATEL(df_du, 3, 0) = 0.2;
+}
+
+void lin_dae_jac_p_eval(void *, ext_fun_arg_t *, void **, ext_fun_arg_t *, void **out)
+{
+    struct blasfeo_dmat *df_dp = (struct blasfeo_dmat *) out[0];
+
+    blasfeo_dgese(4, 2, 0.0, df_dp, 0, 0);
+    BLASFEO_DMATEL(df_dp, 0, 0) = -0.3;
+    BLASFEO_DMATEL(df_dp, 1, 1) = -0.2;
+    BLASFEO_DMATEL(df_dp, 2, 0) = -0.5;
+    BLASFEO_DMATEL(df_dp, 3, 1) = -0.4;
+}
+
+void lin_dae_hess_eval(void *, ext_fun_arg_t *, void **, ext_fun_arg_t *, void **out)
+{
+    // Linear DAE => second derivatives vanish identically
+    struct blasfeo_dmat *hess = (struct blasfeo_dmat *) out[0];
+    blasfeo_dgese(7, 7, 0.0, hess, 0, 0);
+}
+
+// Simple scalar ODE (nx=1, nu=1, nz=0): xdot - (-x + 2*u) = 0 for DIRK cost integration test
+int eval_scalar_ode_fun(void **in, void **out, void *)
+{
+    const struct blasfeo_dvec *x = (const struct blasfeo_dvec *) in[0];
+    const struct blasfeo_dvec_args *xdot = (const struct blasfeo_dvec_args *) in[1];
+    const double *u = (const double *) in[2];
+    struct blasfeo_dvec_args *res = (struct blasfeo_dvec_args *) out[0];
+    BLASFEO_DVECEL(res->x, res->xi) = BLASFEO_DVECEL(xdot->x, xdot->xi) - (-BLASFEO_DVECEL(x, 0) + 2.0 * u[0]);
+    return 0;
+}
+
+int eval_scalar_ode_fun_jac(void **in, void **out, void *)
+{
+    eval_scalar_ode_fun(in, out, NULL);
+    struct blasfeo_dmat *df_dx = (struct blasfeo_dmat *) out[1];
+    struct blasfeo_dmat *df_dxdot = (struct blasfeo_dmat *) out[2];
+    blasfeo_dgese(1, 1, 1.0, df_dx, 0, 0);
+    blasfeo_dgese(1, 1, 1.0, df_dxdot, 0, 0);
+    return 0;
+}
+
+int eval_scalar_ode_jac(void **in, void **out, void *)
+{
+    (void) in;
+    blasfeo_dgese(1, 1, 1.0, (struct blasfeo_dmat *) out[0], 0, 0);
+    blasfeo_dgese(1, 1, 1.0, (struct blasfeo_dmat *) out[1], 0, 0);
+    blasfeo_dgese(1, 1, -2.0, (struct blasfeo_dmat *) out[2], 0, 0);
+    return 0;
+}
+
+int eval_scalar_ode_hess(void **in, void **out, void *)
+{
+    (void) in;
+    struct blasfeo_dmat *hess = (struct blasfeo_dmat *) out[0];
+    blasfeo_dgese(3, 3, 0.0, hess, 0, 0);
+    return 0;
+}
+
+}  // namespace
+
+
+TEST_CASE("irk_dirk_and_exact_z_output", "[integrators]")
+{
+    int nx = 2;
+    int nu = 1;
+    int nz = 2;
+    int np = 2;
+    double T = 0.15;
+
+    double x0[2] = {0.8, 0.5};
+    double u0[1] = {1.2};
+    double p0[2] = {0.6, -0.4};
+    double lam0[2] = {1.3, -0.7};
+
+    double z_true[2] = {
+        0.7 * x0[0] + 0.3 * x0[1] + u0[0] + 0.5 * p0[0],
+        0.4 * x0[1] + 0.5 * x0[0] - 0.2 * u0[0] + 0.4 * p0[1],
+    };
+    double S_alg_true[6] = {
+        0.7, 0.5,
+        0.3, 0.4,
+        1.0, -0.2,
+    };
+
+    auto noop_get_ws = [](void *) -> size_t { return 0; };
+    auto noop_set_ws = [](void *, void *) {};
+    lin_dae_ext_fun fun = {{&lin_dae_fun_eval, noop_get_ws, noop_set_ws}, {0.0, 0.0}};
+    lin_dae_ext_fun fun_jac = {{&lin_dae_fun_jac_eval, noop_get_ws, noop_set_ws}, {0.0, 0.0}};
+    lin_dae_ext_fun jac = {{&lin_dae_jac_eval, noop_get_ws, noop_set_ws}, {0.0, 0.0}};
+    lin_dae_ext_fun jac_p = {{&lin_dae_jac_p_eval, noop_get_ws, noop_set_ws}, {0.0, 0.0}};
+    lin_dae_ext_fun hess = {{&lin_dae_hess_eval, noop_get_ws, noop_set_ws}, {0.0, 0.0}};
+
+    auto run_dae_solver = [&](sim_collocation_type colloc, int ns, int num_steps,
+                              bool exact_z, bool jac_reuse, bool exploit_si,
+                              bool output_z, bool sens_alg, const double *x_in,
+                              const double *p_in, sim_out *out_res, double *S_p_out = NULL)
+    {
+        for (int i = 0; i < np; ++i)
+        {
+            fun.p[i] = p_in[i];
+            fun_jac.p[i] = p_in[i];
+            jac.p[i] = p_in[i];
+            jac_p.p[i] = p_in[i];
+            hess.p[i] = p_in[i];
+        }
+
+        sim_solver_plan_t plan;
+        plan.sim_solver = IRK;
+        sim_config *config = sim_config_create(plan);
+        void *dims = sim_dims_create(config);
+        sim_dims_set(config, dims, "nx", &nx);
+        sim_dims_set(config, dims, "nu", &nu);
+        sim_dims_set(config, dims, "nz", &nz);
+        sim_dims_set(config, dims, "np", &np);
+
+        void *opts_v = sim_opts_create(config, dims);
+        sim_opts *opts = (sim_opts *) opts_v;
+        config->opts_initialize_default(config, dims, opts);
+        opts->collocation_type = colloc;
+        opts->ns = ns;
+        opts->num_steps = num_steps;
+        opts->newton_iter = 5;
+        opts->jac_reuse = jac_reuse;
+        opts->exploit_singly_implicit = exploit_si;
+        opts->sens_forw = true;
+        opts->sens_adj = true;
+        opts->sens_hess = true;
+        opts->sens_forw_p = true;
+        opts->output_z = output_z;
+        opts->sens_algebraic = sens_alg;
+        opts->exact_z_output = exact_z;
+        config->opts_update(config, dims, opts);
+
+        sim_in *in = sim_in_create(config, dims);
+        in->T = T;
+        for (int i = 0; i < nx; ++i) in->x[i] = x_in[i];
+        for (int i = 0; i < nu; ++i) in->u[i] = u0[i];
+        for (int i = 0; i < nx; ++i) in->S_adj[i] = lam0[i];
+        for (int i = 0; i < nx * (nx + nu); ++i) in->S_forw[i] = 0.0;
+        for (int i = 0; i < nx; ++i) in->S_forw[i * (nx + 1)] = 1.0;
+        in->identity_seed = true;
+
+        sim_in_set(config, dims, in, "impl_ode_fun", &fun);
+        sim_in_set(config, dims, in, "impl_ode_fun_jac_x_xdot_z", &fun_jac);
+        sim_in_set(config, dims, in, "impl_ode_jac_x_xdot_u_z", &jac);
+        sim_in_set(config, dims, in, "impl_dae_jac_p", &jac_p);
+        sim_in_set(config, dims, in, "impl_ode_hess", &hess);
+
+        sim_solver *solver = sim_solver_create(config, dims, opts, in);
+        REQUIRE(sim_solve(solver, in, out_res) == 0);
+        if (S_p_out != NULL)
+        {
+            sim_memory_get(config, dims, solver->mem, "S_p", S_p_out);
+        }
+
+        sim_solver_destroy(solver);
+        sim_in_destroy(in);
+        sim_opts_destroy(opts);
+        sim_dims_destroy(dims);
+        sim_config_destroy(config);
+    };
+
+    sim_collocation_type schemes[4] = {GAUSS_LEGENDRE, GAUSS_RADAU_IIA, SDIRK, DIRK};
+    int stage_counts[4] = {3, 3, 3, 6};
+    bool exploit_si[4] = {true, true, true, false};
+
+    for (int s = 0; s < 4; ++s)
+    {
+        SECTION(std::string("scheme_") + std::to_string((int) schemes[s]))
+        {
+            sim_solver_plan_t plan;
+            plan.sim_solver = IRK;
+            sim_config *cfg = sim_config_create(plan);
+            void *dm = sim_dims_create(cfg);
+            sim_dims_set(cfg, dm, "nx", &nx);
+            sim_dims_set(cfg, dm, "nu", &nu);
+            sim_dims_set(cfg, dm, "nz", &nz);
+            sim_dims_set(cfg, dm, "np", &np);
+            sim_out *out_base = sim_out_create(cfg, dm);
+            sim_out *out_ez = sim_out_create(cfg, dm);
+            sim_out *out_pert_p = sim_out_create(cfg, dm);
+            double S_p_base[4];
+            sim_dims_destroy(dm);
+            sim_config_destroy(cfg);
+
+            int num_steps = (schemes[s] == SDIRK || schemes[s] == DIRK) ? 20 : 10;
+            run_dae_solver(schemes[s], stage_counts[s], num_steps, false, true, exploit_si[s],
+                           true, true, x0, p0, out_base, S_p_base);
+
+            // 1. Discrete adjoint consistency & linear-DAE zero Hessian (no NaNs on DIRK/SDIRK)
+            double adj_err = 0.0;
+            for (int j = 0; j < nx + nu; ++j)
+            {
+                double expected = 0.0;
+                for (int i = 0; i < nx; ++i)
+                    expected += out_base->S_forw[i + j * nx] * lam0[i];
+                adj_err = std::max(adj_err, std::fabs(out_base->S_adj[j] - expected));
+            }
+            REQUIRE(adj_err < 1e-12);
+
+            double hess_max = 0.0;
+            for (int k = 0; k < (nx + nu) * (nx + nu); ++k)
+                hess_max = std::max(hess_max, std::fabs(out_base->S_hess[k]));
+            REQUIRE(hess_max < 1e-12);
+
+            // 2. Parameter forward sensitivity S_p (nx x np column-major) matches central finite difference
+            double eps = 1e-6;
+            double sp_err = 0.0;
+            for (int j = 0; j < np; ++j)
+            {
+                double p_plus[2] = {p0[0], p0[1]};
+                double p_minus[2] = {p0[0], p0[1]};
+                p_plus[j] += eps;
+                p_minus[j] -= eps;
+                run_dae_solver(schemes[s], stage_counts[s], num_steps, false, true, exploit_si[s],
+                               true, true, x0, p_plus, out_pert_p);
+                double xn_p[2] = {out_pert_p->xn[0], out_pert_p->xn[1]};
+                run_dae_solver(schemes[s], stage_counts[s], num_steps, false, true, exploit_si[s],
+                               true, true, x0, p_minus, out_pert_p);
+                double xn_m[2] = {out_pert_p->xn[0], out_pert_p->xn[1]};
+                for (int i = 0; i < nx; ++i)
+                {
+                    double sp_fd = (xn_p[i] - xn_m[i]) / (2.0 * eps);
+                    sp_err = std::max(sp_err, std::fabs(S_p_base[i + j * nx] - sp_fd));
+                }
+            }
+            REQUIRE(sp_err < 1e-7);
+
+            // 3. Step-0 polynomial interpolation of S_algebraic is finite and within O(h) of exact dz_0 / d(x, u)
+            double salg_err = 0.0;
+            for (int k = 0; k < nz * (nx + nu); ++k)
+                salg_err = std::max(salg_err, std::fabs(out_base->S_algebraic[k] - S_alg_true[k]));
+            REQUIRE(salg_err < 2e-3);
+
+            // 4. exact_z_output=true on dense IRK: exact z(0) even with newton_iter=5,
+            //    identical multi-step xn / S_forw / S_adj / S_hess, and safe when output_z=sens_alg=false
+            if (schemes[s] == GAUSS_LEGENDRE || schemes[s] == GAUSS_RADAU_IIA)
+            {
+                run_dae_solver(schemes[s], stage_counts[s], num_steps, true, true, true,
+                               true, true, x0, p0, out_ez);
+
+                for (int i = 0; i < nx; ++i)
+                    REQUIRE(std::fabs(out_ez->xn[i] - out_base->xn[i]) < 1e-13);
+                for (int k = 0; k < nx * (nx + nu); ++k)
+                    REQUIRE(std::fabs(out_ez->S_forw[k] - out_base->S_forw[k]) < 1e-13);
+                for (int k = 0; k < nx + nu; ++k)
+                    REQUIRE(std::fabs(out_ez->S_adj[k] - out_base->S_adj[k]) < 1e-13);
+                for (int k = 0; k < (nx + nu) * (nx + nu); ++k)
+                    REQUIRE(std::fabs(out_ez->S_hess[k] - out_base->S_hess[k]) < 1e-13);
+                for (int i = 0; i < nz; ++i)
+                    REQUIRE(std::fabs(out_ez->zn[i] - z_true[i]) < 1e-13);
+                for (int k = 0; k < nz * (nx + nu); ++k)
+                    REQUIRE(std::fabs(out_ez->S_algebraic[k] - S_alg_true[k]) < 1e-13);
+
+                // Edge case: exact_z_output=true with output_z=false and sens_algebraic=false
+                run_dae_solver(schemes[s], stage_counts[s], num_steps, true, true, true,
+                               false, false, x0, p0, out_ez);
+                for (int k = 0; k < nx * (nx + nu); ++k)
+                    REQUIRE(std::fabs(out_ez->S_forw[k] - out_base->S_forw[k]) < 1e-13);
+            }
+
+            sim_out_destroy(out_base);
+            sim_out_destroy(out_ez);
+            sim_out_destroy(out_pert_p);
+        }
+    }
+
+    // 5. Verify sim_irk_compute_cost on SDIRK matches GAUSS_LEGENDRE on scalar ODE (nx=1, nu=1, nz=0)
+    SECTION("sdirk_cost_computation")
+    {
+        external_function_opts ext_fun_opts;
+        external_function_opts_set_to_default(&ext_fun_opts);
+        external_function_param_generic ode_fun;
+        ode_fun.fun = &eval_scalar_ode_fun;
+        external_function_param_generic_assign(&ode_fun, calloc(1, external_function_param_generic_calculate_size(&ode_fun, 0, &ext_fun_opts)));
+        external_function_param_generic ode_fun_jac;
+        ode_fun_jac.fun = &eval_scalar_ode_fun_jac;
+        external_function_param_generic_assign(&ode_fun_jac, calloc(1, external_function_param_generic_calculate_size(&ode_fun_jac, 0, &ext_fun_opts)));
+        external_function_param_generic ode_jac;
+        ode_jac.fun = &eval_scalar_ode_jac;
+        external_function_param_generic_assign(&ode_jac, calloc(1, external_function_param_generic_calculate_size(&ode_jac, 0, &ext_fun_opts)));
+        external_function_param_generic ode_hess;
+        ode_hess.fun = &eval_scalar_ode_hess;
+        external_function_param_generic_assign(&ode_hess, calloc(1, external_function_param_generic_calculate_size(&ode_hess, 0, &ext_fun_opts)));
+
+        // NLS residual y(x, u) = [u, x], y_ref = [0, 0], W = diag(3, 2) => L(u, x) = 0.5*(3*u^2 + 2*x^2)
+        auto eval_nls_y_fun_jac = [](void **in, void **out, void *) -> int
+        {
+            const struct blasfeo_dvec *x = (const struct blasfeo_dvec *) in[0];
+            const double *u = (const double *) in[1];
+            struct blasfeo_dvec *res = (struct blasfeo_dvec *) out[0];
+            struct blasfeo_dmat *jac_t = (struct blasfeo_dmat *) out[1];
+            BLASFEO_DVECEL(res, 0) = u[0];
+            BLASFEO_DVECEL(res, 1) = BLASFEO_DVECEL(x, 0);
+            blasfeo_dgese(2, 2, 0.0, jac_t, 0, 0);
+            BLASFEO_DMATEL(jac_t, 0, 0) = 1.0;
+            BLASFEO_DMATEL(jac_t, 1, 1) = 1.0;
+            return 0;
+        };
+        external_function_param_generic nls_y_fun_jac;
+        nls_y_fun_jac.fun = eval_nls_y_fun_jac;
+        external_function_param_generic_assign(&nls_y_fun_jac, calloc(1, external_function_param_generic_calculate_size(&nls_y_fun_jac, 0, &ext_fun_opts)));
+
+        auto compute_integrated_cost = [&](sim_collocation_type colloc, int ns, int num_steps, double *grad_out, double *hess_out)
+        {
+            // Setup NONLINEAR_LS cost capsule (supports add_integrator_stage_cost[_grad_hess])
+            ocp_nlp_cost_config *cost_cfg = ocp_nlp_cost_config_assign(
+                calloc(1, ocp_nlp_cost_config_calculate_size()));
+            ocp_nlp_cost_nls_config_initialize_default(cost_cfg, 0);
+
+            ocp_nlp_cost_dims *cost_dims = (ocp_nlp_cost_dims *) cost_cfg->dims_assign(
+                cost_cfg, calloc(1, cost_cfg->dims_calculate_size(cost_cfg)));
+            int cnx = 1, cnu = 1, cny = 2, cns = 0, cnz = 0;
+            cost_cfg->dims_set(cost_cfg, cost_dims, "nx", &cnx);
+            cost_cfg->dims_set(cost_cfg, cost_dims, "nu", &cnu);
+            cost_cfg->dims_set(cost_cfg, cost_dims, "nz", &cnz);
+            cost_cfg->dims_set(cost_cfg, cost_dims, "ny", &cny);
+            cost_cfg->dims_set(cost_cfg, cost_dims, "ns", &cns);
+
+            void *cost_model = cost_cfg->model_assign(
+                cost_cfg, cost_dims, calloc(1, cost_cfg->model_calculate_size(cost_cfg, cost_dims)));
+            double W_arr[4] = {3.0, 0.0, 0.0, 2.0};
+            double yref[2] = {0.0, 0.0};
+            cost_cfg->model_set(cost_cfg, cost_dims, cost_model, "W", W_arr);
+            cost_cfg->model_set(cost_cfg, cost_dims, cost_model, "y_ref", yref);
+            cost_cfg->model_set(cost_cfg, cost_dims, cost_model, "nls_y_fun_jac", &nls_y_fun_jac);
+
+            void *cost_opts = cost_cfg->opts_assign(
+                cost_cfg, cost_dims, calloc(1, cost_cfg->opts_calculate_size(cost_cfg, cost_dims)));
+            cost_cfg->opts_initialize_default(cost_cfg, cost_dims, cost_opts);
+
+            void *cost_mem = cost_cfg->memory_assign(
+                cost_cfg, cost_dims, cost_opts, calloc(1, cost_cfg->memory_calculate_size(cost_cfg, cost_dims, cost_opts)));
+            void *cost_work = calloc(1, cost_cfg->workspace_calculate_size(cost_cfg, cost_dims, cost_opts));
+            cost_cfg->precompute(cost_cfg, cost_dims, cost_model, cost_opts, cost_mem, cost_work);
+
+            ocp_nlp_cost_capsule *capsule = (ocp_nlp_cost_capsule *) cost_cfg->memory_get(cost_mem, "cost_capsule");
+
+            sim_solver_plan_t plan;
+            plan.sim_solver = IRK;
+            sim_config *config = sim_config_create(plan);
+            void *dims = sim_dims_create(config);
+            int snx = 1, snu = 1, snz = 0;
+            sim_dims_set(config, dims, "nx", &snx);
+            sim_dims_set(config, dims, "nu", &snu);
+            sim_dims_set(config, dims, "nz", &snz);
+
+            void *opts_v = sim_opts_create(config, dims);
+            sim_opts *opts = (sim_opts *) opts_v;
+            config->opts_initialize_default(config, dims, opts);
+            opts->collocation_type = colloc;
+            opts->ns = ns;
+            opts->num_steps = num_steps;
+            opts->newton_iter = 5;
+            opts->jac_reuse = false;
+            opts->sens_forw = true;
+            opts->sens_adj = false;
+            opts->sens_hess = false;
+            opts->cost_computation = true;
+            config->opts_update(config, dims, opts);
+
+            sim_in *in = sim_in_create(config, dims);
+            in->T = 0.2;
+            in->x[0] = 0.0;
+            in->u[0] = 0.5;
+            in->S_forw[0] = 1.0;
+            in->S_forw[1] = 0.0;
+            in->identity_seed = true;
+            sim_in_set(config, dims, in, "impl_ode_fun", &ode_fun);
+            sim_in_set(config, dims, in, "impl_ode_fun_jac_x_xdot_z", &ode_fun_jac);
+            sim_in_set(config, dims, in, "impl_ode_jac_x_xdot_u_z", &ode_jac);
+            sim_in_set(config, dims, in, "impl_ode_hess", &ode_hess);
+
+            sim_solver *solver = sim_solver_create(config, dims, opts, in);
+            sim_solver_set(solver, "cost_capsule_ptr", capsule);
+
+            sim_out *out = sim_out_create(config, dims);
+            REQUIRE(sim_solve(solver, in, out) == 0);
+
+            double *fun_ptr = (double *) cost_cfg->memory_get(cost_mem, "fun");
+            struct blasfeo_dvec *grad_vec = (struct blasfeo_dvec *) cost_cfg->memory_get(cost_mem, "grad");
+            blasfeo_unpack_dvec(2, grad_vec, 0, grad_out, 1);
+            struct blasfeo_dmat *chess = NULL;
+            sim_memory_get(config, dims, solver->mem, "cost_hess", &chess);
+            blasfeo_unpack_dmat(2, 2, chess, 0, 0, hess_out, 2);
+            double val = *fun_ptr;
+
+            sim_out_destroy(out);
+            sim_solver_destroy(solver);
+            sim_in_destroy(in);
+            sim_opts_destroy(opts);
+            sim_dims_destroy(dims);
+            sim_config_destroy(config);
+            free(cost_work);
+            free(cost_mem);
+            free(cost_opts);
+            free(cost_model);
+            free(cost_dims);
+            free(cost_cfg);
+            return val;
+        };
+
+        // Non-equilibrium scalar ODE: xdot = -x + 2*0.5 = -x + 1, x(0) = 0 => x(t) = 1 - exp(-t)
+        double cost_gl = 0.0, grad_gl[2], hess_gl[4];
+        cost_gl = compute_integrated_cost(GAUSS_LEGENDRE, 3, 16, grad_gl, hess_gl);
+
+        // Both SDIRK (ns=5, non-stiffly-accurate) and DIRK (ns=10, stiffly accurate)
+        // must match GAUSS_LEGENDRE on integrated cost, gradient, and Gauss-Newton Hessian.
+        sim_collocation_type dirk_schemes[2] = {SDIRK, DIRK};
+        int dirk_ns[2] = {5, 10};
+        for (int k = 0; k < 2; ++k)
+        {
+            double cost_d = 0.0, grad_d[2], hess_d[4];
+            cost_d = compute_integrated_cost(dirk_schemes[k], dirk_ns[k], 32, grad_d, hess_d);
+            REQUIRE(std::fabs(cost_d - cost_gl) < 1e-3);
+            REQUIRE(std::fabs(grad_d[0] - grad_gl[0]) < 3e-3);
+            REQUIRE(std::fabs(grad_d[1] - grad_gl[1]) < 6e-3);
+            REQUIRE(std::fabs(hess_d[0] - hess_gl[0]) < 6e-3);
+            REQUIRE(std::fabs(hess_d[1] - hess_gl[1]) < 1.5e-2);
+            REQUIRE(std::fabs(hess_d[2] - hess_gl[2]) < 1.5e-2);
+            REQUIRE(std::fabs(hess_d[3] - hess_gl[3]) < 1.5e-2);
+        }
+
+        free(nls_y_fun_jac.ptr_ext_mem);
+        free(ode_fun.ptr_ext_mem);
+        free(ode_fun_jac.ptr_ext_mem);
+        free(ode_jac.ptr_ext_mem);
+        free(ode_hess.ptr_ext_mem);
+    }
+}  // END_TEST_CASE
+

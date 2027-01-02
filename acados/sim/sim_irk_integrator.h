@@ -103,6 +103,9 @@ typedef struct
     //         if ( opts->sens_hess) - array (ns * (nx + nz)) * num_steps, to store all
     //              pivot vectors for dG_dxu
     int *ipiv;  // index of pivot vector
+    // true when a singly-implicit DIRK method factorized only the first diagonal block of dG_dK_ss
+    bool single_lu_factor;
+    bool *single_lu_traj;
 
     // xn_traj, K_traj only available if( opts->sens_adj || opts->sens_hess )
     struct blasfeo_dvec *xn_traj;  // xn trajectory
@@ -154,6 +157,7 @@ typedef struct
     struct blasfeo_dmat *dK_dxu_ss;
     struct blasfeo_dmat *S_forw_ss;
     int *ipiv_ss;
+    bool *single_lu_ss;
 
     // temporary for integral form (present when DIRK collocation scheme used)
     struct blasfeo_dmat *Mxut;  // temporary sz for integral form calculations
