@@ -584,6 +584,19 @@ class AcadosOcpSolver:
         self.nlp_solver = getattr(self.shared_lib, f"{self.ocp.name}_acados_get_nlp_solver")(self.capsule)
 
 
+    def _check_status(self, status: int, fail_on_nonzero_status: bool, print_stats_on_failure: bool) -> None:
+        """Print statistics and raise or warn if ``status`` is nonzero."""
+        if status == 0:
+            return
+        if print_stats_on_failure:
+            self.print_statistics()
+        message = f'AcadosOcpSolver returned status {status} ({status_to_str(status)})'
+        if fail_on_nonzero_status:
+            raise RuntimeError(message)
+        if print_stats_on_failure:
+            warnings.warn(message)
+
+
     def solve_for_x0(self, x0_bar, fail_on_nonzero_status=True, print_stats_on_failure=True):
         """
         Wrapper around `solve()` which sets initial state constraint, solves the OCP, and returns u0.
@@ -593,13 +606,7 @@ class AcadosOcpSolver:
 
         self._status = self.solve()
 
-        if self.status != 0:
-            if print_stats_on_failure:
-                self.print_statistics()
-            if fail_on_nonzero_status:
-                raise RuntimeError(f'AcadosOcpSolver returned status {self.status} ({status_to_str(self.status)})')
-            elif print_stats_on_failure:
-                warnings.warn(f'AcadosOcpSolver returned status {self.status} ({status_to_str(self.status)})')
+        self._check_status(self.status, fail_on_nonzero_status, print_stats_on_failure)
 
         u0 = self.get(0, "u")
         return u0

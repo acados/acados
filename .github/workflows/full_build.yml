@@ -101,6 +101,8 @@ jobs:
         source ${{ github.workspace }}/acadosenv/bin/activate
         pytest test_soft_constraint.py
         pytest test_binary_constraints.py
+        pytest test_dwell_time_constraints.py
+        pytest test_dwell_time_reformulation.py
         pytest test_binary_soft_constraints.py
         pytest test_parametric_nonlinear_constraint_h.py
         pytest test_sim_dae.py
