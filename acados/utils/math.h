@@ -76,6 +76,9 @@ void expm(int row, double *A);
 // Eigendecomposition of matrix A: reads only the lower triangular of A
 void acados_eigen_decomposition(int dim, double *A, double *V, double *d, double *e);
 
+// Same as acados_eigen_decomposition, returning eigenvectors as rows of VT (VT[k*dim + i] = V[i*dim + k])
+void acados_eigen_decomposition_vt(int dim, double *A, double *VT, double *d, double *e);
+
 double minimum_of_doubles(double *x, int n);
 
 // Simple deterministic pseudo-random generator (LCG with the constants of the
