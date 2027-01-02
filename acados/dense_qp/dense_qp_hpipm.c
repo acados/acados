@@ -478,10 +478,10 @@ void dense_qp_hpipm_eval_adj_sens(void *config_, void *param_qp_in_, void *seed,
 
 
 
-void dense_qp_hpipm_memory_reset(void *config, void *qp_in, void *qp_out, void *opts, void *mem, void *work)
+void dense_qp_hpipm_memory_reset(void *config, void *qp_in_, void *qp_out, void *opts, void *mem, void *work)
 {
-    printf("\nerror: dense_qp_hpipm_memory_reset: not implemented yet\n");
-    exit(1);
+    dense_qp_in *qp_in = qp_in_;
+    dense_qp_hpipm_memory_assign(config, qp_in->dim, opts, mem);
 }
 
 void dense_qp_hpipm_solver_get(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_, const char *field, int stage, void* value, int size1, int size2)

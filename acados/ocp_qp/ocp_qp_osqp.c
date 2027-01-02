@@ -1057,10 +1057,10 @@ void ocp_qp_osqp_memory_get(void *config_, void *mem_, const char *field, void* 
 
 void ocp_qp_osqp_memory_reset(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
 {
-    // ocp_qp_in *qp_in = qp_in_;
-    // reset memory
-    printf("acados: reset osqp_mem not implemented.\n");
-    exit(1);
+    ocp_qp_osqp_memory *mem = (ocp_qp_osqp_memory *) mem_;
+
+    ocp_qp_osqp_terminate(config_, mem_, work_);
+    mem->first_run = 1;
 }
 
 
@@ -1172,7 +1172,10 @@ void ocp_qp_osqp_terminate(void *config_, void *mem_, void *work_)
 {
     ocp_qp_osqp_memory *mem = (ocp_qp_osqp_memory *) mem_;
     if (mem->osqp_solver != NULL)
+    {
         osqp_cleanup(mem->osqp_solver);
+        mem->osqp_solver = NULL;
+    }
 }
 
 

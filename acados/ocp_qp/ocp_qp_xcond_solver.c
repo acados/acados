@@ -379,7 +379,15 @@ void ocp_qp_xcond_solver_memory_reset(void *config_, ocp_qp_xcond_solver_dims *d
     ocp_qp_xcond_config *xcond = config->xcond;
     ocp_qp_xcond_solver_opts *opts = opts_;
     ocp_qp_xcond_solver_memory *mem = mem_;
-    // ocp_qp_xcond_solver_workspace *work = work_;
+    ocp_qp_xcond_solver_workspace *work = work_;
+
+    // Free any heap-owned solver state before re-assigning solver_memory
+    // (e.g., OSQP workspace, qpDUNES qpData, DAQP multistage work, Clarabel solver).
+    if (qp_solver->terminate != NULL && mem->solver_memory != NULL)
+    {
+        qp_solver->terminate(qp_solver, mem->solver_memory,
+                             work != NULL ? work->qp_solver_work : NULL);
+    }
 
     void *xcond_qp_dims;
     xcond->dims_get(xcond, dims->xcond_dims, "xcond_dims", &xcond_qp_dims);
@@ -422,10 +430,6 @@ void ocp_qp_xcond_solver_memory_get(void *config_, void *mem_, const char *field
         qp_solver->memory_get(qp_solver, mem->solver_memory, field, value);
     }
     else if (!strcmp(field, "stat"))
-    {
-        qp_solver->memory_get(qp_solver, mem->solver_memory, field, value);
-    }
-    else if (!strcmp(field, "stat_m"))
     {
         qp_solver->memory_get(qp_solver, mem->solver_memory, field, value);
     }
@@ -751,7 +755,11 @@ void ocp_qp_xcond_solver_terminate(void *config_, void *mem_, void *work_)
     ocp_qp_xcond_solver_memory *memory = mem_;
     ocp_qp_xcond_solver_workspace *work = work_;
 
-    qp_solver->terminate(config->qp_solver, memory->solver_memory, work->qp_solver_work);
+    if (qp_solver->terminate != NULL && memory->solver_memory != NULL)
+    {
+        qp_solver->terminate(config->qp_solver, memory->solver_memory,
+                             work != NULL ? work->qp_solver_work : NULL);
+    }
 }
 
 

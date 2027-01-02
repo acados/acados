@@ -336,6 +336,7 @@ void *ocp_qp_qpdunes_memory_assign(void *config_, ocp_qp_dims *dims, void *opts_
     }
 
     // qpDUNES memory allocation
+    mem->qpData.intervals = NULL;
     return_t return_value = qpDUNES_setup(&(mem->qpData), N, nx, nu, nD_ptr, &(opts->options));
     if (return_value != QPDUNES_OK) return NULL;
 
@@ -377,10 +378,16 @@ void ocp_qp_qpdunes_memory_get(void *config_, void *mem_, const char *field, voi
 
 void ocp_qp_qpdunes_memory_reset(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
 {
-    // ocp_qp_in *qp_in = qp_in_;
-    // reset memory
-    printf("acados: reset qpdunes_mem not implemented.\n");
-    exit(1);
+    ocp_qp_qpdunes_memory *mem = (ocp_qp_qpdunes_memory *) mem_;
+
+    ocp_qp_qpdunes_terminate(config_, mem_, work_);
+    mem->firstRun = 1;
+
+    if (qp_in_ != NULL)
+    {
+        ocp_qp_in *qp_in = (ocp_qp_in *) qp_in_;
+        (void) ocp_qp_qpdunes_memory_assign(config_, qp_in->dim, opts_, mem_);
+    }
 }
 
 
@@ -816,8 +823,7 @@ static void fill_in_qp_out(ocp_qp_in *in, ocp_qp_out *out, ocp_qp_qpdunes_memory
 
 void ocp_qp_qpdunes_free_memory(void *mem_)
 {
-    ocp_qp_qpdunes_memory *mem = (ocp_qp_qpdunes_memory *) mem_;
-    qpDUNES_cleanup(&(mem->qpData));
+    ocp_qp_qpdunes_terminate(NULL, mem_, NULL);
 }
 
 
@@ -933,7 +939,11 @@ void ocp_qp_qpdunes_solver_get(void *config_, void *qp_in_, void *qp_out_, void 
 
 void ocp_qp_qpdunes_terminate(void *config_, void *mem_, void *work_)
 {
-    return;
+    ocp_qp_qpdunes_memory *mem = (ocp_qp_qpdunes_memory *) mem_;
+    if (mem->qpData.intervals != NULL)
+    {
+        qpDUNES_cleanup(&(mem->qpData));
+    }
 }
 
 void ocp_qp_qpdunes_config_initialize_default(void *config_)
