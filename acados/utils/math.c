@@ -16,27 +16,15 @@
 #include "acados/utils/types.h"
 
 #if defined(__MABX2__)
-double fmax(double a, double b)
-{
-    return a > b ? a : b;
-}
+double fmax(double a, double b) { return a > b ? a : b; }
 
-int isnan(double x)
-{
-    return x != x;
-}
+int isnan(double x) { return x != x; }
 #endif
 
 #if defined(_DS1104)
-double fmax(double a, double b)
-{
-    return a > b ? a : b;
-}
+double fmax(double a, double b) { return a > b ? a : b; }
 
-int isnan(double x)
-{
-    return x != x;
-}
+int isnan(double x) { return x != x; }
 #endif
 
 void dgemm_nn_3l(int m, int n, int k, double *A, int lda, double *B, int ldb, double *C, int ldc)
@@ -809,9 +797,60 @@ void expm(int row, double *A)
 
 
 
-static double hypot2(double x, double y)
+static inline double hypot2(double x, double y)
 {
-    return sqrt(x*x + y*y);
+    double s = x * x + y * y;
+    if (s > 1e-200 && s < 1e200)
+    {
+        return sqrt(s);
+    }
+    double ax = fabs(x);
+    double ay = fabs(y);
+    if (ax < ay)
+    {
+        double tmp = ax;
+        ax = ay;
+        ay = tmp;
+    }
+    if (ax == 0.0)
+    {
+        return 0.0;
+    }
+    double r = ay / ax;
+    return ax * sqrt(1.0 + r * r);
+}
+
+
+
+static void transpose_square_inplace(int dim, double *A)
+{
+    const int block = 8;
+    for (int ii = 0; ii < dim; ii += block)
+    {
+        int imax = ii + block < dim ? ii + block : dim;
+        for (int i = ii; i < imax; i++)
+        {
+            for (int j = i + 1; j < imax; j++)
+            {
+                double tmp = A[j * dim + i];
+                A[j * dim + i] = A[i * dim + j];
+                A[i * dim + j] = tmp;
+            }
+        }
+        for (int jj = imax; jj < dim; jj += block)
+        {
+            int jmax = jj + block < dim ? jj + block : dim;
+            for (int j = jj; j < jmax; j++)
+            {
+                for (int i = ii; i < imax; i++)
+                {
+                    double tmp = A[j * dim + i];
+                    A[j * dim + i] = A[i * dim + j];
+                    A[i * dim + j] = tmp;
+                }
+            }
+        }
+    }
 }
 
 
@@ -890,10 +929,11 @@ static void tred2(int dim, double *V, double *d, double *e)
                 }
                 e[j] = g;
             }
+            double scale_h = scale * h;
             f = 0.0;
             for (j = 0; j < i; j++)
             {
-                e[j] /= h;
+                e[j] /= scale_h;
                 f += e[j] * d[j];
             }
             hh = f / (h + h);
@@ -907,7 +947,7 @@ static void tred2(int dim, double *V, double *d, double *e)
                 g = e[j];
                 for (k = j; k <= i - 1; k++)
                 {
-                    V[k * dim + j] -= (f * e[k] + g * d[k]);
+                    V[k * dim + j] -= scale * (f * e[k] + g * d[k]);
                 }
                 d[j] = V[(i - 1) * dim + j];
                 V[i * dim + j] = 0.0;
@@ -916,41 +956,49 @@ static void tred2(int dim, double *V, double *d, double *e)
         d[i] = h;
     }
 
-    /* Accumulate transformations. */
+    /* Accumulate transformations in transposed (VT) layout so Householder vectors
+     * and matrix rows are contiguous with unit stride, and tql2 can follow without
+     * an extra transpose. */
+
+    transpose_square_inplace(dim, V);
 
     for (i = 0; i < dim - 1; i++)
     {
-        V[(dim - 1) * dim + i] = V[i * dim + i];
-        V[i * dim + i] = 1.0;
+        double *vi = V + i * dim;
+        double *vi1 = V + (i + 1) * dim;
+        vi[dim - 1] = vi[i];
+        vi[i] = 1.0;
         h = d[i + 1];
         if (h != 0.0)
         {
             for (k = 0; k <= i; k++)
             {
-                d[k] = V[k * dim + i + 1] / h;
+                d[k] = vi1[k] / h;
             }
             for (j = 0; j <= i; j++)
             {
+                double *vj = V + j * dim;
                 g = 0.0;
                 for (k = 0; k <= i; k++)
                 {
-                    g += V[k * dim + i + 1] * V[k * dim + j];
+                    g += d[k] * vj[k];
                 }
+                g *= h;
                 for (k = 0; k <= i; k++)
                 {
-                    V[k * dim + j] -= g * d[k];
+                    vj[k] -= g * d[k];
                 }
             }
         }
         for (k = 0; k <= i; k++)
         {
-            V[k * dim + i + 1] = 0.0;
+            vi1[k] = 0.0;
         }
     }
     for (j = 0; j < dim; j++)
     {
-        d[j] = V[(dim - 1) * dim + j];
-        V[(dim - 1) * dim + j] = 0.0;
+        d[j] = V[j * dim + dim - 1];
+        V[j * dim + dim - 1] = 0.0;
     }
     if (dim > 0)
     {
@@ -961,14 +1009,21 @@ static void tred2(int dim, double *V, double *d, double *e)
 
 
 
-/* Symmetric tridiagonal QL algorithm. */
-static void tql2(int dim, double *V, double *d, double *e)
+/* Symmetric tridiagonal QL algorithm.
+ * Operates in-place on VT (dim x dim row-major) where row i holds eigenvector i,
+ * so all Givens rotations access contiguous memory with unit stride. */
+static void tql2(int dim, double *VT, double *d, double *e)
 {
     /*  This is derived from the Algol procedures tql2, by
     Bowdler, Martin, Reinsch, and Wilkinson, Handbook for
     Auto. Comp., Vol.ii-Linear Algebra, and the corresponding
     Fortran subroutine in EISPACK. */
     // http://www.netlib.org/eispack/tql2.f
+
+    if (dim <= 0)
+    {
+        return;
+    }
 
     int i, m, l, k;
     double g, p, r, dl1, h, f, tst1, eps;
@@ -989,7 +1044,7 @@ static void tql2(int dim, double *V, double *d, double *e)
 
         tst1 = fmax(tst1, fabs(d[l]) + fabs(e[l]));
         m = l;
-        while (m < dim-1)
+        while (m < dim - 1)
         {
             if (fabs(e[m]) <= eps * tst1)
             {
@@ -1010,14 +1065,24 @@ static void tql2(int dim, double *V, double *d, double *e)
                 /* Compute implicit shift */
 
                 g = d[l];
-                p = (d[l + 1] - g) / (2.0 * e[l]);
+                double diff = d[l + 1] - g;
+                p = diff / (2.0 * e[l]);
                 r = hypot2(p, 1.0);
-                if (p < 0)
+                if (p < 0.0)
                 {
                     r = -r;
                 }
-                d[l] = e[l] / (p + r);
-                d[l + 1] = e[l] * (p + r);
+                if (isfinite(p + r))
+                {
+                    d[l] = e[l] / (p + r);
+                    d[l + 1] = e[l] * (p + r);
+                }
+                else
+                {
+                    // Asymptotic limit when |p| overflows: p + r ~= diff / e[l]
+                    d[l] = (e[l] / diff) * (0.5 * e[l]);
+                    d[l + 1] = diff;
+                }
                 dl1 = d[l + 1];
                 h = g - d[l];
                 for (i = l + 2; i < dim; i++)
@@ -1044,27 +1109,37 @@ static void tql2(int dim, double *V, double *d, double *e)
                     h = c * p;
                     r = hypot2(p, e[i]);
                     e[i + 1] = s * r;
-                    s = e[i] / r;
-                    c = p / r;
+                    if (r == 0.0)
+                    {
+                        s = 0.0;
+                        c = 1.0;
+                    }
+                    else
+                    {
+                        s = e[i] / r;
+                        c = p / r;
+                    }
                     p = c * d[i] - s * g;
                     d[i + 1] = h + s * (c * g + s * d[i]);
 
-                    /* Accumulate transformation. */
+                    /* Accumulate transformation (unit-stride across k). */
 
+                    double *restrict vi = VT + i * dim;
+                    double *restrict vi1 = VT + (i + 1) * dim;
                     for (k = 0; k < dim; k++)
                     {
-                        h = V[k * dim + i + 1];
-                        V[k * dim + i + 1] = s * V[k * dim + i] + c * h;
-                        V[k * dim + i] = c * V[k * dim + i] - s * h;
+                        h = vi1[k];
+                        vi1[k] = s * vi[k] + c * h;
+                        vi[k] = c * vi[k] - s * h;
                     }
                 }
-                p = -s * s2 * c3 * el1 * e[l] / dl1;
+                p = (dl1 != 0.0) ? (-s * s2 * c3 * (el1 / dl1) * e[l]) : 0.0;
                 e[l] = s * p;
                 d[l] = c * p;
 
                 /* Check for convergence. */
 
-            } while (fabs(e[l]) > eps * tst1 && iter < 20); /* (Check iteration count here.) */
+            } while (fabs(e[l]) > eps * tst1 && iter < 40); /* (Check iteration count here.) */
         }
         d[l] = d[l] + f;
         e[l] = 0.0;
@@ -1072,22 +1147,40 @@ static void tql2(int dim, double *V, double *d, double *e)
 }
 
 
+void acados_eigen_decomposition_vt(int dim, double *A, double *VT, double *d, double *e)
+{
+    if (dim <= 0)
+    {
+        return;
+    }
+
+    // copy lower triangular of A (column-major: j <= i, i.e. A[j*dim + i]) into symmetric VT
+    for (int i = 0; i < dim; i++)
+    {
+        for (int j = 0; j <= i; j++)
+        {
+            double aij = A[j * dim + i];
+            VT[i * dim + j] = aij;
+            VT[j * dim + i] = aij;
+        }
+    }
+
+    tred2(dim, VT, d, e);
+    tql2(dim, VT, d, e);
+
+    return;
+}
+
+
 void acados_eigen_decomposition(int dim, double *A, double *V, double *d, double *e)
 {
-    int i, j;
-    double aij;
+    if (dim <= 0)
+    {
+        return;
+    }
 
-    // copy lower triangular of A into lower and upper of V
-    for (i=0; i<dim; i++)
-        for (j=0; j<=i; j++)
-        {
-            aij = A[j*dim+i];
-            V[i*dim+j] = aij;
-            V[j*dim+i] = aij;
-        }
-
-    tred2(dim, V, d, e);
-    tql2(dim, V, d, e);
+    acados_eigen_decomposition_vt(dim, A, V, d, e);
+    transpose_square_inplace(dim, V);
 
     return;
 }
@@ -1096,25 +1189,21 @@ void acados_eigen_decomposition(int dim, double *A, double *V, double *d, double
 void compute_gershgorin_max_abs_eig_estimate(int n, struct blasfeo_dmat *A, double *out)
 {
     double max_abs_eig = 0.0;
-    double r_i, lam, rho, a;
     for (int ii = 0; ii < n; ii++)
     {
-        r_i = 0.0;
-        for (int jj = 0; jj < n; jj++)
+        double r_i = 0.0;
+        for (int jj = 0; jj < ii; jj++)
         {
-            if (ii > jj)
-            {
-                r_i += fabs(BLASFEO_DMATEL(A, ii, jj));
-            }
-            else if (ii < jj)
-            {
-                // read from lower triangular
-                r_i += fabs(BLASFEO_DMATEL(A, jj, ii));
-            }
+            r_i += fabs(BLASFEO_DMATEL(A, ii, jj));
         }
-        a = BLASFEO_DMATEL(A, ii, ii);
-        lam = a - r_i;
-        rho = a + r_i;
+        for (int jj = ii + 1; jj < n; jj++)
+        {
+            // read from lower triangular
+            r_i += fabs(BLASFEO_DMATEL(A, jj, ii));
+        }
+        double a = BLASFEO_DMATEL(A, ii, ii);
+        double lam = a - r_i;
+        double rho = a + r_i;
         max_abs_eig = fmax(max_abs_eig, fmax(fabs(lam), fabs(rho)));
     }
     *out = max_abs_eig;
@@ -1124,24 +1213,20 @@ void compute_gershgorin_min_eig_estimate(int n, struct blasfeo_dmat *A, double *
 {
     // returns a lower bound for the minimum eigenvalue of A
     double lam = ACADOS_INFTY;
-    double a, r_i, lam_i;
     for (int ii = 0; ii < n; ii++)
     {
-        r_i = 0.0;
-        for (int jj = 0; jj < n; jj++)
+        double r_i = 0.0;
+        for (int jj = 0; jj < ii; jj++)
         {
-            if (ii > jj)
-            {
-                r_i += fabs(BLASFEO_DMATEL(A, ii, jj));
-            }
-            else if (ii < jj)
-            {
-                // read from lower triangular
-                r_i += fabs(BLASFEO_DMATEL(A, jj, ii));
-            }
+            r_i += fabs(BLASFEO_DMATEL(A, ii, jj));
         }
-        a = BLASFEO_DMATEL(A, ii, ii);
-        lam_i = a - r_i;
+        for (int jj = ii + 1; jj < n; jj++)
+        {
+            // read from lower triangular
+            r_i += fabs(BLASFEO_DMATEL(A, jj, ii));
+        }
+        double a = BLASFEO_DMATEL(A, ii, ii);
+        double lam_i = a - r_i;
         lam = MIN(lam, lam_i);
     }
     *out = lam;
@@ -1178,8 +1263,7 @@ void neville_algorithm(double xx, int n, double *x, double *Q, double *out)
     {
         for (int j = 0; j < i; j++)
         {
-            Q[j] = (xx - x[j]) * Q[j + 1] -
-                   (xx - x[j + n - i + 1]) * Q[j];
+            Q[j] = (xx - x[j]) * Q[j + 1] - (xx - x[j + n - i + 1]) * Q[j];
             Q[j] = Q[j] / (x[j + n - i + 1] - x[j]);
         }
     }

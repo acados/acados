@@ -129,6 +129,7 @@ set(TEST_DENSE_QP_SRC
 )
 
 set(TEST_REG_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/ocp_nlp/test_reg_common.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ocp_nlp/test_reg_convexify.cpp
 )
 
