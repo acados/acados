@@ -643,19 +643,28 @@ void dense_qp_unstack_slacks(dense_qp_out *in, dense_qp_in *qp_out, dense_qp_out
     int *idxs_rev = qp_out->idxs_rev;
 
     int nv2 = in->dim->nv;
-    // int ne2 = in->dim->ne;
+    int ne2 = in->dim->ne;
     int nb2 = in->dim->nb;
     int ng2 = in->dim->ng;
+    int ns2 = in->dim->ns;
 
-    int nsb, nsg;
-    dense_qp_stack_slacks_recover_nsb_nsg_from_idxs_rev(in->dim, idxs_rev, &nsb, &nsg);
+    int nsb = 0, nsg = 0;
+    if (ns > 0)
+    {
+        dense_qp_stack_slacks_recover_nsb_nsg_from_idxs_rev(qp_out->dim, idxs_rev, &nsb, &nsg);
+    }
 
     UNUSED(nsb);
+    UNUSED(nsg);
     UNUSED(nv2);
+    UNUSED(ne2);
+    UNUSED(ns2);
 
     assert(nv2 == nv+2*ns && "Dimensions are wrong!");
+    assert(ne2 == ne && "Dimensions are wrong!");
     assert(nb2 == nb-nsb+2*ns && "Dimensions are wrong!");
-    assert(ng2 == 2*ng+2*nsb && "Dimensions are wrong!");
+    assert(ng2 == ng+nsb && "Dimensions are wrong!");
+    assert(ns2 == 0 && "Dimensions are wrong!");
 
     // inequality constraints multipliers and slacks
     if (ns > 0)
@@ -672,7 +681,7 @@ void dense_qp_unstack_slacks(dense_qp_out *in, dense_qp_in *qp_out, dense_qp_out
             BLASFEO_DVECEL(out->v, ii) = 1.0;
         }
 
-        int col_b = 2*ng;
+        int col_b = ng;
 //        for (int ii = 0; ii < ns; ii++)
 //        {
 //            int js = idxs[ii];
@@ -745,6 +754,13 @@ void dense_qp_unstack_slacks(dense_qp_out *in, dense_qp_in *qp_out, dense_qp_out
         // equality constraints multipliers
         blasfeo_dveccp(ne, in->pi, 0, out->pi, 0);
 
+    }
+    else
+    {
+        blasfeo_dveccp(nv, in->v, 0, out->v, 0);
+        blasfeo_dveccp(ne, in->pi, 0, out->pi, 0);
+        blasfeo_dveccp(2*nb+2*ng, in->lam, 0, out->lam, 0);
+        blasfeo_dveccp(2*nb+2*ng, in->t, 0, out->t, 0);
     }
 
     return;
