@@ -15,6 +15,10 @@ if(ACADOS_OCTAVE)
     add_test(NAME octave_test_dim_check
         COMMAND "${CMAKE_COMMAND}" -E chdir ${PROJECT_SOURCE_DIR}/examples/acados_matlab_octave/test
         octave --no-gui --no-window-system ./run_test_dim_check.m)
+    # constraint detection test
+    add_test(NAME octave_test_detect_constraints
+        COMMAND "${CMAKE_COMMAND}" -E chdir ${PROJECT_SOURCE_DIR}/examples/acados_matlab_octave/test
+        octave --no-gui --no-window-system ./test_detect_constraints.m)
 
     # SIM
     add_test(NAME octave_test_sim_forw

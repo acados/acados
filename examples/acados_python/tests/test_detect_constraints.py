@@ -13,7 +13,7 @@ from acados_template.mpc_utils import detect_constraint_structure
 import casadi as ca
 import numpy as np
 import pytest
-from acados_template import AcadosOcp, AcadosOcpSolver
+from acados_template import ACADOS_INFTY, AcadosModel, AcadosOcp, AcadosOcpConstraints, AcadosOcpSolver
 
 
 def solve_ocp(constr_to_test: str):
@@ -115,3 +115,33 @@ def test_detected_constraint_structure_matches_bounds(constraint_type):
 
     np.testing.assert_allclose(sim_x, sim_x_reference, atol=1e-6, rtol=0)
     np.testing.assert_allclose(sim_u, sim_u_reference, atol=1e-6, rtol=0)
+
+
+def test_detected_constraints_keep_offsets_and_signs():
+    """
+    The bounds of h are shifted by the constant part of the linear constraints, and swapped for negative coefficients.
+    """
+    x = ca.SX.sym("x", 3)
+    u = ca.SX.sym("u", 2)
+    model = AcadosModel()
+    model.x, model.u = x, u
+    model.con_h_expr = ca.vertcat(2*x[1] + 1, 3 - x[0], -4*u[1] - 2, x[0] - x[2] + u[0] + 5, 1 - x[2], x[0]**2 + 1)
+
+    constraints = AcadosOcpConstraints()
+    constraints.lh = np.array([-1, -2, -6, 1, -ACADOS_INFTY, 0])
+    constraints.uh = np.array([5, 4, 10, 7, 8, 2])
+    detect_constraint_structure(model, constraints, "path")
+
+    np.testing.assert_array_equal(constraints.idxbx, [1, 0, 2])
+    np.testing.assert_allclose(constraints.lbx, [-1, -1, -7])
+    np.testing.assert_allclose(constraints.ubx, [2, 5, ACADOS_INFTY])
+    np.testing.assert_array_equal(constraints.idxbu, [1])
+    np.testing.assert_allclose(constraints.lbu, [-3])
+    np.testing.assert_allclose(constraints.ubu, [1])
+    np.testing.assert_allclose(constraints.C, [[1, 0, -1]])
+    np.testing.assert_allclose(constraints.D, [[1, 0]])
+    np.testing.assert_allclose(constraints.lg, [-4])
+    np.testing.assert_allclose(constraints.ug, [2])
+    assert model.con_h_expr.shape == (1, 1)
+    np.testing.assert_allclose(constraints.lh, [0])
+    np.testing.assert_allclose(constraints.uh, [2])
