@@ -1144,16 +1144,21 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
 
         precompute_in.x = work->x_zero;
         precompute_in.u = work->u_zero;
-        memset(in->S_forw, 0, nx * (nx + nu) * sizeof(double));
-        for (int jj = 0; jj < nx; jj++)
-            in->S_forw[jj * (nx + 1)] = 1.0;
-
+        precompute_in.S_forw = NULL;
+        precompute_in.S_adj = NULL;
         precompute_in.identity_seed = true;
         precompute_opts.sens_forw = true;
+        precompute_opts.sens_adj = false;
+        precompute_opts.sens_hess = false;
         if (nz > 0)
         {
             precompute_opts.sens_algebraic = true;
             precompute_opts.output_z = true;
+        }
+        else
+        {
+            precompute_opts.sens_algebraic = false;
+            precompute_opts.output_z = false;
         }
         status = sim_gnsf(config_, &precompute_in, out, &precompute_opts, mem_, work_);
         if (status != ACADOS_SUCCESS)
@@ -1162,8 +1167,11 @@ int sim_gnsf_precompute(void *config_, sim_in *in, sim_out *out, void *opts_, vo
         // Store the affine offsets separately from the sensitivity matrices.
         for (int ii = 0; ii < nx; ii++)
             blasfeo_dvecin1(out->xn[ii], &mem->x_offset, ii);
-        for (int ii = 0; ii < nz; ii++)
-            blasfeo_dvecin1(out->zn[ii], &mem->z_offset, ii);
+        if (out->zn != NULL)
+        {
+            for (int ii = 0; ii < nz; ii++)
+                blasfeo_dvecin1(out->zn[ii], &mem->z_offset, ii);
+        }
     }
     mem->first_call = false;
 
@@ -2328,8 +2336,11 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
         // xf = x_0 + S_forw_x * x0 + S_forw_u * u0;
         blasfeo_dgemv_n(nx, nx, 1.0, S_forw, 0, 0, x0_traj, 0, 0.0,
                         x0_traj, 0, x0_traj, nx * num_steps);
-        blasfeo_dgemv_n(nx, nu, 1.0, S_forw, 0, nx, u0, 0, 1.0,
-                        x0_traj, nx * num_steps, x0_traj, nx * num_steps);
+        if (nu > 0)
+        {
+            blasfeo_dgemv_n(nx, nu, 1.0, S_forw, 0, nx, u0, 0, 1.0,
+                            x0_traj, nx * num_steps, x0_traj, nx * num_steps);
+        }
 
         if (opts->sens_forw)
         {
@@ -2342,10 +2353,10 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 
                 // S_forw_new_x = S_forw_x * dxf_dx
                 blasfeo_dgemm_nn(nx, nx, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, 0, 0.0, S_forw_new, 0, 0,
-                                        S_forw_new, 0, 0);
-                // S_forw_new_u = S_forw_x * S_forw_new_u + dxf_du
-                blasfeo_dgemm_nn(nx, nu, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, nx, 1.0, S_forw_new, 0, nx,
-                                    S_forw_new, 0, nx);
+                                 S_forw_new, 0, 0);
+                // S_forw_new_u = S_forw_x * dxf_du + S_forw_u
+                blasfeo_dgemm_nn(nx, nu, nx, 1.0, S_forw, 0, 0, dxf_dwn, 0, nx, 1.0, S_forw, 0, nx,
+                                 S_forw_new, 0, nx);
             }
             else
             {
@@ -2355,14 +2366,21 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
 
         if (opts->sens_adj)
         {
-            blasfeo_dvecsc(nx, 0.0, lambda, 0);
-            blasfeo_dgemv_t(nx, nx + nu, 1.0, S_forw, 0, 0, lambda_old, 0, 1.0, lambda, 0, lambda, 0);
+            blasfeo_dgemv_t(nx, nx, 1.0, S_forw, 0, 0, lambda_old, 0, 0.0, lambda, 0, lambda, 0);
+            if (nu > 0)
+            {
+                blasfeo_dgemv_t(nx, nu, 1.0, S_forw, 0, nx, lambda_old, 0, 1.0, lambda_old, nx,
+                                lambda, nx);
+            }
         }
 
-        if (opts->output_z || opts->sens_algebraic)
+        if ((opts->output_z || opts->sens_algebraic) && nz > 0)
         {
             blasfeo_dgemv_n(nz, nx, 1.0, S_algebraic, 0, 0, x0_traj, 0, 0.0, z0, 0, z0, 0);
-            blasfeo_dgemv_n(nz, nu, 1.0, S_algebraic, 0, nx, u0, 0, 1.0, z0, 0, z0, 0);
+            if (nu > 0)
+            {
+                blasfeo_dgemv_n(nz, nu, 1.0, S_algebraic, 0, nx, u0, 0, 1.0, z0, 0, z0, 0);
+            }
         }
 
         // S_algebraic available already..
@@ -2372,9 +2390,17 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
         // pack seed into S_forw, permute
         if (opts->sens_forw)
         {
-            blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, S_forw, 0, 0);
-            blasfeo_drowpe(nx, ipiv_x, nx + nu, S_forw, 0, 0);
-            blasfeo_dcolpe(nx, ipiv_x, nx, S_forw, 0, 0);
+            if (in->identity_seed)
+            {
+                blasfeo_dgese(nx, nx + nu, 0.0, S_forw, 0, 0);
+                blasfeo_ddiare(nx, 1.0, S_forw, 0, 0);
+            }
+            else
+            {
+                blasfeo_pack_dmat(nx, nx + nu, &in->S_forw[0], nx, S_forw, 0, 0);
+                blasfeo_drowpe(nx, ipiv_x, nx + nu, S_forw, 0, 0);
+                blasfeo_dcolpe(nx, ipiv_x, nx, S_forw, 0, 0);
+            }
         }
 
         // initialize vv for first step, for further steps initialize with last vv value in step loop
@@ -2688,10 +2714,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                                     &yy_traj[ss], 0);
                     // set J_r_vv to unit matrix
                     blasfeo_dgese(nvv, nvv, 0.0, J_r_vv, 0, 0);
-                    for (int ii = 0; ii < nvv; ii++)
-                    {
-                        blasfeo_dgein1(1.0, J_r_vv, ii, ii);
-                    }
+                    blasfeo_ddiare(nvv, 1.0, J_r_vv, 0, 0);
 
                     for (int ii = 0; ii < num_stages; ii++)
                     {                                      //
@@ -2940,6 +2963,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     blasfeo_dgead(nx2, nu, b_dt[ii], dK2_du, ii * nxz2, 0, dPsi_du, nx1, 0);
                 }
 
+                blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
                 if (nx1 > 0 || nz1 > 0)
                 {
                     // evaluate jacobian of residual function
@@ -2948,10 +2972,7 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                                     &yy_traj[ss], 0);
                     // set J_r_vv to unit matrix
                     blasfeo_dgese(nvv, nvv, 0.0, J_r_vv, 0, 0);
-                    for (int ii = 0; ii < nvv; ii++)
-                    {
-                        blasfeo_dgein1(1.0, J_r_vv, ii, ii);
-                    }
+                    blasfeo_ddiare(nvv, 1.0, J_r_vv, 0, 0);
                     for (int ii = 0; ii < num_stages; ii++)
                     {
                         y_in.xi = ii * ny;  // set input of phi
@@ -2992,18 +3013,20 @@ int sim_gnsf(void *config, sim_in *in, sim_out *out, void *args, void *mem_, voi
                     out->info->LAtime += acados_toc(&la_timer);
                 }
 
-                blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
                 blasfeo_dgemv_t(nx, nu, 1.0, dPsi_du, 0, 0, lambda_old, 0, 1.0, lambda_old, nx,
                                 lambda, nx);  // update lambda_u
 
                 blasfeo_dvecsc(nx, 0.0, lambda, 0);
                 blasfeo_dgemv_t(nx, nx, 1.0, dPsi_dx, 0, 0, lambda_old, 0, 1.0, lambda, 0,
                                 lambda, 0);
-                blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
-                blasfeo_dgemv_t(nvv, nx1, -1.0, J_r_x1u, 0, 0, res_val, 0, 1.0, lambda_old, 0,
-                                lambda, 0);
-                blasfeo_dgemv_t(nvv, nu, -1.0, J_r_x1u, 0, nx1, res_val, 0, 1.0, lambda_old, nx,
-                                lambda, nx);
+                if (nx1 > 0 || nz1 > 0)
+                {
+                    blasfeo_dveccp(nx + nu, lambda, 0, lambda_old, 0);
+                    blasfeo_dgemv_t(nvv, nx1, -1.0, J_r_x1u, 0, 0, res_val, 0, 1.0, lambda_old, 0,
+                                    lambda, 0);
+                    blasfeo_dgemv_t(nvv, nu, -1.0, J_r_x1u, 0, nx1, res_val, 0, 1.0, lambda_old, nx,
+                                    lambda, nx);
+                }
             }
         }
     }

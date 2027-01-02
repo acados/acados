@@ -21,9 +21,12 @@
 #include "test/test_utils/eigen.h"
 #include "catch/include/catch.hpp"
 #include "blasfeo_d_aux_ext_dep.h"
+#include "blasfeo_d_aux.h"
+#include "blasfeo_d_blas.h"
 
 // acados
 #include "acados/sim/sim_common.h"
+#include "acados/sim/sim_gnsf.h"
 #include "acados/utils/external_function_generic.h"
 #include "acados/utils/math.h"
 
@@ -687,3 +690,262 @@ TEST_CASE("crane_dae_example", "[integrators]")
     external_function_casadi_free(&get_matrices_fun);
 
 }  // END_TEST_CASE
+
+
+static void quadratic_f_lo_eval(void *fun, ext_fun_arg_t *type_in, void **in,
+                                ext_fun_arg_t *type_out, void **out)
+{
+    (void) fun;
+    (void) type_in;
+    blasfeo_dvec *u = (blasfeo_dvec *) in[3];
+    double u0 = blasfeo_dvecex1(u, 0);
+
+    blasfeo_dvec_args *val_arg = (blasfeo_dvec_args *) out[0];
+    blasfeo_dmat_args *jac_arg = (blasfeo_dmat_args *) out[1];
+
+    blasfeo_dvecin1(0.5 * u0 * u0, val_arg->x, val_arg->xi + 0);
+    blasfeo_dvecin1(0.3 * u0 * u0, val_arg->x, val_arg->xi + 1);
+
+    blasfeo_dgese(2, 1, 0.0, jac_arg->A, jac_arg->ai, jac_arg->aj);
+    blasfeo_dgein1(1.0 * u0, jac_arg->A, jac_arg->ai + 0, jac_arg->aj + 0);
+    blasfeo_dgein1(0.6 * u0, jac_arg->A, jac_arg->ai + 1, jac_arg->aj + 0);
+}
+
+
+TEST_CASE("gnsf_purely_linear_precompute_and_sensitivities", "[integrators]")
+{
+    sim_solver_plan_t plan;
+    plan.sim_solver = GNSF;
+
+    sim_config *config = sim_config_create(plan);
+    void *dims = sim_dims_create(config);
+
+    int nx = 2, nu = 2, nz = 1;
+    int nx1 = 0, nz1 = 0, nout = 0, ny = 0, nuhat = 0;
+    sim_dims_set(config, dims, "nx", &nx);
+    sim_dims_set(config, dims, "nu", &nu);
+    sim_dims_set(config, dims, "nz", &nz);
+    sim_dims_set(config, dims, "nx1", &nx1);
+    sim_dims_set(config, dims, "nz1", &nz1);
+    sim_dims_set(config, dims, "nout", &nout);
+    sim_dims_set(config, dims, "ny", &ny);
+    sim_dims_set(config, dims, "nuhat", &nuhat);
+
+    sim_opts *opts = (sim_opts *) sim_opts_create(config, dims);
+    opts->ns = 3;
+    opts->num_steps = 4;
+    opts->sens_forw = true;
+    opts->sens_adj = true;
+    opts->sens_algebraic = true;
+    opts->output_z = true;
+    config->opts_update(config, dims, opts);
+
+    sim_in *in = sim_in_create(config, dims);
+    sim_out *out = sim_out_create(config, dims);
+    sim_solver *solver = sim_solver_create(config, dims, opts, in);
+
+    in->T = 0.1;
+    gnsf_model *model = (gnsf_model *) in->model;
+    double A_LO[6] = {-0.5, -0.1, 0.7, 0.2, -0.4, 0.3};
+    double B_LO[6] = {0.3, 0.2, 0.25, -0.1, 0.5, -0.4};
+    double E_LO[9] = {1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    double c_LO[3] = {0.15, -0.08, 0.22};
+    int ipiv_x[2] = {0, 1};
+    int ipiv_z[1] = {0};
+
+    model->auto_import_gnsf = false;
+    model->nontrivial_f_LO = false;
+    model->purely_linear = true;
+    model->A_LO = A_LO;
+    model->B_LO = B_LO;
+    model->E_LO = E_LO;
+    model->c_LO = c_LO;
+    model->ipiv_x = ipiv_x;
+    model->ipiv_z = ipiv_z;
+
+    // Precompute must not mutate caller's S_forw or read S_forw/S_adj.
+    double sentinel_S_forw[8] = {11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0};
+    for (int i = 0; i < 8; i++) in->S_forw[i] = sentinel_S_forw[i];
+
+    REQUIRE(config->precompute(config, in, out, opts, solver->mem, solver->work) == ACADOS_SUCCESS);
+    for (int i = 0; i < 8; i++)
+    {
+        REQUIRE(in->S_forw[i] == Approx(sentinel_S_forw[i]).margin(1e-15));
+    }
+
+    double x0[2] = {0.4, -0.6};
+    double u0[2] = {-0.2, 0.35};
+    in->x = x0;
+    in->u = u0;
+
+    // First call with identity seed establishes the exact state-transition Jacobian.
+    double id_seed[8] = {1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0};
+    for (int i = 0; i < 8; i++) in->S_forw[i] = id_seed[i];
+    double adj_id[4] = {1.0, 0.0, 0.0, 0.0};
+    for (int i = 0; i < 4; i++) in->S_adj[i] = adj_id[i];
+    in->identity_seed = false;
+    REQUIRE(config->evaluate(config, in, out, opts, solver->mem, solver->work) == ACADOS_SUCCESS);
+
+    double S_base[8];
+    for (int i = 0; i < 8; i++) S_base[i] = out->S_forw[i];
+
+    // Second call with a non-identity forward seed (nonzero dx0/dx and dx0/du)
+    // and nonzero control adjoint seed.
+    double custom_seed[8] = {2.0, 0.5, -0.3, 3.0, 0.4, -0.2, 0.1, 0.6};
+    for (int i = 0; i < 8; i++) in->S_forw[i] = custom_seed[i];
+    double custom_adj[4] = {0.7, -0.5, 1.5, -2.0};
+    for (int i = 0; i < 4; i++) in->S_adj[i] = custom_adj[i];
+
+    REQUIRE(config->evaluate(config, in, out, opts, solver->mem, solver->work) == ACADOS_SUCCESS);
+    REQUIRE(out->info->ADtime == 0.0);
+    REQUIRE(out->info->LAtime == 0.0);
+
+    for (int row = 0; row < 2; row++)
+    {
+        for (int col = 0; col < 2; col++)
+        {
+            double expected_x = 0.0;
+            for (int k = 0; k < 2; k++) expected_x += S_base[row + k * 2] * custom_seed[k + col * 2];
+            REQUIRE(out->S_forw[row + col * 2] == Approx(expected_x).margin(1e-12));
+
+            double expected_u = S_base[row + (col + 2) * 2];
+            for (int k = 0; k < 2; k++)
+                expected_u += S_base[row + k * 2] * custom_seed[k + (col + 2) * 2];
+            REQUIRE(out->S_forw[row + (col + 2) * 2] == Approx(expected_u).margin(1e-12));
+        }
+    }
+    for (int j = 0; j < 4; j++)
+    {
+        double expected = 0.0;
+        for (int k = 0; k < 2; k++) expected += S_base[k + j * 2] * custom_adj[k];
+        if (j >= 2) expected += custom_adj[j];
+        REQUIRE(out->S_adj[j] == Approx(expected).margin(1e-12));
+    }
+
+    // Third call with a different forward seed verifies no stale S_forw_new accumulation.
+    double custom_seed2[8] = {0.5, -1.0, 1.2, 0.8, -0.7, 0.9, 0.3, -0.4};
+    for (int i = 0; i < 8; i++) in->S_forw[i] = custom_seed2[i];
+    REQUIRE(config->evaluate(config, in, out, opts, solver->mem, solver->work) == ACADOS_SUCCESS);
+    for (int row = 0; row < 2; row++)
+    {
+        for (int col = 0; col < 2; col++)
+        {
+            double expected_u = S_base[row + (col + 2) * 2];
+            for (int k = 0; k < 2; k++)
+                expected_u += S_base[row + k * 2] * custom_seed2[k + (col + 2) * 2];
+            REQUIRE(out->S_forw[row + (col + 2) * 2] == Approx(expected_u).margin(1e-12));
+        }
+    }
+
+    sim_config_destroy(config);
+    sim_dims_destroy(dims);
+    sim_opts_destroy(opts);
+    sim_in_destroy(in);
+    sim_out_destroy(out);
+    sim_solver_destroy(solver);
+}
+
+
+TEST_CASE("gnsf_nontrivial_f_lo_without_nonlinear_states_adjoint", "[integrators]")
+{
+    sim_solver_plan_t plan;
+    plan.sim_solver = GNSF;
+
+    sim_config *config = sim_config_create(plan);
+    void *dims = sim_dims_create(config);
+
+    int nx = 2, nu = 1, nz = 0;
+    int nx1 = 0, nz1 = 0, nout = 0, ny = 0, nuhat = 0;
+    sim_dims_set(config, dims, "nx", &nx);
+    sim_dims_set(config, dims, "nu", &nu);
+    sim_dims_set(config, dims, "nz", &nz);
+    sim_dims_set(config, dims, "nx1", &nx1);
+    sim_dims_set(config, dims, "nz1", &nz1);
+    sim_dims_set(config, dims, "nout", &nout);
+    sim_dims_set(config, dims, "ny", &ny);
+    sim_dims_set(config, dims, "nuhat", &nuhat);
+
+    sim_opts *opts = (sim_opts *) sim_opts_create(config, dims);
+    opts->ns = 3;
+    opts->num_steps = 4;
+    opts->sens_forw = true;
+    opts->sens_adj = true;
+    opts->output_z = false;
+    opts->sens_algebraic = false;
+    config->opts_update(config, dims, opts);
+
+    sim_in *in = sim_in_create(config, dims);
+    sim_out *out = sim_out_create(config, dims);
+    void *raw_mem = calloc(1, config->memory_calculate_size(config, dims, opts));
+    void *mem = config->memory_assign(config, dims, opts, raw_mem);
+    size_t work_size = config->workspace_calculate_size(config, dims, opts);
+    void *work = malloc(work_size);
+    // Fill workspace with nonzero bytes so uninitialized J_r_x1u/res_val reads cannot pass silently.
+    memset(work, 0x55, work_size);
+
+    in->T = 0.2;
+    in->identity_seed = true;
+    gnsf_model *model = (gnsf_model *) in->model;
+    double A_LO[4] = {-0.4, 0.0, 0.0, -0.2};
+    double B_LO[2] = {0.0, 0.0};
+    double E_LO[4] = {1.0, 0.0, 0.0, 1.0};
+    double c_LO[2] = {0.0, 0.0};
+    int ipiv_x[2] = {0, 1};
+    external_function_generic f_lo_ext;
+    f_lo_ext.evaluate = &quadratic_f_lo_eval;
+
+    model->auto_import_gnsf = false;
+    model->nontrivial_f_LO = true;
+    model->purely_linear = false;
+    model->A_LO = A_LO;
+    model->B_LO = B_LO;
+    model->E_LO = E_LO;
+    model->c_LO = c_LO;
+    model->ipiv_x = ipiv_x;
+    model->f_lo_fun_jac_x1_x1dot_u_z = &f_lo_ext;
+
+    REQUIRE(config->precompute(config, in, out, opts, mem, work) == ACADOS_SUCCESS);
+    // Re-poison workspace before evaluate to catch uninitialized adjoint reads.
+    memset(work, 0x55, work_size);
+
+    double x0[2] = {0.5, -0.3};
+    double u0[1] = {0.8};
+    in->x = x0;
+    in->u = u0;
+    double seed_adj[3] = {0.6, -0.4, 0.0};
+    for (int i = 0; i < 3; i++) in->S_adj[i] = seed_adj[i];
+
+    REQUIRE(config->evaluate(config, in, out, opts, mem, work) == ACADOS_SUCCESS);
+
+    // Check 3-stage Radau IIA (order 5) matches exact analytical solution closely.
+    double T = in->T;
+    double e0 = exp(-0.4 * T);
+    double e1 = exp(-0.2 * T);
+    double x_exact[2] = {
+        x0[0] * e0 + (0.5 / 0.4) * (1.0 - e0) * u0[0] * u0[0],
+        x0[1] * e1 + (0.3 / 0.2) * (1.0 - e1) * u0[0] * u0[0],
+    };
+    double S_adj_exact[3] = {
+        seed_adj[0] * e0,
+        seed_adj[1] * e1,
+        seed_adj[0] * (1.0 / 0.4) * (1.0 - e0) * u0[0]
+            + seed_adj[1] * (0.6 / 0.2) * (1.0 - e1) * u0[0],
+    };
+
+    for (int i = 0; i < 2; i++)
+    {
+        REQUIRE(out->xn[i] == Approx(x_exact[i]).margin(1e-6));
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        REQUIRE(out->S_adj[i] == Approx(S_adj_exact[i]).margin(1e-6));
+    }
+
+    free(raw_mem);
+    free(work);
+    sim_config_destroy(config);
+    sim_dims_destroy(dims);
+    sim_opts_destroy(opts);
+    sim_in_destroy(in);
+    sim_out_destroy(out);
+}

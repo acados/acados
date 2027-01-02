@@ -114,6 +114,49 @@ def create_solver(model, integrator_type):
     return AcadosSimSolver(sim, verbose=False)
 
 
+def make_fully_linear_dae_2d(c_lo):
+    model = AcadosModel()
+    x = ca.SX.sym("x", 2)
+    xdot = ca.SX.sym("xdot", 2)
+    z = ca.SX.sym("z")
+    u = ca.SX.sym("u", 2)
+
+    model.x = x
+    model.xdot = xdot
+    model.z = z
+    model.u = u
+    model.name = "gnsf_regression_linear_dae_2d"
+    model.f_impl_expr = ca.vertcat(
+        xdot[0] + 0.5 * x[0] - 0.2 * x[1] - 0.3 * u[0] + 0.1 * u[1] - c_lo[0],
+        xdot[1] + 0.1 * x[0] + 0.4 * x[1] - 0.2 * u[0] - 0.5 * u[1] - c_lo[1],
+        z - 0.7 * x[0] - 0.3 * x[1] - 0.25 * u[0] + 0.4 * u[1] - c_lo[2],
+    )
+    model.gnsf_model = GnsfModel(
+        x=x,
+        xdot=xdot,
+        z=z,
+        u=u,
+        p=model.p,
+        p_global=model.p_global,
+        y=ca.SX.zeros(0, 1),
+        uhat=ca.SX.zeros(0, 1),
+        phi=ca.SX.zeros(0, 1),
+        f_LO=ca.SX.zeros(3, 1),
+        E=np.empty((0, 0)),
+        A=np.empty((0, 0)),
+        B=np.empty((0, 2)),
+        C=np.empty((0, 0)),
+        c=np.empty(0),
+        E_LO=np.eye(3),
+        A_LO=np.array([[-0.5, 0.2], [-0.1, -0.4], [0.7, 0.3]]),
+        B_LO=np.array([[0.3, -0.1], [0.2, 0.5], [0.25, -0.4]]),
+        c_LO=np.array([[c_lo[0]], [c_lo[1]], [c_lo[2]]]),
+        idx_perm_x=np.arange(2),
+        idx_perm_z=np.arange(1),
+    )
+    return model
+
+
 def solve(solver, x0, u0, seed_adj=None):
     solver.set("x", x0)
     solver.set("u", u0)
@@ -190,3 +233,28 @@ def test_nontrivial_f_lo_adjoint_matches_irk_and_times_are_valid():
     cpu_time = gnsf.get("CPUtime")
     la_time = gnsf.get("LAtime")
     assert np.isfinite(la_time) and 0.0 <= la_time <= cpu_time + 1e-6
+
+
+def test_fully_linear_shortcut_adjoint_matches_irk():
+    c_lo = np.array([0.15, -0.08, 0.22])
+    gnsf = create_solver(make_fully_linear_dae_2d(c_lo), "GNSF")
+    irk = create_solver(make_fully_linear_dae_2d(c_lo), "IRK")
+
+    x0 = np.array([0.4, -0.6])
+    u0 = np.array([-0.2, 0.35])
+    seed_adj = np.array([0.7, -0.5])
+
+    gnsf_result = solve(gnsf, x0, u0, seed_adj=seed_adj)
+    irk_result = solve(irk, x0, u0, seed_adj=seed_adj)
+
+    for field in ("x", "z", "S_forw", "S_adj", "S_algebraic"):
+        np.testing.assert_allclose(
+            gnsf_result[field],
+            irk_result[field],
+            rtol=2e-8,
+            atol=2e-9,
+            err_msg=f"GNSF/IRK mismatch in {field}",
+        )
+
+    assert gnsf.get("ADtime") == 0.0
+    assert gnsf.get("LAtime") == 0.0
