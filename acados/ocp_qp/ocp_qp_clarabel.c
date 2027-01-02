@@ -992,10 +992,12 @@ void ocp_qp_clarabel_memory_get(void *config_, void *mem_, const char *field, vo
 
 void ocp_qp_clarabel_memory_reset(void *config_, void *qp_in_, void *qp_out_, void *opts_, void *mem_, void *work_)
 {
-    // ocp_qp_in *qp_in = qp_in_;
-    // reset memory
-    printf("acados: reset clarabel_mem not implemented.\n");
-    exit(1);
+    ocp_qp_clarabel_terminate(config_, mem_, work_);
+    if (opts_ != NULL)
+    {
+        ocp_qp_clarabel_opts *opts = (ocp_qp_clarabel_opts *) opts_;
+        opts->first_run = 1;
+    }
 }
 
 
@@ -1139,7 +1141,7 @@ int ocp_qp_clarabel(void *config_, void *qp_in_, void *qp_out_, void *opts_, voi
 
     acados_tic(&qp_timer);
 
-    if (!opts->first_run)
+    if (!opts->first_run && mem->solver != NULL)
     {
         // ClarabelDefaultInfo tmp_info;
         clarabel_DefaultSolver_update_P(mem->solver, mem->P_nzval, mem->P_nnz);
@@ -1252,7 +1254,11 @@ void ocp_qp_clarabel_terminate(void *config_, void *mem_, void *work_)
 {
     ocp_qp_clarabel_memory *mem = (ocp_qp_clarabel_memory *) mem_;
     // Free the matrices and the solver
-    clarabel_DefaultSolver_free(mem->solver);
+    if (mem->solver != NULL)
+    {
+        clarabel_DefaultSolver_free(mem->solver);
+        mem->solver = NULL;
+    }
 }
 
 
