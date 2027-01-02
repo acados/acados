@@ -197,6 +197,7 @@ class AcadosModel():
     def t(self):
         """CasADi variable representing time t in functions;
         Default: :code:`[]`
+        Time-varying dynamics are supported with the integrators ERK and IRK, not with LIFTED_IRK and GNSF, and not for DISCRETE dynamics.
         NOTE:
         - For integrators, the start time has to be explicitly set via :py:attr:`acados_template.AcadosSimSolver.set`('t0').
         - For OCPs, the start time is set to 0 on each stage.
