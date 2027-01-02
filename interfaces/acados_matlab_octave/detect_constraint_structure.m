@@ -91,18 +91,21 @@ function model = detect_constraint_structure(model, constraints, stage_type)
             disp(c)
             disp(' ')
         else % c is linear in x and u
-            Jc_fun = Function('Jc_fun', {x(1)}, {jacobian(c, [x;u])});
-            Jc = full(Jc_fun(0));
+            Jc_fun = Function('Jc_fun', {x, u}, {jacobian(c, [x;u]), c});
+            [Jc, c_offset] = Jc_fun(0, 0);
+            Jc = full(Jc);
+            c_offset = full(c_offset);
 
             if length( nonzeros(Jc) ) == 1
                 % c is bound
                 idb = find(Jc);
+                [lower, upper] = shift_and_scale_bounds(LB(ii), UB(ii), c_offset, Jc(idb));
                 if idb <= nx
                     % bound on x
                     Jbx = [Jbx; zeros(1, nx)];
                     Jbx(end, idb) = 1;
-                    lbx = [lbx; LB(ii)/Jc(idb)];
-                    ubx = [ubx; UB(ii)/Jc(idb)];
+                    lbx = [lbx; lower];
+                    ubx = [ubx; upper];
                     disp(['Constraint ', num2str(ii),...
                           ' is reformulated as a bound on x.']);
                     disp('Constraint expression: ');
@@ -112,8 +115,8 @@ function model = detect_constraint_structure(model, constraints, stage_type)
                     % bound on u;
                     Jbu = [Jbu; zeros(1,nu)];
                     Jbu(end, idb-nx) = 1;
-                    lbu = [lbu; LB(ii)/Jc(idb)];
-                    ubu = [ubu; UB(ii)/Jc(idb)];
+                    lbu = [lbu; lower];
+                    ubu = [ubu; upper];
                     disp(['Constraint ', num2str(ii),...
                           ' is reformulated as a bound on u.']);
                     disp('Constraint expression: ');
@@ -124,8 +127,9 @@ function model = detect_constraint_structure(model, constraints, stage_type)
                 % c is general linear constraint
                 C = [C; Jc(1:nx)];
                 D = [D; Jc(nx+1:end)];
-                lg = [ lg; LB(ii)];
-                ug = [ ug; UB(ii)];
+                [lower, upper] = shift_and_scale_bounds(LB(ii), UB(ii), c_offset, 1);
+                lg = [ lg; lower];
+                ug = [ ug; upper];
                 disp(['Constraint ', num2str(ii),...
                       ' is reformulated as a general linear constraint.']);
                 disp('Constraint expression: ');
@@ -209,6 +213,24 @@ function model = detect_constraint_structure(model, constraints, stage_type)
             constraints.lbu = lbu;
             constraints.ubu = ubu;
         end
+    end
+end
+
+% Transforms lb <= scale * v + offset <= ub into bounds on v, where one-sided constraints stay one-sided.
+function [lower, upper] = shift_and_scale_bounds(lb, ub, offset, scale)
+    ACADOS_INFTY = get_acados_infty();
+    if lb > -ACADOS_INFTY
+        lower = (lb - offset) / scale;
+    else
+        lower = -sign(scale) * ACADOS_INFTY;
+    end
+    if ub < ACADOS_INFTY
+        upper = (ub - offset) / scale;
+    else
+        upper = sign(scale) * ACADOS_INFTY;
+    end
+    if scale < 0
+        [lower, upper] = deal(upper, lower);
     end
 end
 

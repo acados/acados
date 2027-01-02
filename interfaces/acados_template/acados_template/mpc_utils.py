@@ -13,7 +13,7 @@ from . import AcadosOcpIterate, AcadosOcpSolver
 from .acados_model import AcadosModel
 from .acados_ocp import AcadosOcp, AcadosOcpConstraints
 from .acados_multiphase_ocp import AcadosMultiphaseOcp
-from .utils import casadi_length, is_empty
+from .utils import ACADOS_INFTY, casadi_length, is_empty
 
 
 class AcadosCostConstraintEvaluator:
@@ -438,6 +438,15 @@ def create_model_with_cost_state(ocp: AcadosOcp) -> tuple[AcadosModel, np.ndarra
     return model, ocp.parameter_values
 
 
+def _shift_and_scale_bounds(lb: float, ub: float, offset: float, scale: float) -> tuple[float, float]:
+    """
+    Transforms lb <= scale * v + offset <= ub into bounds on v, where one-sided constraints stay one-sided.
+    """
+    lower = (lb - offset) / scale if lb > -ACADOS_INFTY else -np.sign(scale) * ACADOS_INFTY
+    upper = (ub - offset) / scale if ub < ACADOS_INFTY else np.sign(scale) * ACADOS_INFTY
+    return (lower, upper) if scale > 0 else (upper, lower)
+
+
 def detect_constraint_structure(model: AcadosModel, constraints: AcadosOcpConstraints, stage_type: str):
     """
     - stage_type: allowed values "initial", "path", "terminal"
@@ -508,17 +517,19 @@ def detect_constraint_structure(model: AcadosModel, constraints: AcadosOcpConstr
             print(' ')
         else:  # c is linear in x and u
             Jc_fun = ca.Function('Jc_fun', [x, u], [
-                ca.jacobian(c, ca.vertcat(x, u))])
-            Jc = Jc_fun(0, 0)
+                ca.jacobian(c, ca.vertcat(x, u)), c])
+            Jc, c_offset = Jc_fun(0, 0)
+            c_offset = float(c_offset)
             if np.sum(Jc != 0) == 1:
                 # c is bound
-                idb = Jc.full().squeeze().nonzero()[0][0]
+                idb = Jc.full().flatten().nonzero()[0][0]
+                lower, upper = _shift_and_scale_bounds(lb[ii], ub[ii], c_offset, float(Jc[idb]))
                 if idb < nx:
                     # Bound on x
                     Jbx = ca.vertcat(Jbx, casadi_dm_zeros(1, nx))
                     Jbx[-1, idb] = 1
-                    lbx.append(lb[ii] / Jc[idb])
-                    ubx.append(ub[ii] / Jc[idb])
+                    lbx.append(lower)
+                    ubx.append(upper)
                     print(f'constraint {ii + 1} is reformulated as bound on x.')
                     print(c)
                     print(' ')
@@ -526,8 +537,8 @@ def detect_constraint_structure(model: AcadosModel, constraints: AcadosOcpConstr
                     # Bound on u
                     Jbu = ca.vertcat(Jbu, casadi_dm_zeros(1, nu))
                     Jbu[-1, idb - nx] = 1
-                    lbu.append(lb[ii] / Jc[idb])
-                    ubu.append(ub[ii] / Jc[idb])
+                    lbu.append(lower)
+                    ubu.append(upper)
                     print(f'constraint {ii + 1} is reformulated as bound on u.')
                     print(c)
                     print(' ')
@@ -535,8 +546,9 @@ def detect_constraint_structure(model: AcadosModel, constraints: AcadosOcpConstr
                 # c is general linear constraint
                 c_lin = ca.vertcat(c_lin, Jc[:nx])
                 d_lin = ca.vertcat(d_lin, Jc[nx:])
-                lg.append(lb[ii])
-                ug.append(ub[ii])
+                lower, upper = _shift_and_scale_bounds(lb[ii], ub[ii], c_offset, 1.0)
+                lg.append(lower)
+                ug.append(upper)
                 print(
                     f'constraint {ii + 1} is reformulated as general linear constraint.')
                 print(c)
