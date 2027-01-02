@@ -255,6 +255,7 @@ def _add_explicit_ode_function_definitions(context: GenerateContext,
                                            model_name: str,
                                            x,
                                            u,
+                                           t,
                                            p,
                                            f_expl,
                                            model_dir: str):
@@ -282,23 +283,23 @@ def _add_explicit_ode_function_definitions(context: GenerateContext,
         hess_vec = hess[hess.sparsity().makeDense()[0].get_lower()]
 
     fun_name = model_name + '_expl_ode_fun'
-    context.add_function_definition(fun_name, [x, u, p], [f_expl], model_dir, 'dyn')
+    context.add_function_definition(fun_name, [x, u, t, p], [f_expl], model_dir, 'dyn')
 
     fun_name = model_name + '_expl_vde_forw'
-    context.add_function_definition(fun_name, [x, Sx, Su, u, p], [f_expl, vdeX, vdeU], model_dir, 'dyn')
+    context.add_function_definition(fun_name, [x, Sx, Su, u, t, p], [f_expl, vdeX, vdeU], model_dir, 'dyn')
 
     fun_name = model_name + '_expl_vde_adj'
-    context.add_function_definition(fun_name, [x, lambdaX, u, p], [adj], model_dir, 'dyn')
+    context.add_function_definition(fun_name, [x, lambdaX, u, t, p], [adj], model_dir, 'dyn')
 
     if generate_hess:
         fun_name = model_name + '_expl_ode_hess'
-        context.add_function_definition(fun_name, [x, Sx, Su, lambdaX, u, p], [adj, hess_vec], model_dir, 'dyn')
+        context.add_function_definition(fun_name, [x, Sx, Su, lambdaX, u, t, p], [adj, hess_vec], model_dir, 'dyn')
 
     if sens_forw_p:
         Sp = symbol('Sp', nx, np)
         vdeP = ca.jacobian(f_expl, p) + ca.jtimes(f_expl, x, Sp)
         fun_name = model_name + '_expl_vde_forw_p'
-        context.add_function_definition(fun_name, [x, Sp, u, p], [vdeP], model_dir, 'dyn')
+        context.add_function_definition(fun_name, [x, Sp, u, t, p], [vdeP], model_dir, 'dyn')
 
 
 def generate_c_code_explicit_ode_with_cost_state(context: GenerateContext, model: AcadosModel, model_dir: str):
@@ -306,13 +307,13 @@ def generate_c_code_explicit_ode_with_cost_state(context: GenerateContext, model
     cost_state = symbol('cost_state')
     x_with_cost = ca.vertcat(model.x, cost_state)
 
-    _add_explicit_ode_function_definitions(context, model.name, x_with_cost, model.u, model.p, model.f_expl_expr_with_cost, model_dir)
+    _add_explicit_ode_function_definitions(context, model.name, x_with_cost, model.u, model.t, model.p, model.f_expl_expr_with_cost, model_dir)
 
     return
 
 
 def generate_c_code_explicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str):
-    _add_explicit_ode_function_definitions(context, model.name, model.x, model.u, model.p, model.f_expl_expr, model_dir)
+    _add_explicit_ode_function_definitions(context, model.name, model.x, model.u, model.t, model.p, model.f_expl_expr, model_dir)
 
 
 def generate_c_code_implicit_ode(context: GenerateContext, model: AcadosModel, model_dir: str, nx_cont: int | None = None, nu_cont: int | None = None):

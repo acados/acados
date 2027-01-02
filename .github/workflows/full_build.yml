@@ -119,6 +119,7 @@ jobs:
       run: |
         source ${{ github.workspace }}/acadosenv/bin/activate
         python test_time_varying_irk.py
+        python test_time_varying_erk.py
         python test_polynomial_controls_and_penalties.py
         python test_mocp_qp.py
 

@@ -660,7 +660,10 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
 
     double *A_mat = opts->A_mat;
     double *b_vec = opts->b_vec;
-    //    double *c_vec = opts->c_vec;
+    double *c_vec = opts->c_vec;
+    // time of the current stage, for time-varying dynamics; the time is the last input
+    // before the parameters, functions without a time input ignore it.
+    double t_stage = in->t0;
 
     double *K_traj = work->K_traj;
     double *forw_traj = work->out_forw_traj;
@@ -675,13 +678,13 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
     double *S_adj_out = out->S_adj;
     double *S_hess_out = out->S_hess;
 
-    ext_fun_arg_t ext_fun_type_in[5];
-    void *ext_fun_in[5];
+    ext_fun_arg_t ext_fun_type_in[6];
+    void *ext_fun_in[6];
     ext_fun_arg_t ext_fun_type_out[3];
     void *ext_fun_out[3];
 
-    ext_fun_arg_t expl_vde_type_in[4];
-    void *expl_vde_in[4];
+    ext_fun_arg_t expl_vde_type_in[5];
+    void *expl_vde_in[5];
 
     ext_fun_arg_t expl_vde_type_out[3];
     void *expl_vde_out[3];
@@ -696,6 +699,8 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
         expl_vde_in[2] = rhs_forw_in + off_Su;  // Su: nx*nu
         expl_vde_type_in[3] = COLMAJ;
         expl_vde_in[3] = rhs_forw_in + off_u;   // u: nu
+        expl_vde_type_in[4] = COLMAJ;
+        expl_vde_in[4] = &t_stage;              // t: 1
 
         expl_vde_type_out[0] = COLMAJ;
         expl_vde_type_out[1] = COLMAJ;
@@ -707,6 +712,8 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
         expl_vde_in[0] = rhs_forw_in + off_x;   // x: nx
         expl_vde_type_in[1] = COLMAJ;
         expl_vde_in[1] = rhs_forw_in + off_u;   // u: nu
+        expl_vde_type_in[2] = COLMAJ;
+        expl_vde_in[2] = &t_stage;              // t: 1
 
         expl_vde_type_out[0] = COLMAJ;
     }
@@ -757,6 +764,7 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
                         rhs_forw_in[i] += a * K_traj[j * nX + i];
                 }
             }
+            t_stage = in->t0 + (istep + c_vec[s]) * step;
 
             acados_tic(&timer_ad);
             if (opts->sens_forw || opts->sens_forw_p)
@@ -771,14 +779,15 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
                 // optionally propagate S_p
                 if (nf_p > 0)
                 {
-                    ext_fun_arg_t vdep_type_in[3]  = { COLMAJ, COLMAJ, COLMAJ };
-                    void *vdep_in[3];
+                    ext_fun_arg_t vdep_type_in[4]  = { COLMAJ, COLMAJ, COLMAJ, COLMAJ };
+                    void *vdep_in[4];
                     ext_fun_arg_t vdep_type_out[1] = { COLMAJ };
                     void *vdep_out[1];
 
                     vdep_in[0] = rhs_forw_in + off_x;   // x: nx
                     vdep_in[1] = rhs_forw_in + off_Sp;  // S_p: nx*np
                     vdep_in[2] = rhs_forw_in + off_u;   // u: nu
+                    vdep_in[3] = &t_stage;              // t: 1
 
                     vdep_out[0] = K_traj + s * nX + off_Sp;  // vdeP: nx*np
 
@@ -895,6 +904,8 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
                     }
                 }
 
+                t_stage = in->t0 + (istep + c_vec[s]) * step;
+
                 acados_tic(&timer_ad);
                 if (!opts->sens_hess)
                 {
@@ -905,6 +916,8 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
                     ext_fun_in[1] = rhs_adj_in + nx;  // lam: nx
                     ext_fun_type_in[2] = COLMAJ;
                     ext_fun_in[2] = rhs_adj_in + nx + nx;  // u: nu
+                    ext_fun_type_in[3] = COLMAJ;
+                    ext_fun_in[3] = &t_stage;  // t: 1
 
                     ext_fun_type_out[0] = COLMAJ;
                     ext_fun_out[0] = adj_traj + s * nAdj + 0;  // adj: nx+nu
@@ -930,6 +943,8 @@ int sim_erk(void *config_, sim_in *in, sim_out *out, void *opts_, void *mem_, vo
                     ext_fun_in[3] = rhs_adj_in + nForw;   // lam: nx
                     ext_fun_type_in[4] = COLMAJ;
                     ext_fun_in[4] = rhs_adj_in + nForw + nx;  // u: nu
+                    ext_fun_type_in[5] = COLMAJ;
+                    ext_fun_in[5] = &t_stage;  // t: 1
 
                     ext_fun_type_out[0] = COLMAJ;
                     ext_fun_out[0] = adj_traj + s * nAdj + 0;  // adj: nx+nu
